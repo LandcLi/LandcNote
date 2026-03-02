@@ -3,7 +3,7 @@
 # in Android SDK tools.
 
 # Keep data models
--keep class com.landc.note.data.model.** { *; }
+-keep class forever.landc.note.data.model.** { *; }
 
 # Keep Room generated classes
 -keep class * extends androidx.room.RoomDatabase
@@ -29,3 +29,21 @@
 # Coroutines
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+
+# Tencent COS SDK
+-keep class com.tencent.cos.xml.** { *; }
+-keep class com.tencent.qcloud.** { *; }
+-keep class com.tencent.cloud.** { *; }
+-dontwarn com.tencent.cos.xml.**
+-dontwarn com.tencent.qcloud.**
+-dontwarn com.tencent.cloud.**
+
+# OkHttp
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+
+# OkIO
+-keep class okio.** { *; }
+-dontwarn okio.**
