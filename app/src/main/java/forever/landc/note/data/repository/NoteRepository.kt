@@ -1,6 +1,7 @@
 package forever.landc.note.data.repository
 
 import forever.landc.note.data.model.Document
+import forever.landc.note.data.model.DocumentType
 import forever.landc.note.data.model.Notebook
 import forever.landc.note.data.storage.DocumentDao
 import forever.landc.note.data.storage.NotebookDao
@@ -68,6 +69,7 @@ class NoteRepository @Inject constructor(
         notebookId: String,
         title: String,
         content: String = "",
+        documentType: DocumentType = DocumentType.MARKDOWN,
         tags: List<String> = emptyList()
     ): Document {
         val now = Clock.System.now()
@@ -76,6 +78,7 @@ class NoteRepository @Inject constructor(
             notebookId = notebookId,
             title = title.ifEmpty { "无标题" },
             content = content,
+            documentType = documentType,
             createdAt = now,
             updatedAt = now,
             tags = tags

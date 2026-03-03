@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,7 +30,6 @@ import forever.landc.note.R
 import forever.landc.note.data.model.Document
 import forever.landc.note.data.model.Notebook
 import forever.landc.note.ui.components.EmptyState
-import forever.landc.note.ui.components.FabWithAnimation
 import forever.landc.note.ui.components.LoadingIndicator
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
@@ -44,8 +44,8 @@ fun NotesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     
-    Scaffold(
-        topBar = {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = { 
                     Text(stringResource(R.string.notes)) 
@@ -56,60 +56,71 @@ fun NotesScreen(
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            FabWithAnimation(
-                visible = uiState.selectedNotebook != null,
-                onClick = onCreateNote,
-                icon = Icons.Default.Add,
-                contentDescription = stringResource(R.string.add_note)
-            )
-        }
-    ) { paddingValues ->
-        if (uiState.isLoading) {
-            LoadingIndicator(modifier = Modifier.padding(paddingValues))
-        } else if (uiState.notebooks.isEmpty()) {
-            EmptyState(
-                message = "点击右上角创建第一个笔记本",
-                modifier = Modifier.padding(paddingValues)
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-            ) {
-                NotebookSelector(
-                    notebooks = uiState.notebooks,
-                    selectedNotebook = uiState.selectedNotebook,
-                    onSelect = { notebook: Notebook -> viewModel.selectNotebook(notebook) },
-                    onLongPress = { notebook: Notebook -> viewModel.showDeleteNotebookDialog(notebook) }
-                )
-                
-                if (uiState.documents.isEmpty()) {
+            
+            Box(modifier = Modifier.weight(1f)) {
+                if (uiState.isLoading) {
+                    LoadingIndicator(modifier = Modifier.fillMaxSize())
+                } else if (uiState.notebooks.isEmpty()) {
                     EmptyState(
-                        message = stringResource(R.string.no_notes),
-                        modifier = Modifier.weight(1f)
+                        message = "点击右上角创建第一个笔记本",
+                        modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Column(
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        items(
-                            items = uiState.documents,
-                            key = { document: Document -> document.id }
-                        ) { document: Document ->
-                            DocumentItem(
-                                document = document,
-                                onClick = { onNoteClick(document.id) },
-                                onToggleFavorite = { viewModel.toggleFavorite(document) },
-                                onDelete = { viewModel.deleteDocument(document) }
+                        NotebookSelector(
+                            notebooks = uiState.notebooks,
+                            selectedNotebook = uiState.selectedNotebook,
+                            onSelect = { notebook: Notebook -> viewModel.selectNotebook(notebook) },
+                            onLongPress = { notebook: Notebook -> viewModel.showDeleteNotebookDialog(notebook) }
+                        )
+                        
+                        if (uiState.documents.isEmpty()) {
+                            EmptyState(
+                                message = stringResource(R.string.no_notes),
+                                modifier = Modifier.weight(1f)
                             )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(
+                                    items = uiState.documents,
+                                    key = { document: Document -> document.id }
+                                ) { document: Document ->
+                                    DocumentItem(
+                                        document = document,
+                                        onClick = { onNoteClick(document.id) },
+                                        onToggleFavorite = { viewModel.toggleFavorite(document) },
+                                        onDelete = { viewModel.deleteDocument(document) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+        
+        // FAB 放在 Box 的右下角
+        AnimatedVisibility(
+            visible = uiState.selectedNotebook != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 80.dp)
+        ) {
+            FloatingActionButton(
+                onClick = onCreateNote,
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_note))
             }
         }
     }
@@ -213,6 +224,7 @@ private fun DocumentItem(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -222,88 +234,98 @@ private fun DocumentItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (document.isFavorite) {
-                    Icon(
-                        Icons.Default.Star,
-                        contentDescription = null,
-                        tint = Color(0xFFFFC107),
-                        modifier = Modifier.size(20.dp)
-                    )
+                
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                    }
+                    
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { 
+                                Text(
+                                    if (document.isFavorite) "取消收藏" 
+                                    else "收藏"
+                                ) 
+                            },
+                            onClick = {
+                                onToggleFavorite()
+                                showMenu = false
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (document.isFavorite) Icons.Default.Favorite 
+                                    else Icons.Default.FavoriteBorder,
+                                    contentDescription = null
+                                )
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除") },
+                            onClick = {
+                                onDelete()
+                                showMenu = false
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        )
+                    }
                 }
             }
             
-            if (document.content.isNotEmpty()) {
+            if (document.tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = document.getPreview(100),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    document.tags.take(3).forEach { tag ->
+                        AssistChip(
+                            onClick = { },
+                            label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    if (document.tags.size > 3) {
+                        Text(
+                            text = "+${document.tags.size - 3}",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
+                    }
+                }
             }
             
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = formatDateTime(document.updatedAt),
-                style = MaterialTheme.typography.bodySmall,
+                text = document.updatedAt.toString(),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
-    
-    DropdownMenu(
-        expanded = showMenu,
-        onDismissRequest = { showMenu = false }
-    ) {
-        DropdownMenuItem(
-            text = { 
-                Text(if (document.isFavorite) "取消收藏" else "收藏") 
-            },
-            onClick = {
-                onToggleFavorite()
-                showMenu = false
-            },
-            leadingIcon = {
-                Icon(
-                    if (document.isFavorite) Icons.Default.StarBorder else Icons.Default.Star,
-                    contentDescription = null
-                )
-            }
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.delete)) },
-            onClick = {
-                onDelete()
-                showMenu = false
-            },
-            leadingIcon = {
-                Icon(Icons.Default.Delete, contentDescription = null)
-            },
-            colors = MenuDefaults.itemColors(
-                textColor = MaterialTheme.colorScheme.error
-            )
-        )
-    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CreateNotebookDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableStateOf("#2196F3") }
-    
     val colors = listOf(
-        "#2196F3" to "蓝色",
-        "#4CAF50" to "绿色",
-        "#FF5722" to "橙色",
-        "#9C27B0" to "紫色",
-        "#F44336" to "红色",
-        "#00BCD4" to "青色"
+        "#F44336", "#E91E63", "#9C27B0", "#673AB7",
+        "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4",
+        "#009688", "#4CAF50", "#8BC34A", "#CDDC39",
+        "#FFEB3B", "#FFC107", "#FF9800", "#FF5722"
     )
+    var selectedColor by remember { mutableStateOf(colors[5]) }
     
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -313,7 +335,7 @@ private fun CreateNotebookDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("名称") },
+                    label = { Text("笔记本名称") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -322,36 +344,37 @@ private fun CreateNotebookDialog(
                 
                 Text(
                     text = "选择颜色",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelMedium
                 )
                 
                 Spacer(modifier = Modifier.height(8.dp))
                 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    colors.forEach { (color, _) ->
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(android.graphics.Color.parseColor(color)))
-                                .then(
-                                    if (selectedColor == color) {
-                                        Modifier.padding(4.dp)
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
+                    colors.chunked(4).forEach { rowColors ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            if (selectedColor == color) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
+                            rowColors.forEach { color ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(android.graphics.Color.parseColor(color)))
+                                        .combinedClickable(
+                                            onClick = { selectedColor = color }
+                                        )
+                                        .then(
+                                            if (color == selectedColor) {
+                                                Modifier.border(
+                                                    width = 3.dp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    shape = RoundedCornerShape(8.dp)
+                                                )
+                                            } else Modifier
+                                        )
                                 )
                             }
                         }
@@ -373,11 +396,4 @@ private fun CreateNotebookDialog(
             }
         }
     )
-}
-
-private fun formatDateTime(instant: kotlinx.datetime.Instant): String {
-    val localDateTime = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-    return "${localDateTime.year}年${localDateTime.monthNumber}月${localDateTime.dayOfMonth}日 " +
-           "${localDateTime.hour.toString().padStart(2, '0')}:" +
-           "${localDateTime.minute.toString().padStart(2, '0')}"
 }

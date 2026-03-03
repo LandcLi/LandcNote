@@ -94,9 +94,16 @@ class NotesViewModel @Inject constructor(
         viewModelScope.launch {
             noteRepository.deleteNotebook(notebook)
             if (_uiState.value.selectedNotebook?.id == notebook.id) {
+                // 从当前列表中移除被删除的笔记本，然后选择第一个
+                val remainingNotebooks = _uiState.value.notebooks.filter { it.id != notebook.id }
+                val newSelected = remainingNotebooks.firstOrNull()
                 _uiState.update { 
-                    it.copy(selectedNotebook = _uiState.value.notebooks.firstOrNull())
+                    it.copy(
+                        notebooks = remainingNotebooks,
+                        selectedNotebook = newSelected
+                    )
                 }
+                newSelected?.let { loadDocuments(it.id) }
             }
         }
     }

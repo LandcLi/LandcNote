@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import forever.landc.note.data.model.Document
+import forever.landc.note.data.model.DocumentType
 import forever.landc.note.data.repository.NoteRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ data class NoteDetailUiState(
     val title: String = "",
     val content: String = "",
     val tags: List<String> = emptyList(),
+    val documentType: DocumentType = DocumentType.MARKDOWN,
     val isLoading: Boolean = true,
     val isSaved: Boolean = false,
     val isNew: Boolean = true
@@ -55,6 +57,7 @@ class NoteDetailViewModel @Inject constructor(
                         title = it.title,
                         content = it.content,
                         tags = it.tags,
+                        documentType = it.documentType,
                         isLoading = false,
                         isNew = false
                     )
@@ -75,6 +78,10 @@ class NoteDetailViewModel @Inject constructor(
     
     fun updateTags(tags: List<String>) {
         _uiState.update { it.copy(tags = tags) }
+    }
+
+    fun updateDocumentType(type: DocumentType) {
+        _uiState.update { it.copy(documentType = type) }
     }
     
     fun toggleFavorite() {
@@ -97,6 +104,7 @@ class NoteDetailViewModel @Inject constructor(
                     notebookId = notebook.id,
                     title = state.title,
                     content = state.content,
+                    documentType = state.documentType,
                     tags = state.tags
                 )
             } else {
@@ -105,6 +113,7 @@ class NoteDetailViewModel @Inject constructor(
                         doc.copy(
                             title = state.title,
                             content = state.content,
+                            documentType = state.documentType,
                             tags = state.tags
                         )
                     )

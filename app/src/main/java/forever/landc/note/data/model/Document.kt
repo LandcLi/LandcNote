@@ -27,6 +27,7 @@ data class Document(
     val notebookId: String,
     val title: String,
     val content: String = "",
+    val documentType: DocumentType = DocumentType.MARKDOWN,
     val createdAt: Instant,
     val updatedAt: Instant,
     val tags: List<String> = emptyList(),

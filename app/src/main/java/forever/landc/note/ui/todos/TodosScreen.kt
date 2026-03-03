@@ -1,7 +1,10 @@
 package forever.landc.note.ui.todos
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -30,7 +33,6 @@ import forever.landc.note.data.model.Priority
 import forever.landc.note.data.model.Task
 import forever.landc.note.data.model.TaskList
 import forever.landc.note.ui.components.EmptyState
-import forever.landc.note.ui.components.FabWithAnimation
 import forever.landc.note.ui.components.LoadingIndicator
 import forever.landc.note.ui.components.PriorityChip
 import kotlinx.datetime.LocalDateTime
@@ -44,8 +46,8 @@ fun TodosScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     
-    Scaffold(
-        topBar = {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = { Text(stringResource(R.string.todos)) },
                 actions = {
@@ -54,62 +56,73 @@ fun TodosScreen(
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            FabWithAnimation(
-                visible = uiState.selectedList != null,
-                onClick = onCreateTask,
-                icon = Icons.Default.Add,
-                contentDescription = stringResource(R.string.add_task)
-            )
-        }
-    ) { paddingValues ->
-        if (uiState.isLoading) {
-            LoadingIndicator(modifier = Modifier.padding(paddingValues))
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-            ) {
-                TaskViewTabs(
-                    currentView = uiState.viewMode,
-                    onViewChange = { viewModel.setViewMode(it) }
-                )
-                
-                if (uiState.viewMode == TaskViewType.ALL) {
-                    TaskListSelector(
-                        lists = uiState.taskLists,
-                        selectedList = uiState.selectedList,
-                        onSelect = { viewModel.selectList(it) },
-                        onLongPress = { viewModel.showDeleteListDialog(it) }
-                    )
-                }
-                
-                if (uiState.tasks.isEmpty()) {
-                    EmptyState(
-                        message = stringResource(R.string.no_tasks),
-                        modifier = Modifier.weight(1f)
-                    )
+            
+            Box(modifier = Modifier.weight(1f)) {
+                if (uiState.isLoading) {
+                    LoadingIndicator(modifier = Modifier.fillMaxSize())
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        items(
-                            items = uiState.tasks,
-                            key = { it.id }
-                        ) { task ->
-                            TaskItem(
-                                task = task,
-                                onClick = { onTaskClick(task.id) },
-                                onToggleComplete = { viewModel.toggleTaskCompletion(task) },
-                                onDelete = { viewModel.deleteTask(task) }
+                        TaskViewTabs(
+                            currentView = uiState.viewMode,
+                            onViewChange = { viewModel.setViewMode(it) }
+                        )
+                        
+                        if (uiState.viewMode == TaskViewType.ALL) {
+                            TaskListSelector(
+                                lists = uiState.taskLists,
+                                selectedList = uiState.selectedList,
+                                onSelect = { viewModel.selectList(it) },
+                                onLongPress = { viewModel.showDeleteListDialog(it) }
                             )
+                        }
+                        
+                        if (uiState.tasks.isEmpty()) {
+                            EmptyState(
+                                message = stringResource(R.string.no_tasks),
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(
+                                    items = uiState.tasks,
+                                    key = { it.id }
+                                ) { task ->
+                                    TaskItem(
+                                        task = task,
+                                        onClick = { onTaskClick(task.id) },
+                                        onToggleComplete = { viewModel.toggleTaskCompletion(task) },
+                                        onDelete = { viewModel.deleteTask(task) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+        
+        // FAB 放在 Box 的右下角
+        AnimatedVisibility(
+            visible = uiState.selectedList != null && uiState.viewMode == TaskViewType.ALL,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 80.dp)
+        ) {
+            FloatingActionButton(
+                onClick = onCreateTask,
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_task))
             }
         }
     }

@@ -91,7 +91,7 @@ dependencies {
     
     // 云存储SDK
     // 腾讯云COS
-    implementation("com.tencent.qcloud:cosxml:5.6.89")
+    implementation("com.qcloud.cos:cos-android:5.9.+")
     // 阿里云OSS - 如需真实OSS功能，请取消注释
     // implementation("com.aliyun.oss:aliyun-sdk-oss:3.17.4")
     

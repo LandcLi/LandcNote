@@ -110,9 +110,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             syncPreferences.setAutoSyncEnabled(enabled)
             if (enabled) {
-                syncManager.scheduleAutoSync()
+                syncManager.schedulePeriodicSync()
             } else {
-                syncManager.cancelAutoSync()
+                syncManager.cancelPeriodicSync()
             }
         }
     }

@@ -51,7 +51,7 @@ fun SettingsScreen(
                 )
             }
             
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
             
             SettingsSection(title = "外观设置") {
                 SettingsItem(
@@ -67,7 +67,7 @@ fun SettingsScreen(
                 )
             }
             
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
             
             SettingsSection(title = "云同步") {
                 SettingsSwitch(
@@ -116,9 +116,11 @@ fun SettingsScreen(
                         }
                     )
                 }
-                
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                
+            }
+            
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
+            
+            SettingsSection(title = "数据管理") {
                 SettingsItem(
                     icon = Icons.Default.CloudUpload,
                     title = "导出数据到本地",
@@ -134,7 +136,7 @@ fun SettingsScreen(
                 )
             }
             
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
             
             SettingsSection(title = stringResource(R.string.about)) {
                 SettingsItem(

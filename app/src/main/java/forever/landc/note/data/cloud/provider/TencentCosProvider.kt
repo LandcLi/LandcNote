@@ -8,7 +8,6 @@ import com.tencent.cos.xml.common.*
 import com.tencent.cos.xml.exception.*
 import com.tencent.cos.xml.listener.*
 import com.tencent.cos.xml.model.*
-import com.tencent.cos.xml.model.object.*
 import com.tencent.cos.xml.model.bucket.*
 import com.tencent.cos.xml.model.service.*
 import com.tencent.cos.xml.transfer.*
@@ -20,7 +19,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileInputStream
+import java.util.Date
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -50,15 +49,23 @@ class TencentCosProvider @Inject constructor(
             
             val credentialProvider = object : QCloudCredentialProvider {
                 override fun getCredentials(): QCloudCredentials {
-                    return BasicQCloudCredentials(
-                        config.accessKeyId,
-                        config.accessKeySecret,
-                        config.securityToken
-                    )
-                }
-
-                override fun getCredentials(qCloudCredential: QCloudCredential?): QCloudCredentials {
-                    return getCredentials()
+                    if (config.securityToken != null) {
+                        return SessionQCloudCredentials(
+                            config.accessKeyId,
+                            config.accessKeySecret,
+                            config.securityToken,
+                            System.currentTimeMillis() / 1000,
+                            System.currentTimeMillis() / 1000 + 3600
+                        )
+                    } else {
+                        return BasicQCloudCredentials(
+                            config.accessKeyId,
+                            config.accessKeySecret,
+                            "",
+                            System.currentTimeMillis() / 1000,
+                            System.currentTimeMillis() / 1000 + 300
+                        )
+                    }
                 }
 
                 override fun refresh() {}
@@ -101,26 +108,34 @@ class TencentCosProvider @Inject constructor(
                 ?: return@withContext CloudResult.Error(IllegalArgumentException("无法解析文件路径"))
 
             val result = suspendCancellableCoroutine<String> { continuation ->
-                val transferConfig = TransferConfig.Builder().build()
+                val transferConfig = TransferConfig.Builder()
+                    .setDivisionForUpload(2097152)
+                    .setSliceSizeForUpload(1048576)
+                    .setForceSimpleUpload(false)
+                    .build()
                 val transferManager = TransferManager(cosXmlService, transferConfig)
 
-                val uploadRequest = PutObjectRequest(
+                val uploadId: String? = null
+                val cosxmlUploadTask = transferManager.upload(
                     currentConfig.bucketName,
                     remotePath,
-                    localPath
+                    localPath,
+                    uploadId
                 )
 
-                uploadRequest.setProgressCallback { progress, max ->
-                    progressCallback?.invoke(
-                        UploadProgress(
-                            currentBytes = progress.toLong(),
-                            totalBytes = max.toLong(),
-                            progress = if (max > 0) progress.toFloat() / max else 0f
+                cosxmlUploadTask.setCosXmlProgressListener(object : CosXmlProgressListener {
+                    override fun onProgress(complete: Long, target: Long) {
+                        progressCallback?.invoke(
+                            UploadProgress(
+                                currentBytes = complete,
+                                totalBytes = target,
+                                progress = if (target > 0) complete.toFloat() / target else 0f
+                            )
                         )
-                    )
-                }
+                    }
+                })
 
-                val cosXmlResultCallback = object : CosXmlResultListener {
+                cosxmlUploadTask.setCosXmlResultListener(object : CosXmlResultListener {
                     override fun onSuccess(request: CosXmlRequest?, result: CosXmlResult?) {
                         val url = "https://${currentConfig.bucketName}.cos.${currentConfig.region}.myqcloud.com/$remotePath"
                         Log.d(TAG, "文件上传成功: $url")
@@ -138,15 +153,7 @@ class TencentCosProvider @Inject constructor(
                             error ?: Exception("上传失败: 未知错误")
                         )
                     }
-                }
-
-                uploadRequest.setCosXmlResultListener(cosXmlResultCallback)
-                
-                continuation.invokeOnCancellation {
-                    transferManager.stop()
-                }
-
-                transferManager.upload(uploadRequest)
+                })
             }
 
             CloudResult.Success(result)
@@ -170,14 +177,13 @@ class TencentCosProvider @Inject constructor(
             )
 
             val result = suspendCancellableCoroutine<String> { continuation ->
-                val uploadRequest = PutObjectRequest(
+                val putRequest = com.tencent.cos.xml.model.`object`.PutObjectRequest(
                     currentConfig.bucketName,
                     remotePath,
                     ByteArrayInputStream(data)
                 )
-                uploadRequest.setLength(data.size.toLong())
 
-                val cosXmlResultCallback = object : CosXmlResultListener {
+                cosXmlService?.putObjectAsync(putRequest, object : CosXmlResultListener {
                     override fun onSuccess(request: CosXmlRequest?, result: CosXmlResult?) {
                         val url = "https://${currentConfig.bucketName}.cos.${currentConfig.region}.myqcloud.com/$remotePath"
                         Log.d(TAG, "数据上传成功: $url")
@@ -195,10 +201,7 @@ class TencentCosProvider @Inject constructor(
                             error ?: Exception("上传失败: 未知错误")
                         )
                     }
-                }
-
-                uploadRequest.setCosXmlResultListener(cosXmlResultCallback)
-                cosXmlService?.putObjectAsync(uploadRequest)
+                })
             }
 
             CloudResult.Success(result)
@@ -222,13 +225,22 @@ class TencentCosProvider @Inject constructor(
             )
 
             val result = suspendCancellableCoroutine<File> { continuation ->
-                val downloadRequest = GetObjectRequest(
+                val transferConfig = TransferConfig.Builder().build()
+                val transferManager = TransferManager(cosXmlService, transferConfig)
+                
+                val applicationContext = context.applicationContext
+                val savedFileName = remotePath.substringAfterLast('/')
+                val savePathDir = localFile.parent ?: context.cacheDir.absolutePath
+
+                val cosxmlDownloadTask = transferManager.download(
+                    applicationContext,
                     currentConfig.bucketName,
                     remotePath,
-                    localFile.absolutePath
+                    savePathDir,
+                    savedFileName
                 )
 
-                val cosXmlResultCallback = object : CosXmlResultListener {
+                cosxmlDownloadTask.setCosXmlResultListener(object : CosXmlResultListener {
                     override fun onSuccess(request: CosXmlRequest?, result: CosXmlResult?) {
                         Log.d(TAG, "文件下载成功: ${localFile.absolutePath}")
                         continuation.resume(localFile)
@@ -245,10 +257,7 @@ class TencentCosProvider @Inject constructor(
                             error ?: Exception("下载失败: 未知错误")
                         )
                     }
-                }
-
-                downloadRequest.setCosXmlResultListener(cosXmlResultCallback)
-                cosXmlService?.getObjectAsync(downloadRequest)
+                })
             }
 
             CloudResult.Success(result)
@@ -269,18 +278,19 @@ class TencentCosProvider @Inject constructor(
             )
 
             val result = suspendCancellableCoroutine<ByteArray> { continuation ->
-                val downloadRequest = GetObjectRequest(
+                val tempFile = File(context.cacheDir, "temp_${System.currentTimeMillis()}.tmp")
+                
+                val getRequest = com.tencent.cos.xml.model.`object`.GetObjectRequest(
                     currentConfig.bucketName,
-                    remotePath
+                    remotePath,
+                    tempFile.absolutePath
                 )
 
-                val cosXmlResultCallback = object : CosXmlResultListener {
+                cosXmlService?.getObjectAsync(getRequest, object : CosXmlResultListener {
                     override fun onSuccess(request: CosXmlRequest?, result: CosXmlResult?) {
-                        val getObjectResult = result as? GetObjectResult
-                        val inputStream = getObjectResult?.inputStream
-                        if (inputStream != null) {
-                            val data = inputStream.readBytes()
-                            inputStream.close()
+                        if (tempFile.exists()) {
+                            val data = tempFile.readBytes()
+                            tempFile.delete()
                             Log.d(TAG, "数据下载成功, 大小: ${data.size}")
                             continuation.resume(data)
                         } else {
@@ -299,10 +309,7 @@ class TencentCosProvider @Inject constructor(
                             error ?: Exception("下载失败: 未知错误")
                         )
                     }
-                }
-
-                downloadRequest.setCosXmlResultListener(cosXmlResultCallback)
-                cosXmlService?.getObjectAsync(downloadRequest)
+                })
             }
 
             CloudResult.Success(result)
@@ -323,12 +330,12 @@ class TencentCosProvider @Inject constructor(
             )
 
             val result = suspendCancellableCoroutine<Unit> { continuation ->
-                val deleteRequest = DeleteObjectRequest(
+                val deleteRequest = com.tencent.cos.xml.model.`object`.DeleteObjectRequest(
                     currentConfig.bucketName,
                     remotePath
                 )
 
-                val cosXmlResultCallback = object : CosXmlResultListener {
+                cosXmlService?.deleteObjectAsync(deleteRequest, object : CosXmlResultListener {
                     override fun onSuccess(request: CosXmlRequest?, result: CosXmlResult?) {
                         Log.d(TAG, "文件删除成功: $remotePath")
                         continuation.resume(Unit)
@@ -345,10 +352,7 @@ class TencentCosProvider @Inject constructor(
                             error ?: Exception("删除失败: 未知错误")
                         )
                     }
-                }
-
-                deleteRequest.setCosXmlResultListener(cosXmlResultCallback)
-                cosXmlService?.deleteObjectAsync(deleteRequest)
+                })
             }
 
             CloudResult.Success(result)
@@ -373,7 +377,7 @@ class TencentCosProvider @Inject constructor(
                 listRequest.prefix = prefix
                 listRequest.maxKeys = 1000
 
-                val cosXmlResultCallback = object : CosXmlResultListener {
+                cosXmlService?.getBucketAsync(listRequest, object : CosXmlResultListener {
                     override fun onSuccess(request: CosXmlRequest?, result: CosXmlResult?) {
                         val listBucketResult = result as? GetBucketResult
                         val contents = listBucketResult?.listBucket?.contentsList ?: emptyList()
@@ -383,8 +387,8 @@ class TencentCosProvider @Inject constructor(
                                 fileName = content.key.substringAfterLast('/'),
                                 remotePath = content.key,
                                 url = "https://${currentConfig.bucketName}.cos.${currentConfig.region}.myqcloud.com/${content.key}",
-                                lastModified = content.lastModified,
-                                size = content.size
+                                lastModified = (content.lastModified as? Date)?.time ?: 0L,
+                                size = content.size ?: 0L
                             )
                         }
                         
@@ -403,10 +407,7 @@ class TencentCosProvider @Inject constructor(
                             error ?: Exception("列出文件失败: 未知错误")
                         )
                     }
-                }
-
-                listRequest.setCosXmlResultListener(cosXmlResultCallback)
-                cosXmlService?.getBucketAsync(listRequest)
+                })
             }
 
             CloudResult.Success(result)
@@ -427,12 +428,12 @@ class TencentCosProvider @Inject constructor(
             )
 
             val result = suspendCancellableCoroutine<Boolean> { continuation ->
-                val headRequest = HeadObjectRequest(
+                val headRequest = com.tencent.cos.xml.model.`object`.HeadObjectRequest(
                     currentConfig.bucketName,
                     remotePath
                 )
 
-                val cosXmlResultCallback = object : CosXmlResultListener {
+                cosXmlService?.headObjectAsync(headRequest, object : CosXmlResultListener {
                     override fun onSuccess(request: CosXmlRequest?, result: CosXmlResult?) {
                         Log.d(TAG, "文件存在: $remotePath")
                         continuation.resume(true)
@@ -454,10 +455,7 @@ class TencentCosProvider @Inject constructor(
                             )
                         }
                     }
-                }
-
-                headRequest.setCosXmlResultListener(cosXmlResultCallback)
-                cosXmlService?.headObjectAsync(headRequest)
+                })
             }
 
             CloudResult.Success(result)
@@ -479,7 +477,8 @@ class TencentCosProvider @Inject constructor(
 
             val url = cosXmlService?.getObjectUrl(
                 currentConfig.bucketName,
-                remotePath
+                remotePath,
+                null
             ) ?: "https://${currentConfig.bucketName}.cos.${currentConfig.region}.myqcloud.com/$remotePath"
 
             CloudResult.Success(url)

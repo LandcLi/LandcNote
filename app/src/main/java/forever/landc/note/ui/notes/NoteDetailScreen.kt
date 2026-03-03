@@ -143,9 +143,24 @@ fun NoteDetailScreen(
             
             Spacer(modifier = Modifier.height(12.dp))
             
-            MarkdownEditor(
+            // 文档类型选择（仅新建时显示）
+            if (uiState.isNew) {
+                DocumentTypeSelector(
+                    selectedType = uiState.documentType,
+                    onTypeSelected = { viewModel.updateDocumentType(it) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                )
+                
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+            
+            // 根据文档类型显示不同的编辑器
+            DocumentEditor(
                 content = uiState.content,
                 onContentChange = { viewModel.updateContent(it) },
+                documentType = uiState.documentType,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
