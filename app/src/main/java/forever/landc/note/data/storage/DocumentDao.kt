@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DocumentDao {
-    @Query("SELECT * FROM documents WHERE notebookId = :notebookId ORDER BY sortOrder ASC, updatedAt DESC")
+    @Query("SELECT * FROM documents WHERE notebookId = :notebookId ORDER BY isPinned DESC, pinnedAt DESC, updatedAt DESC")
     fun getByNotebook(notebookId: String): Flow<List<Document>>
     
     @Query("SELECT * FROM documents WHERE id = :id")

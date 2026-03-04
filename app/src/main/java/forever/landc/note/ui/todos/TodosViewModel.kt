@@ -23,6 +23,8 @@ data class TodosUiState(
     val selectedList: TaskList? = null,
     val tasks: List<Task> = emptyList(),
     val viewMode: TaskViewType = TaskViewType.ALL,
+    val searchQuery: String = "",
+    val isSearchActive: Boolean = false,
     val isLoading: Boolean = true,
     val showCreateListDialog: Boolean = false,
     val showDeleteListDialog: TaskList? = null
@@ -70,13 +72,38 @@ class TodosViewModel @Inject constructor(
     }
     
     fun selectList(list: TaskList) {
-        _uiState.update { it.copy(selectedList = list, viewMode = TaskViewType.ALL) }
+        _uiState.update { it.copy(selectedList = list, viewMode = TaskViewType.ALL, searchQuery = "", isSearchActive = false) }
         loadTasks()
     }
     
     fun setViewMode(mode: TaskViewType) {
-        _uiState.update { it.copy(viewMode = mode) }
+        _uiState.update { it.copy(viewMode = mode, searchQuery = "", isSearchActive = false) }
         loadTasks()
+    }
+    
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+    
+    fun setSearchActive(active: Boolean) {
+        _uiState.update { 
+            it.copy(
+                isSearchActive = active,
+                searchQuery = if (!active) "" else it.searchQuery
+            )
+        }
+        if (!active) {
+            loadTasks()
+        } else {
+            // 搜索时加载所有任务
+            viewModelScope.launch {
+                todoRepository.getAllTasks()
+                    .catch { }
+                    .collect { tasks ->
+                        _uiState.update { it.copy(tasks = tasks) }
+                    }
+            }
+        }
     }
     
     private fun loadTasks() {

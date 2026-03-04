@@ -6,6 +6,7 @@ import forever.landc.note.data.model.Document
 import forever.landc.note.data.model.Notebook
 import forever.landc.note.data.repository.NoteRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -14,11 +15,14 @@ data class NotesUiState(
     val notebooks: List<Notebook> = emptyList(),
     val selectedNotebook: Notebook? = null,
     val documents: List<Document> = emptyList(),
+    val searchQuery: String = "",
+    val isSearchActive: Boolean = false,
     val isLoading: Boolean = true,
     val showCreateNotebookDialog: Boolean = false,
     val showDeleteNotebookDialog: Notebook? = null
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class NotesViewModel @Inject constructor(
     private val noteRepository: NoteRepository
@@ -27,19 +31,29 @@ class NotesViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(NotesUiState())
     val uiState: StateFlow<NotesUiState> = _uiState.asStateFlow()
     
+    private val _searchQuery = MutableStateFlow("")
+    
     init {
-        loadNotebooks()
+        loadData()
     }
     
-    private fun loadNotebooks() {
+    private fun loadData() {
         viewModelScope.launch {
+            // 首先加载笔记本列表
             noteRepository.getAllNotebooks()
-                .catch { e -> 
+                .catch { _ -> 
                     _uiState.update { it.copy(isLoading = false) }
                 }
                 .collect { notebooks ->
-                    val selected = _uiState.value.selectedNotebook 
-                        ?: notebooks.firstOrNull()
+                    val currentSelected = _uiState.value.selectedNotebook
+                    // 检查当前选中的笔记本是否仍然存在
+                    val selected = if (currentSelected != null && 
+                        notebooks.any { it.id == currentSelected.id }) {
+                        currentSelected
+                    } else {
+                        notebooks.firstOrNull()
+                    }
+                    
                     _uiState.update { 
                         it.copy(
                             notebooks = notebooks,
@@ -47,23 +61,42 @@ class NotesViewModel @Inject constructor(
                             isLoading = false
                         )
                     }
-                    selected?.let { loadDocuments(it.id) }
+                }
+        }
+        
+        // 监听选中的笔记本变化，自动加载对应的文档
+        viewModelScope.launch {
+            _uiState
+                .map { it.selectedNotebook?.id to it.searchQuery }
+                .distinctUntilChanged()
+                .flatMapLatest { (notebookId, query) ->
+                    when {
+                        query.isNotBlank() -> noteRepository.searchDocuments(query)
+                        notebookId != null -> noteRepository.getDocumentsByNotebook(notebookId)
+                        else -> flowOf(emptyList())
+                    }
+                }
+                .catch { _ -> }
+                .collect { documents ->
+                    _uiState.update { it.copy(documents = documents) }
                 }
         }
     }
     
     fun selectNotebook(notebook: Notebook) {
-        _uiState.update { it.copy(selectedNotebook = notebook) }
-        loadDocuments(notebook.id)
+        _uiState.update { it.copy(selectedNotebook = notebook, searchQuery = "", isSearchActive = false) }
     }
     
-    private fun loadDocuments(notebookId: String) {
-        viewModelScope.launch {
-            noteRepository.getDocumentsByNotebook(notebookId)
-                .catch { e -> }
-                .collect { documents ->
-                    _uiState.update { it.copy(documents = documents) }
-                }
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+    
+    fun setSearchActive(active: Boolean) {
+        _uiState.update { 
+            it.copy(
+                isSearchActive = active,
+                searchQuery = if (!active) "" else it.searchQuery
+            )
         }
     }
     
@@ -99,11 +132,12 @@ class NotesViewModel @Inject constructor(
                 val newSelected = remainingNotebooks.firstOrNull()
                 _uiState.update { 
                     it.copy(
-                        notebooks = remainingNotebooks,
-                        selectedNotebook = newSelected
+                        selectedNotebook = newSelected,
+                        showDeleteNotebookDialog = null
                     )
                 }
-                newSelected?.let { loadDocuments(it.id) }
+            } else {
+                _uiState.update { it.copy(showDeleteNotebookDialog = null) }
             }
         }
     }
@@ -111,6 +145,12 @@ class NotesViewModel @Inject constructor(
     fun toggleFavorite(document: Document) {
         viewModelScope.launch {
             noteRepository.toggleFavorite(document)
+        }
+    }
+    
+    fun togglePin(document: Document) {
+        viewModelScope.launch {
+            noteRepository.togglePin(document)
         }
     }
     

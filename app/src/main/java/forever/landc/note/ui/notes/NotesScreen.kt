@@ -39,7 +39,7 @@ import kotlinx.datetime.toLocalDateTime
 @Composable
 fun NotesScreen(
     onNoteClick: (String) -> Unit,
-    onCreateNote: () -> Unit,
+    onCreateNote: (String) -> Unit,
     viewModel: NotesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -48,9 +48,35 @@ fun NotesScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = { 
-                    Text(stringResource(R.string.notes)) 
+                    if (uiState.isSearchActive) {
+                        OutlinedTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = { viewModel.updateSearchQuery(it) },
+                            placeholder = { Text("搜索笔记...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                if (uiState.searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "清除")
+                                    }
+                                }
+                            }
+                        )
+                    } else {
+                        Text(stringResource(R.string.notes))
+                    }
                 },
                 actions = {
+                    IconButton(onClick = { viewModel.setSearchActive(!uiState.isSearchActive) }) {
+                        Icon(
+                            if (uiState.isSearchActive) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = if (uiState.isSearchActive) "关闭搜索" else "搜索"
+                        )
+                    }
                     IconButton(onClick = { viewModel.showCreateNotebookDialog() }) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = "新建笔记本")
                     }
@@ -69,12 +95,15 @@ fun NotesScreen(
                     Column(
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        NotebookSelector(
-                            notebooks = uiState.notebooks,
-                            selectedNotebook = uiState.selectedNotebook,
-                            onSelect = { notebook: Notebook -> viewModel.selectNotebook(notebook) },
-                            onLongPress = { notebook: Notebook -> viewModel.showDeleteNotebookDialog(notebook) }
-                        )
+                        // 搜索时不显示笔记本选择器
+                        if (!uiState.isSearchActive) {
+                            NotebookSelector(
+                                notebooks = uiState.notebooks,
+                                selectedNotebook = uiState.selectedNotebook,
+                                onSelect = { notebook: Notebook -> viewModel.selectNotebook(notebook) },
+                                onLongPress = { notebook: Notebook -> viewModel.showDeleteNotebookDialog(notebook) }
+                            )
+                        }
                         
                         if (uiState.documents.isEmpty()) {
                             EmptyState(
@@ -94,7 +123,7 @@ fun NotesScreen(
                                     DocumentItem(
                                         document = document,
                                         onClick = { onNoteClick(document.id) },
-                                        onToggleFavorite = { viewModel.toggleFavorite(document) },
+                                        onTogglePin = { viewModel.togglePin(document) },
                                         onDelete = { viewModel.deleteDocument(document) }
                                     )
                                 }
@@ -105,9 +134,9 @@ fun NotesScreen(
             }
         }
         
-        // FAB 放在 Box 的右下角
+        // FAB 放在 Box 的右下角（搜索时不显示）
         AnimatedVisibility(
-            visible = uiState.selectedNotebook != null,
+            visible = uiState.selectedNotebook != null && !uiState.isSearchActive,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -115,7 +144,9 @@ fun NotesScreen(
                 .padding(end = 16.dp, bottom = 80.dp)
         ) {
             FloatingActionButton(
-                onClick = onCreateNote,
+                onClick = { 
+                    uiState.selectedNotebook?.let { onCreateNote(it.id) }
+                },
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -203,7 +234,7 @@ private fun NotebookSelector(
 private fun DocumentItem(
     document: Document,
     onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
+    onTogglePin: () -> Unit,
     onDelete: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -215,7 +246,15 @@ private fun DocumentItem(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
             ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        colors = CardDefaults.cardColors(
+            containerColor = if (document.isPinned) 
+                MaterialTheme.colorScheme.primaryContainer 
+            else 
+                MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (document.isPinned) 4.dp else 2.dp
+        )
     ) {
         Column(
             modifier = Modifier
@@ -227,13 +266,26 @@ private fun DocumentItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = document.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (document.isPinned) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = "置顶",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = document.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 
                 Box {
                     IconButton(onClick = { showMenu = true }) {
@@ -247,19 +299,23 @@ private fun DocumentItem(
                         DropdownMenuItem(
                             text = { 
                                 Text(
-                                    if (document.isFavorite) "取消收藏" 
-                                    else "收藏"
+                                    if (document.isPinned) "取消置顶" 
+                                    else "置顶"
                                 ) 
                             },
                             onClick = {
-                                onToggleFavorite()
+                                onTogglePin()
                                 showMenu = false
                             },
                             leadingIcon = {
                                 Icon(
-                                    if (document.isFavorite) Icons.Default.Favorite 
-                                    else Icons.Default.FavoriteBorder,
-                                    contentDescription = null
+                                    if (document.isPinned) Icons.Default.PushPin 
+                                    else Icons.Default.PushPin,
+                                    contentDescription = null,
+                                    tint = if (document.isPinned) 
+                                        MaterialTheme.colorScheme.primary 
+                                    else 
+                                        MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         )
@@ -276,27 +332,6 @@ private fun DocumentItem(
                                     tint = MaterialTheme.colorScheme.error
                                 )
                             }
-                        )
-                    }
-                }
-            }
-            
-            if (document.tags.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    document.tags.take(3).forEach { tag ->
-                        AssistChip(
-                            onClick = { },
-                            label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                    if (document.tags.size > 3) {
-                        Text(
-                            text = "+${document.tags.size - 3}",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                     }
                 }

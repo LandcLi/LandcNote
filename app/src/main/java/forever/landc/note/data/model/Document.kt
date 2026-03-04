@@ -27,19 +27,19 @@ data class Document(
     val notebookId: String,
     val title: String,
     val content: String = "",
-    val documentType: DocumentType = DocumentType.MARKDOWN,
     val createdAt: Instant,
     val updatedAt: Instant,
-    val tags: List<String> = emptyList(),
     val isFavorite: Boolean = false,
+    val isPinned: Boolean = false,
+    val pinnedAt: Instant? = null,
     val sortOrder: Int = 0
 ) {
     fun toLocalCreatedTime(): LocalDateTime = createdAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun toLocalUpdatedTime(): LocalDateTime = updatedAt.toLocalDateTime(TimeZone.currentSystemDefault())
     
     fun getPreview(maxLength: Int = 100): String {
-        val cleanContent = content.replace(Regex("#+\\s*"), "")
-            .replace(Regex("[*`~\\[\\]]"), "")
+        val cleanContent = content.replace(Regex("<[^>]+>"), "")
+            .replace(Regex("&nbsp;"), " ")
             .trim()
         return if (cleanContent.length > maxLength) {
             cleanContent.take(maxLength) + "..."

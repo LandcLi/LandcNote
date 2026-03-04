@@ -1,7 +1,6 @@
 package forever.landc.note.data.repository
 
 import forever.landc.note.data.model.Document
-import forever.landc.note.data.model.DocumentType
 import forever.landc.note.data.model.Notebook
 import forever.landc.note.data.storage.DocumentDao
 import forever.landc.note.data.storage.NotebookDao
@@ -68,9 +67,7 @@ class NoteRepository @Inject constructor(
     suspend fun createDocument(
         notebookId: String,
         title: String,
-        content: String = "",
-        documentType: DocumentType = DocumentType.MARKDOWN,
-        tags: List<String> = emptyList()
+        content: String = ""
     ): Document {
         val now = Clock.System.now()
         val document = Document(
@@ -78,10 +75,8 @@ class NoteRepository @Inject constructor(
             notebookId = notebookId,
             title = title.ifEmpty { "无标题" },
             content = content,
-            documentType = documentType,
             createdAt = now,
-            updatedAt = now,
-            tags = tags
+            updatedAt = now
         )
         documentDao.insert(document)
         return document
@@ -99,6 +94,15 @@ class NoteRepository @Inject constructor(
         documentDao.update(document.copy(
             isFavorite = !document.isFavorite,
             updatedAt = Clock.System.now()
+        ))
+    }
+    
+    suspend fun togglePin(document: Document) {
+        val now = Clock.System.now()
+        documentDao.update(document.copy(
+            isPinned = !document.isPinned,
+            pinnedAt = if (!document.isPinned) now else null,
+            updatedAt = now
         ))
     }
 }

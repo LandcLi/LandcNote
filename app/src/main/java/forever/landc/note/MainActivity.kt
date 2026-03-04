@@ -31,7 +31,6 @@ class MainActivity : ComponentActivity() {
                 val showBottomBar = currentRoute in listOf(
                     Screen.Notes.route,
                     Screen.Todos.route,
-                    Screen.Search.route,
                     Screen.Settings.route
                 )
                 

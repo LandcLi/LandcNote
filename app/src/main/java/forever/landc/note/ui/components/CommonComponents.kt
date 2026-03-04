@@ -28,7 +28,6 @@ sealed class BottomNavItem(
 ) {
     object Notes : BottomNavItem("notes", Icons.Default.Description, R.string.notes)
     object Todos : BottomNavItem("todos", Icons.Default.CheckCircle, R.string.todos)
-    object Search : BottomNavItem("search", Icons.Default.Search, R.string.search)
     object Settings : BottomNavItem("settings", Icons.Default.Settings, R.string.settings)
 }
 
@@ -41,7 +40,6 @@ fun AppBottomNavigation(
     val items = listOf(
         BottomNavItem.Notes,
         BottomNavItem.Todos,
-        BottomNavItem.Search,
         BottomNavItem.Settings
     )
     

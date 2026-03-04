@@ -30,6 +30,7 @@ data class TaskDetailUiState(
     val description: String = "",
     val priority: Priority = Priority.NONE,
     val dueDate: Instant? = null,
+    val listId: String? = null,
     val isLoading: Boolean = true,
     val isSaved: Boolean = false,
     val isNew: Boolean = true
@@ -46,12 +47,13 @@ class TaskDetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(TaskDetailUiState())
     val uiState: StateFlow<TaskDetailUiState> = _uiState.asStateFlow()
     
-    fun loadTask(id: String) {
+    fun loadTask(id: String, initialListId: String? = null) {
         if (id == "new") {
             _uiState.update { 
                 it.copy(
                     isLoading = false,
-                    isNew = true
+                    isNew = true,
+                    listId = initialListId
                 )
             }
             return
@@ -115,10 +117,11 @@ class TaskDetailViewModel @Inject constructor(
             val state = _uiState.value
             
             if (state.isNew) {
-                val taskList = todoRepository.ensureDefaultTaskList()
+                // 使用传入的 listId，如果没有则使用默认列表
+                val targetListId = state.listId ?: todoRepository.ensureDefaultTaskList().id
                 
                 todoRepository.createTask(
-                    listId = taskList.id,
+                    listId = targetListId,
                     title = state.title,
                     description = state.description,
                     dueDate = state.dueDate,

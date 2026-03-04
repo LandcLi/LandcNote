@@ -48,7 +48,7 @@ class SyncManager @Inject constructor(
                 notebooks = noteRepository.getAllNotebooksList(),
                 documents = noteRepository.getAllDocumentsList(),
                 taskLists = todoRepository.getAllTaskListsList(),
-                tasks = todoRepository.getAllTasks()
+                tasks = todoRepository.getAllTasksList()
             )
 
             val syncFileName = "sync_${System.currentTimeMillis()}.json"

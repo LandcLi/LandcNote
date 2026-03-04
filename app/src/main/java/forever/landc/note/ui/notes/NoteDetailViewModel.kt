@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import forever.landc.note.data.model.Document
-import forever.landc.note.data.model.DocumentType
 import forever.landc.note.data.repository.NoteRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,8 +18,7 @@ data class NoteDetailUiState(
     val document: Document? = null,
     val title: String = "",
     val content: String = "",
-    val tags: List<String> = emptyList(),
-    val documentType: DocumentType = DocumentType.MARKDOWN,
+    val notebookId: String? = null,
     val isLoading: Boolean = true,
     val isSaved: Boolean = false,
     val isNew: Boolean = true
@@ -37,12 +35,13 @@ class NoteDetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(NoteDetailUiState())
     val uiState: StateFlow<NoteDetailUiState> = _uiState.asStateFlow()
     
-    fun loadNote(id: String) {
+    fun loadNote(id: String, initialNotebookId: String? = null) {
         if (id == "new") {
             _uiState.update { 
                 it.copy(
                     isLoading = false,
-                    isNew = true
+                    isNew = true,
+                    notebookId = initialNotebookId
                 )
             }
             return
@@ -56,8 +55,6 @@ class NoteDetailViewModel @Inject constructor(
                         document = it,
                         title = it.title,
                         content = it.content,
-                        tags = it.tags,
-                        documentType = it.documentType,
                         isLoading = false,
                         isNew = false
                     )
@@ -76,18 +73,30 @@ class NoteDetailViewModel @Inject constructor(
         _uiState.update { it.copy(content = content) }
     }
     
-    fun updateTags(tags: List<String>) {
-        _uiState.update { it.copy(tags = tags) }
-    }
-
-    fun updateDocumentType(type: DocumentType) {
-        _uiState.update { it.copy(documentType = type) }
-    }
-    
     fun toggleFavorite() {
         _uiState.value.document?.let { doc ->
             viewModelScope.launch {
                 noteRepository.toggleFavorite(doc)
+            }
+        }
+    }
+    
+    fun togglePin() {
+        _uiState.value.document?.let { doc ->
+            viewModelScope.launch {
+                noteRepository.togglePin(doc)
+                // 更新本地状态
+                _uiState.update { state ->
+                    state.copy(
+                        document = state.document?.copy(
+                            isPinned = !doc.isPinned,
+                            pinnedAt = if (!doc.isPinned) 
+                                kotlinx.datetime.Clock.System.now() 
+                            else 
+                                null
+                        )
+                    )
+                }
             }
         }
     }
@@ -97,24 +106,22 @@ class NoteDetailViewModel @Inject constructor(
             val state = _uiState.value
             
             if (state.isNew) {
-                val notebooks = noteRepository.getAllNotebooks().first()
-                val notebook = notebooks.firstOrNull() ?: return@launch
+                val targetNotebookId = state.notebookId ?: run {
+                    val notebooks = noteRepository.getAllNotebooks().first()
+                    notebooks.firstOrNull()?.id ?: return@launch
+                }
                 
                 noteRepository.createDocument(
-                    notebookId = notebook.id,
+                    notebookId = targetNotebookId,
                     title = state.title,
-                    content = state.content,
-                    documentType = state.documentType,
-                    tags = state.tags
+                    content = state.content
                 )
             } else {
                 state.document?.let { doc ->
                     noteRepository.updateDocument(
                         doc.copy(
                             title = state.title,
-                            content = state.content,
-                            documentType = state.documentType,
-                            tags = state.tags
+                            content = state.content
                         )
                     )
                 }

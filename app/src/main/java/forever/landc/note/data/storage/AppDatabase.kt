@@ -19,7 +19,7 @@ import forever.landc.note.data.model.TaskList
         SubTask::class,
         NoteTaskLink::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

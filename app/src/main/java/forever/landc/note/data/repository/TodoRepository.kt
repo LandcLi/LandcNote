@@ -27,7 +27,9 @@ class TodoRepository @Inject constructor(
     
     fun getActiveTasks(): Flow<List<Task>> = taskDao.getActive()
 
-    suspend fun getAllTasks(): List<Task> = taskDao.getAllList()
+    fun getAllTasks(): Flow<List<Task>> = taskDao.getAll()
+
+    suspend fun getAllTasksList(): List<Task> = taskDao.getAllList()
     
     fun getCompletedTasks(): Flow<List<Task>> = taskDao.getCompleted()
     

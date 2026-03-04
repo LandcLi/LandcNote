@@ -33,7 +33,6 @@ object ExportManager {
         sb.appendLine("title: ${document.title}")
         sb.appendLine("created: ${formatInstant(document.createdAt)}")
         sb.appendLine("updated: ${formatInstant(document.updatedAt)}")
-        sb.appendLine("tags: ${document.tags.joinToString(", ")}")
         sb.appendLine("favorite: ${document.isFavorite}")
         sb.appendLine("---")
         sb.appendLine()
@@ -112,7 +111,6 @@ object ExportManager {
                     "content" to doc.content,
                     "createdAt" to doc.createdAt.toEpochMilliseconds(),
                     "updatedAt" to doc.updatedAt.toEpochMilliseconds(),
-                    "tags" to doc.tags,
                     "isFavorite" to doc.isFavorite
                 )
             },

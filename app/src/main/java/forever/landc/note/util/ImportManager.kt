@@ -54,7 +54,6 @@ object ImportManager {
                     updatedAt = (map["updatedAt"] as? Number)?.let {
                         Instant.fromEpochMilliseconds(it.toLong())
                     } ?: Instant.Companion.DISTANT_PAST,
-                    tags = (map["tags"] as? List<String>) ?: emptyList(),
                     isFavorite = map["isFavorite"] as? Boolean ?: false
                 )
             } ?: emptyList()

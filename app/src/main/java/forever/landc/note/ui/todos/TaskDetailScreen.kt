@@ -24,13 +24,14 @@ import kotlinx.datetime.toLocalDateTime
 @Composable
 fun TaskDetailScreen(
     taskId: String,
+    listId: String? = null,
     onBack: () -> Unit,
     viewModel: TaskDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     
-    LaunchedEffect(taskId) {
-        viewModel.loadTask(taskId)
+    LaunchedEffect(taskId, listId) {
+        viewModel.loadTask(taskId, listId)
     }
     
     LaunchedEffect(uiState.isSaved) {

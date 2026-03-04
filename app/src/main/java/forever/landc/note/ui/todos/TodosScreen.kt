@@ -41,7 +41,7 @@ import kotlinx.datetime.LocalDateTime
 @Composable
 fun TodosScreen(
     onTaskClick: (String) -> Unit,
-    onCreateTask: () -> Unit,
+    onCreateTask: (String) -> Unit,
     viewModel: TodosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -49,8 +49,36 @@ fun TodosScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
-                title = { Text(stringResource(R.string.todos)) },
+                title = { 
+                    if (uiState.isSearchActive) {
+                        OutlinedTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = { viewModel.updateSearchQuery(it) },
+                            placeholder = { Text("搜索待办...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                if (uiState.searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "清除")
+                                    }
+                                }
+                            }
+                        )
+                    } else {
+                        Text(stringResource(R.string.todos))
+                    }
+                },
                 actions = {
+                    IconButton(onClick = { viewModel.setSearchActive(!uiState.isSearchActive) }) {
+                        Icon(
+                            if (uiState.isSearchActive) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = if (uiState.isSearchActive) "关闭搜索" else "搜索"
+                        )
+                    }
                     IconButton(onClick = { viewModel.showCreateListDialog() }) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = "新建列表")
                     }
@@ -64,23 +92,36 @@ fun TodosScreen(
                     Column(
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        TaskViewTabs(
-                            currentView = uiState.viewMode,
-                            onViewChange = { viewModel.setViewMode(it) }
-                        )
-                        
-                        if (uiState.viewMode == TaskViewType.ALL) {
-                            TaskListSelector(
-                                lists = uiState.taskLists,
-                                selectedList = uiState.selectedList,
-                                onSelect = { viewModel.selectList(it) },
-                                onLongPress = { viewModel.showDeleteListDialog(it) }
+                        // 搜索时不显示视图标签和列表选择器
+                        if (!uiState.isSearchActive) {
+                            TaskViewTabs(
+                                currentView = uiState.viewMode,
+                                onViewChange = { viewModel.setViewMode(it) }
                             )
+
+                            if (uiState.viewMode == TaskViewType.ALL) {
+                                TaskListSelector(
+                                    lists = uiState.taskLists,
+                                    selectedList = uiState.selectedList,
+                                    onSelect = { viewModel.selectList(it) },
+                                    onLongPress = { viewModel.showDeleteListDialog(it) }
+                                )
+                            }
                         }
                         
-                        if (uiState.tasks.isEmpty()) {
+                        // 搜索时过滤任务
+                        val displayTasks = if (uiState.isSearchActive && uiState.searchQuery.isNotBlank()) {
+                            uiState.tasks.filter { task ->
+                                task.title.contains(uiState.searchQuery, ignoreCase = true) ||
+                                task.description.contains(uiState.searchQuery, ignoreCase = true)
+                            }
+                        } else {
+                            uiState.tasks
+                        }
+
+                        if (displayTasks.isEmpty()) {
                             EmptyState(
-                                message = stringResource(R.string.no_tasks),
+                                message = if (uiState.isSearchActive) "没有找到匹配的待办" else stringResource(R.string.no_tasks),
                                 modifier = Modifier.weight(1f)
                             )
                         } else {
@@ -90,7 +131,7 @@ fun TodosScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(
-                                    items = uiState.tasks,
+                                    items = displayTasks,
                                     key = { it.id }
                                 ) { task ->
                                     TaskItem(
@@ -107,9 +148,9 @@ fun TodosScreen(
             }
         }
         
-        // FAB 放在 Box 的右下角
+        // FAB 放在 Box 的右下角（搜索时不显示）
         AnimatedVisibility(
-            visible = uiState.selectedList != null && uiState.viewMode == TaskViewType.ALL,
+            visible = uiState.selectedList != null && uiState.viewMode == TaskViewType.ALL && !uiState.isSearchActive,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -117,7 +158,9 @@ fun TodosScreen(
                 .padding(end = 16.dp, bottom = 80.dp)
         ) {
             FloatingActionButton(
-                onClick = onCreateTask,
+                onClick = {
+                    uiState.selectedList?.let { onCreateTask(it.id) }
+                },
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -302,7 +345,7 @@ private fun TaskItem(
                         PriorityChip(priority = task.toPriorityEnum())
                     }
                     
-                    task.dueDate?.let { dueDate ->
+                    task.dueDate?.let { _ ->
                         val isOverdue = task.isOverdue()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -324,6 +367,18 @@ private fun TaskItem(
                         }
                     }
                 }
+            }
+            
+            // 删除按钮
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.padding(start = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = stringResource(R.string.delete),
+                    tint = MaterialTheme.colorScheme.error
+                )
             }
         }
     }
