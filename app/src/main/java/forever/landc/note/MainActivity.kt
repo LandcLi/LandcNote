@@ -26,10 +26,10 @@ class MainActivity : ComponentActivity() {
             LandcNoteTheme {
                 val navController = rememberNavController()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
-                val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Notes.route
+                val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Notebooks.route
                 
                 val showBottomBar = currentRoute in listOf(
-                    Screen.Notes.route,
+                    Screen.Notebooks.route,
                     Screen.Todos.route,
                     Screen.Settings.route
                 )
@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
                                 currentRoute = currentRoute,
                                 onNavigate = { route ->
                                     navController.navigate(route) {
-                                        popUpTo(Screen.Notes.route) {
+                                        popUpTo(Screen.Notebooks.route) {
                                             saveState = true
                                         }
                                         launchSingleTop = true
@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.padding(paddingValues)) {
                         AppNavigation(
                             navController = navController,
-                            startDestination = Screen.Notes.route
+                            startDestination = Screen.Notebooks.route
                         )
                     }
                 }

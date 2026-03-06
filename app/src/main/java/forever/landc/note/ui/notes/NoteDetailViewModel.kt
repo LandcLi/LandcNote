@@ -19,6 +19,7 @@ data class NoteDetailUiState(
     val title: String = "",
     val content: String = "",
     val notebookId: String? = null,
+    val folderId: String? = null,
     val isLoading: Boolean = true,
     val isSaved: Boolean = false,
     val isNew: Boolean = true
@@ -55,6 +56,8 @@ class NoteDetailViewModel @Inject constructor(
                         document = it,
                         title = it.title,
                         content = it.content,
+                        notebookId = it.notebookId,
+                        folderId = it.folderId,
                         isLoading = false,
                         isNew = false
                     )
@@ -81,26 +84,6 @@ class NoteDetailViewModel @Inject constructor(
         }
     }
     
-    fun togglePin() {
-        _uiState.value.document?.let { doc ->
-            viewModelScope.launch {
-                noteRepository.togglePin(doc)
-                // 更新本地状态
-                _uiState.update { state ->
-                    state.copy(
-                        document = state.document?.copy(
-                            isPinned = !doc.isPinned,
-                            pinnedAt = if (!doc.isPinned) 
-                                kotlinx.datetime.Clock.System.now() 
-                            else 
-                                null
-                        )
-                    )
-                }
-            }
-        }
-    }
-    
     fun save() {
         viewModelScope.launch {
             val state = _uiState.value
@@ -114,7 +97,8 @@ class NoteDetailViewModel @Inject constructor(
                 noteRepository.createDocument(
                     notebookId = targetNotebookId,
                     title = state.title,
-                    content = state.content
+                    content = state.content,
+                    folderId = state.folderId
                 )
             } else {
                 state.document?.let { doc ->

@@ -4,6 +4,7 @@ import forever.landc.note.data.repository.NoteRepository
 import forever.landc.note.data.repository.SearchRepository
 import forever.landc.note.data.repository.TodoRepository
 import forever.landc.note.data.storage.DocumentDao
+import forever.landc.note.data.storage.FolderDao
 import forever.landc.note.data.storage.TaskDao
 import forever.landc.note.data.storage.TaskListDao
 import forever.landc.note.data.storage.NotebookDao
@@ -21,8 +22,9 @@ object RepositoryModule {
     @Singleton
     fun provideNoteRepository(
         notebookDao: NotebookDao,
-        documentDao: DocumentDao
-    ): NoteRepository = NoteRepository(notebookDao, documentDao)
+        documentDao: DocumentDao,
+        folderDao: FolderDao
+    ): NoteRepository = NoteRepository(notebookDao, documentDao, folderDao)
     
     @Provides
     @Singleton

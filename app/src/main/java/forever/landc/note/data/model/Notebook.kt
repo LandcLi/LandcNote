@@ -15,8 +15,16 @@ data class Notebook(
     val createdAt: Instant,
     val updatedAt: Instant,
     val color: String = "#2196F3",
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val parentId: String? = null,
+    val isExpanded: Boolean = true
 ) {
     fun toLocalCreatedTime(): LocalDateTime = createdAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun toLocalUpdatedTime(): LocalDateTime = updatedAt.toLocalDateTime(TimeZone.currentSystemDefault())
 }
+
+data class NotebookNode(
+    val notebook: Notebook,
+    val children: List<NotebookNode> = emptyList(),
+    val depth: Int = 0
+)

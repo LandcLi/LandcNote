@@ -26,7 +26,7 @@ sealed class BottomNavItem(
     val icon: ImageVector,
     val titleRes: Int
 ) {
-    object Notes : BottomNavItem("notes", Icons.Default.Description, R.string.notes)
+    object Notebooks : BottomNavItem("notebooks", Icons.Default.Description, R.string.notes)
     object Todos : BottomNavItem("todos", Icons.Default.CheckCircle, R.string.todos)
     object Settings : BottomNavItem("settings", Icons.Default.Settings, R.string.settings)
 }
@@ -38,7 +38,7 @@ fun AppBottomNavigation(
     modifier: Modifier = Modifier
 ) {
     val items = listOf(
-        BottomNavItem.Notes,
+        BottomNavItem.Notebooks,
         BottomNavItem.Todos,
         BottomNavItem.Settings
     )

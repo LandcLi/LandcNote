@@ -19,7 +19,7 @@ import kotlinx.datetime.toLocalDateTime
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("notebookId")]
+    indices = [Index("notebookId"), Index("folderId")]
 )
 data class Document(
     @PrimaryKey
@@ -30,9 +30,8 @@ data class Document(
     val createdAt: Instant,
     val updatedAt: Instant,
     val isFavorite: Boolean = false,
-    val isPinned: Boolean = false,
-    val pinnedAt: Instant? = null,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val folderId: String? = null
 ) {
     fun toLocalCreatedTime(): LocalDateTime = createdAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun toLocalUpdatedTime(): LocalDateTime = updatedAt.toLocalDateTime(TimeZone.currentSystemDefault())

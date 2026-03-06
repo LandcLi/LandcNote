@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import forever.landc.note.data.storage.AppDatabase
 import forever.landc.note.data.storage.DocumentDao
+import forever.landc.note.data.storage.FolderDao
 import forever.landc.note.data.storage.NoteTaskLinkDao
 import forever.landc.note.data.storage.NotebookDao
 import forever.landc.note.data.storage.SubTaskDao
@@ -37,6 +38,9 @@ object DatabaseModule {
     
     @Provides
     fun provideDocumentDao(database: AppDatabase): DocumentDao = database.documentDao()
+    
+    @Provides
+    fun provideFolderDao(database: AppDatabase): FolderDao = database.folderDao()
     
     @Provides
     fun provideTaskListDao(database: AppDatabase): TaskListDao = database.taskListDao()

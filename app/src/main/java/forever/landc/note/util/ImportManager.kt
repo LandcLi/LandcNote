@@ -38,7 +38,9 @@ object ImportManager {
                         Instant.fromEpochMilliseconds(it.toLong())
                     } ?: Instant.Companion.DISTANT_PAST,
                     color = map["color"] as? String ?: "#2196F3",
-                    sortOrder = (map["sortOrder"] as? Number)?.toInt() ?: 0
+                    sortOrder = (map["sortOrder"] as? Number)?.toInt() ?: 0,
+                    parentId = map["parentId"] as? String,
+                    isExpanded = map["isExpanded"] as? Boolean ?: true
                 )
             } ?: emptyList()
             
@@ -54,7 +56,8 @@ object ImportManager {
                     updatedAt = (map["updatedAt"] as? Number)?.let {
                         Instant.fromEpochMilliseconds(it.toLong())
                     } ?: Instant.Companion.DISTANT_PAST,
-                    isFavorite = map["isFavorite"] as? Boolean ?: false
+                    isFavorite = map["isFavorite"] as? Boolean ?: false,
+                    folderId = map["folderId"] as? String
                 )
             } ?: emptyList()
             

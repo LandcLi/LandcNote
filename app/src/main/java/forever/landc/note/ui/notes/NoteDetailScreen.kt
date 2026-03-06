@@ -44,22 +44,6 @@ fun NoteDetailScreen(
                     }
                 },
                 actions = {
-                    if (uiState.document != null) {
-                        IconButton(onClick = { viewModel.togglePin() }) {
-                            Icon(
-                                if (uiState.document?.isPinned == true) 
-                                    Icons.Default.PushPin 
-                                else 
-                                    Icons.Default.PushPin,
-                                contentDescription = if (uiState.document?.isPinned == true) "取消置顶" else "置顶",
-                                tint = if (uiState.document?.isPinned == true) 
-                                    MaterialTheme.colorScheme.primary 
-                                else 
-                                    MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    
                     IconButton(
                         onClick = { viewModel.save() },
                         enabled = uiState.title.isNotBlank()

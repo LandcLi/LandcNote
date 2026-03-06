@@ -101,8 +101,19 @@ object ExportManager {
     ): String {
         val data = mapOf(
             "exportTime" to Clock.System.now().toEpochMilliseconds(),
-            "version" to 1,
-            "notebooks" to notebooks,
+            "version" to 2,
+            "notebooks" to notebooks.map { nb ->
+                mapOf(
+                    "id" to nb.id,
+                    "name" to nb.name,
+                    "createdAt" to nb.createdAt.toEpochMilliseconds(),
+                    "updatedAt" to nb.updatedAt.toEpochMilliseconds(),
+                    "color" to nb.color,
+                    "sortOrder" to nb.sortOrder,
+                    "parentId" to nb.parentId,
+                    "isExpanded" to nb.isExpanded
+                )
+            },
             "documents" to documents.map { doc ->
                 mapOf(
                     "id" to doc.id,
@@ -111,7 +122,8 @@ object ExportManager {
                     "content" to doc.content,
                     "createdAt" to doc.createdAt.toEpochMilliseconds(),
                     "updatedAt" to doc.updatedAt.toEpochMilliseconds(),
-                    "isFavorite" to doc.isFavorite
+                    "isFavorite" to doc.isFavorite,
+                    "folderId" to doc.folderId
                 )
             },
             "taskLists" to taskLists,
