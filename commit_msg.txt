@@ -1,0 +1,12 @@
+feat: 添加待办任务子任务功能，支持树状结构展示
+
+- Task模型添加parentId字段支持父子关系
+- 新增TaskTreeNode和TaskTreeItem数据类支持树状结构
+- 限制任务最多嵌套3层（根任务、子任务、孙任务）
+- TaskDao添加子任务相关查询方法
+- TodoRepository实现树状结构构建和层级管理
+- TodosViewModel添加展开/折叠状态管理
+- TodosScreen实现树状UI展示，支持层级缩进
+- 支持添加子任务，自动检查层级限制
+- 完成父任务时级联完成所有子任务
+- 数据库版本升级到9

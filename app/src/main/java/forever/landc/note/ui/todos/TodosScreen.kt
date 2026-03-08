@@ -32,6 +32,7 @@ import forever.landc.note.R
 import forever.landc.note.data.model.Priority
 import forever.landc.note.data.model.Task
 import forever.landc.note.data.model.TaskList
+import forever.landc.note.data.model.TaskTreeItem
 import forever.landc.note.ui.components.EmptyState
 import forever.landc.note.ui.components.LoadingIndicator
 import forever.landc.note.ui.components.PriorityChip
@@ -45,11 +46,11 @@ fun TodosScreen(
     viewModel: TodosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
-                title = { 
+                title = {
                     if (uiState.isSearchActive) {
                         OutlinedTextField(
                             value = uiState.searchQuery,
@@ -84,7 +85,7 @@ fun TodosScreen(
                     }
                 }
             )
-            
+
             Box(modifier = Modifier.weight(1f)) {
                 if (uiState.isLoading) {
                     LoadingIndicator(modifier = Modifier.fillMaxSize())
@@ -108,46 +109,55 @@ fun TodosScreen(
                                 )
                             }
                         }
-                        
-                        // 搜索时过滤任务
-                        val displayTasks = if (uiState.isSearchActive && uiState.searchQuery.isNotBlank()) {
-                            uiState.tasks.filter { task ->
-                                task.title.contains(uiState.searchQuery, ignoreCase = true) ||
-                                task.description.contains(uiState.searchQuery, ignoreCase = true)
-                            }
-                        } else {
-                            uiState.tasks
-                        }
 
-                        if (displayTasks.isEmpty()) {
-                            EmptyState(
-                                message = if (uiState.isSearchActive) "没有找到匹配的待办" else stringResource(R.string.no_tasks),
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(
-                                    items = displayTasks,
-                                    key = { it.id }
-                                ) { task ->
-                                    TaskItem(
-                                        task = task,
-                                        onClick = { onTaskClick(task.id) },
-                                        onToggleComplete = { viewModel.toggleTaskCompletion(task) },
-                                        onDelete = { viewModel.deleteTask(task) }
-                                    )
+                        // 根据视图模式显示不同的任务列表
+                        when {
+                            uiState.isSearchActive -> {
+                                // 搜索模式 - 显示平铺列表
+                                val displayTasks = uiState.tasks.filter { task ->
+                                    task.title.contains(uiState.searchQuery, ignoreCase = true) ||
+                                    task.description.contains(uiState.searchQuery, ignoreCase = true)
                                 }
+                                TaskList(
+                                    tasks = displayTasks.map { TaskTreeItem(it, 0, false) },
+                                    onTaskClick = { onTaskClick(it.task.id) },
+                                    onToggleComplete = { viewModel.toggleTaskCompletion(it.task) },
+                                    onDelete = { viewModel.deleteTask(it.task) },
+                                    onToggleExpand = { },
+                                    onAddSubTask = { },
+                                    canAddSubTask = { false }
+                                )
+                            }
+                            uiState.viewMode == TaskViewType.ALL -> {
+                                // 全部任务模式 - 显示树状结构
+                                TaskList(
+                                    tasks = uiState.flatTaskList,
+                                    onTaskClick = { onTaskClick(it.task.id) },
+                                    onToggleComplete = { viewModel.toggleTaskCompletion(it.task) },
+                                    onDelete = { viewModel.deleteTask(it.task) },
+                                    onToggleExpand = { viewModel.toggleTaskExpand(it.task.id) },
+                                    onAddSubTask = { viewModel.showAddSubTaskDialog(it.task.id) },
+                                    canAddSubTask = { it.canHaveChildren }
+                                )
+                            }
+                            else -> {
+                                // 其他视图模式 - 显示平铺列表
+                                TaskList(
+                                    tasks = uiState.tasks.map { TaskTreeItem(it, 0, false) },
+                                    onTaskClick = { onTaskClick(it.task.id) },
+                                    onToggleComplete = { viewModel.toggleTaskCompletion(it.task) },
+                                    onDelete = { viewModel.deleteTask(it.task) },
+                                    onToggleExpand = { },
+                                    onAddSubTask = { },
+                                    canAddSubTask = { false }
+                                )
                             }
                         }
                     }
                 }
             }
         }
-        
+
         // FAB 放在 Box 的右下角（搜索时不显示）
         AnimatedVisibility(
             visible = uiState.selectedList != null && uiState.viewMode == TaskViewType.ALL && !uiState.isSearchActive,
@@ -169,7 +179,8 @@ fun TodosScreen(
             }
         }
     }
-    
+
+    // 创建列表对话框
     if (uiState.showCreateListDialog) {
         CreateTaskListDialog(
             onDismiss = { viewModel.hideCreateListDialog() },
@@ -179,7 +190,8 @@ fun TodosScreen(
             }
         )
     }
-    
+
+    // 删除列表对话框
     uiState.showDeleteListDialog?.let { list ->
         AlertDialog(
             onDismissRequest = { viewModel.hideDeleteListDialog() },
@@ -205,6 +217,55 @@ fun TodosScreen(
             }
         )
     }
+
+    // 添加子任务对话框
+    uiState.showAddSubTaskDialog?.let { parentId ->
+        AddSubTaskDialog(
+            onDismiss = { viewModel.hideAddSubTaskDialog() },
+            onConfirm = { title ->
+                viewModel.createSubTask(parentId, title)
+            }
+        )
+    }
+}
+
+@Composable
+private fun TaskList(
+    tasks: List<TaskTreeItem>,
+    onTaskClick: (TaskTreeItem) -> Unit,
+    onToggleComplete: (TaskTreeItem) -> Unit,
+    onDelete: (TaskTreeItem) -> Unit,
+    onToggleExpand: (TaskTreeItem) -> Unit,
+    onAddSubTask: (TaskTreeItem) -> Unit,
+    canAddSubTask: (TaskTreeItem) -> Boolean
+) {
+    if (tasks.isEmpty()) {
+        EmptyState(
+            message = stringResource(R.string.no_tasks),
+            modifier = Modifier.fillMaxSize()
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(
+                items = tasks,
+                key = { it.task.id }
+            ) { taskItem ->
+                TaskItem(
+                    taskItem = taskItem,
+                    onClick = { onTaskClick(taskItem) },
+                    onToggleComplete = { onToggleComplete(taskItem) },
+                    onDelete = { onDelete(taskItem) },
+                    onToggleExpand = { onToggleExpand(taskItem) },
+                    onAddSubTask = { onAddSubTask(taskItem) },
+                    canAddSubTask = canAddSubTask(taskItem)
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -218,7 +279,7 @@ private fun TaskViewTabs(
         TaskViewType.SCHEDULED to stringResource(R.string.scheduled),
         TaskViewType.COMPLETED to stringResource(R.string.completed)
     )
-    
+
     ScrollableTabRow(
         selectedTabIndex = tabs.indexOfFirst { it.first == currentView }.coerceAtLeast(0),
         edgePadding = 16.dp,
@@ -273,24 +334,32 @@ private fun TaskListSelector(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TaskItem(
-    task: Task,
+    taskItem: TaskTreeItem,
     onClick: () -> Unit,
     onToggleComplete: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onToggleExpand: () -> Unit,
+    onAddSubTask: () -> Unit,
+    canAddSubTask: Boolean
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    
+    val task = taskItem.task
+
     val backgroundColor by animateColorAsState(
-        targetValue = if (task.isCompleted) 
+        targetValue = if (task.isCompleted)
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        else 
+        else
             MaterialTheme.colorScheme.surface,
         label = "backgroundColor"
     )
-    
+
+    // 根据层级计算缩进
+    val indentPadding = (taskItem.level * 24).dp
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(start = indentPadding)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
@@ -301,31 +370,52 @@ private fun TaskItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // 展开/折叠按钮（仅当有子任务时显示）
+            if (taskItem.hasChildren) {
+                IconButton(
+                    onClick = onToggleExpand,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "展开/折叠",
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.width(32.dp))
+            }
+
             Checkbox(
                 checked = task.isCompleted,
-                onCheckedChange = { onToggleComplete() }
+                onCheckedChange = { onToggleComplete() },
+                modifier = Modifier.size(24.dp)
             )
-            
-            Spacer(modifier = Modifier.width(12.dp))
-            
+
+            Spacer(modifier = Modifier.width(8.dp))
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = task.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = when (taskItem.level) {
+                        0 -> MaterialTheme.typography.titleMedium
+                        1 -> MaterialTheme.typography.bodyLarge
+                        else -> MaterialTheme.typography.bodyMedium
+                    },
                     textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                    color = if (task.isCompleted) 
-                        MaterialTheme.colorScheme.onSurfaceVariant 
-                    else 
+                    color = if (task.isCompleted)
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    else
                         MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                
+
                 if (task.description.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = task.description,
                         style = MaterialTheme.typography.bodySmall,
@@ -334,62 +424,79 @@ private fun TaskItem(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (task.toPriorityEnum() != Priority.NONE) {
-                        PriorityChip(priority = task.toPriorityEnum())
-                    }
-                    
-                    task.dueDate?.let { _ ->
-                        val isOverdue = task.isOverdue()
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Schedule,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = if (isOverdue) MaterialTheme.colorScheme.error
-                                       else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = formatDateTime(task.toLocalDueDate()!!),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isOverdue) MaterialTheme.colorScheme.error
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+
+                if (task.toPriorityEnum() != Priority.NONE || task.dueDate != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (task.toPriorityEnum() != Priority.NONE) {
+                            PriorityChip(priority = task.toPriorityEnum())
+                        }
+
+                        task.dueDate?.let { _ ->
+                            val isOverdue = task.isOverdue()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = if (isOverdue) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = formatDateTime(task.toLocalDueDate()!!),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isOverdue) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
-            
+
+            // 添加子任务按钮
+            if (canAddSubTask) {
+                IconButton(
+                    onClick = onAddSubTask,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "添加子任务",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
             // 删除按钮
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier.padding(start = 8.dp)
+                modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = stringResource(R.string.delete),
+                    modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.error
                 )
             }
         }
     }
-    
+
     DropdownMenu(
         expanded = showMenu,
         onDismissRequest = { showMenu = false }
     ) {
         DropdownMenuItem(
-            text = { 
-                Text(if (task.isCompleted) "标记未完成" else "标记完成") 
+            text = {
+                Text(if (task.isCompleted) "标记未完成" else "标记完成")
             },
             onClick = {
                 onToggleComplete()
@@ -397,12 +504,26 @@ private fun TaskItem(
             },
             leadingIcon = {
                 Icon(
-                    if (task.isCompleted) Icons.Default.CheckBoxOutlineBlank 
+                    if (task.isCompleted) Icons.Default.CheckBoxOutlineBlank
                     else Icons.Default.CheckBox,
                     contentDescription = null
                 )
             }
         )
+
+        if (canAddSubTask) {
+            DropdownMenuItem(
+                text = { Text("添加子任务") },
+                onClick = {
+                    onAddSubTask()
+                    showMenu = false
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                }
+            )
+        }
+
         DropdownMenuItem(
             text = { Text(stringResource(R.string.delete)) },
             onClick = {
@@ -419,6 +540,7 @@ private fun TaskItem(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CreateTaskListDialog(
     onDismiss: () -> Unit,
@@ -426,7 +548,7 @@ private fun CreateTaskListDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var selectedColor by remember { mutableStateOf("#4CAF50") }
-    
+
     val colors = listOf(
         "#4CAF50" to "绿色",
         "#2196F3" to "蓝色",
@@ -435,7 +557,7 @@ private fun CreateTaskListDialog(
         "#F44336" to "红色",
         "#00BCD4" to "青色"
     )
-    
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("新建列表") },
@@ -448,29 +570,33 @@ private fun CreateTaskListDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                
+
                 Spacer(modifier = Modifier.height(16.dp))
-                
+
                 Text(
                     text = "选择颜色",
                     style = MaterialTheme.typography.labelLarge
                 )
-                
+
                 Spacer(modifier = Modifier.height(8.dp))
-                
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     colors.forEach { (color, _) ->
+                        val isSelected = selectedColor == color
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color(android.graphics.Color.parseColor(color))),
+                                .background(Color(android.graphics.Color.parseColor(color)))
+                                .combinedClickable(
+                                    onClick = { selectedColor = color }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (selectedColor == color) {
+                            if (isSelected) {
                                 Icon(
                                     Icons.Default.Check,
                                     contentDescription = null,
@@ -487,6 +613,41 @@ private fun CreateTaskListDialog(
             TextButton(
                 onClick = { onConfirm(name, selectedColor) },
                 enabled = name.isNotBlank()
+            ) {
+                Text(stringResource(R.string.confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun AddSubTaskDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("添加子任务") },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("任务名称") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(title) },
+                enabled = title.isNotBlank()
             ) {
                 Text(stringResource(R.string.confirm))
             }
