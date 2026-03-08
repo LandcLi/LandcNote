@@ -83,6 +83,8 @@ dependencies {
     
     implementation("androidx.datastore:datastore-preferences:1.0.0")
     
+    implementation("com.mohamedrejeb.richeditor:richeditor-compose:1.0.0-rc05")
+    
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.5.0")
     
