@@ -61,18 +61,17 @@ fun RichTextEditor(
     var pendingImageUri by remember { mutableStateOf<Uri?>(null) }
     var isInitialized by remember { mutableStateOf(false) }
 
+    // 初始化内容
     LaunchedEffect(content) {
+        android.util.Log.d("RichTextEditor", "LaunchedEffect content triggered, content length: ${content.length}, isInitialized: $isInitialized")
         if (!isInitialized && content.isNotBlank()) {
+            android.util.Log.d("RichTextEditor", "Initializing with content: $content")
             richTextState.setHtml(content)
             isInitialized = true
         }
     }
 
-    LaunchedEffect(richTextState.toHtml()) {
-        if (isInitialized) {
-            onContentChange(richTextState.toHtml())
-        }
-    }
+
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -95,7 +94,13 @@ fun RichTextEditor(
             EditorModeTabRow(
                 selectedMode = editorMode,
                 onModeSelected = { newMode ->
-                    if (newMode == EditorMode.EDIT) {
+                    // 切换到编辑模式时，确保已初始化
+                    if (newMode == EditorMode.EDIT && !isInitialized) {
+                        android.util.Log.d("RichTextEditor", "Switching to EDIT mode, content length: ${content.length}")
+                        if (content.isNotBlank()) {
+                            android.util.Log.d("RichTextEditor", "Setting HTML content: $content")
+                            richTextState.setHtml(content)
+                        }
                         isInitialized = true
                     }
                     editorMode = newMode
@@ -128,6 +133,7 @@ fun RichTextEditor(
                         RichTextEditorContent(
                             richTextState = richTextState,
                             enabled = enabled,
+                            onContentChange = onContentChange,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -298,6 +304,7 @@ private fun RichTextPreview(
 private fun RichTextEditorContent(
     richTextState: RichTextState,
     enabled: Boolean,
+    onContentChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -318,6 +325,13 @@ private fun RichTextEditorContent(
                 )
             )
         }
+    }
+
+    // 监听内容变化并通知父组件
+    LaunchedEffect(richTextState.annotatedString) {
+        val html = richTextState.toHtml()
+        android.util.Log.d("RichTextEditorContent", "Content changed, html: $html")
+        onContentChange(html)
     }
 
     BasicRichTextEditor(

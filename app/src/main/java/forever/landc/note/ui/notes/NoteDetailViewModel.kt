@@ -73,6 +73,7 @@ class NoteDetailViewModel @Inject constructor(
     }
     
     fun updateContent(content: String) {
+        android.util.Log.d("NoteDetailViewModel", "updateContent called, content length: ${content.length}, content: $content")
         _uiState.update { it.copy(content = content) }
     }
     
@@ -87,31 +88,40 @@ class NoteDetailViewModel @Inject constructor(
     fun save() {
         viewModelScope.launch {
             val state = _uiState.value
+            android.util.Log.d("NoteDetailViewModel", "save() called - isNew: ${state.isNew}, title: ${state.title}, content length: ${state.content.length}")
             
             if (state.isNew) {
                 val targetNotebookId = state.notebookId ?: run {
                     val notebooks = noteRepository.getAllNotebooks().first()
-                    notebooks.firstOrNull()?.id ?: return@launch
+                    android.util.Log.d("NoteDetailViewModel", "Found ${notebooks.size} notebooks")
+                    notebooks.firstOrNull()?.id ?: run {
+                        android.util.Log.e("NoteDetailViewModel", "No notebook found, cannot save")
+                        return@launch
+                    }
                 }
                 
-                noteRepository.createDocument(
+                android.util.Log.d("NoteDetailViewModel", "Creating document in notebook: $targetNotebookId")
+                val newDoc = noteRepository.createDocument(
                     notebookId = targetNotebookId,
                     title = state.title,
                     content = state.content,
                     folderId = state.folderId
                 )
+                android.util.Log.d("NoteDetailViewModel", "Document created with id: ${newDoc.id}")
             } else {
                 state.document?.let { doc ->
+                    android.util.Log.d("NoteDetailViewModel", "Updating document: ${doc.id}")
                     noteRepository.updateDocument(
                         doc.copy(
                             title = state.title,
                             content = state.content
                         )
                     )
-                }
+                } ?: android.util.Log.e("NoteDetailViewModel", "Document is null, cannot update")
             }
             
             _uiState.update { it.copy(isSaved = true) }
+            android.util.Log.d("NoteDetailViewModel", "Save completed, isSaved set to true")
         }
     }
 }
