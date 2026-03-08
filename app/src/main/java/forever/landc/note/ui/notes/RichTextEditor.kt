@@ -1,8 +1,5 @@
 package forever.landc.note.ui.notes
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,7 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -32,8 +28,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.mohamedrejeb.richeditor.annotation.ExperimentalRichTextApi
 import com.mohamedrejeb.richeditor.model.RichTextState
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
@@ -57,8 +51,6 @@ fun RichTextEditor(
     var editorMode by remember { mutableStateOf(EditorMode.PREVIEW) }
     var showLinkDialog by remember { mutableStateOf(false) }
     var showCodeBlockDialog by remember { mutableStateOf(false) }
-    var showImageDialog by remember { mutableStateOf(false) }
-    var pendingImageUri by remember { mutableStateOf<Uri?>(null) }
     var isInitialized by remember { mutableStateOf(false) }
 
     // 初始化内容
@@ -68,17 +60,6 @@ fun RichTextEditor(
             android.util.Log.d("RichTextEditor", "Initializing with content: $content")
             richTextState.setHtml(content)
             isInitialized = true
-        }
-    }
-
-
-
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            pendingImageUri = it
-            showImageDialog = true
         }
     }
 
@@ -111,8 +92,7 @@ fun RichTextEditor(
                 RichTextToolbar(
                     richTextState = richTextState,
                     onLinkClick = { showLinkDialog = true },
-                    onCodeBlockClick = { showCodeBlockDialog = true },
-                    onImageClick = { imagePicker.launch("image/*") }
+                    onCodeBlockClick = { showCodeBlockDialog = true }
                 )
                 HorizontalDivider(thickness = 0.5.dp)
             }
@@ -168,27 +148,6 @@ fun RichTextEditor(
                     )
                 )
                 showCodeBlockDialog = false
-            }
-        )
-    }
-
-    if (showImageDialog && pendingImageUri != null) {
-        ImageInsertDialog(
-            imageUri = pendingImageUri!!,
-            onDismiss = {
-                showImageDialog = false
-                pendingImageUri = null
-            },
-            onInsert = { altText ->
-                // 图片插入功能暂时使用占位符，因为当前库版本可能不支持 addImage
-                richTextState.toggleSpanStyle(
-                    SpanStyle(
-                        color = Color(0xFF0969DA),
-                        textDecoration = TextDecoration.Underline
-                    )
-                )
-                showImageDialog = false
-                pendingImageUri = null
             }
         )
     }
@@ -353,8 +312,7 @@ private fun RichTextEditorContent(
 private fun RichTextToolbar(
     richTextState: RichTextState,
     onLinkClick: () -> Unit,
-    onCodeBlockClick: () -> Unit,
-    onImageClick: () -> Unit
+    onCodeBlockClick: () -> Unit
 ) {
     var showHeadingMenu by remember { mutableStateOf(false) }
     var showColorMenu by remember { mutableStateOf(false) }
@@ -544,12 +502,6 @@ private fun RichTextToolbar(
                 onClick = onCodeBlockClick,
                 icon = Icons.Outlined.Code,
                 tooltip = "代码块"
-            )
-
-            ToolbarButton(
-                onClick = onImageClick,
-                icon = Icons.Outlined.Image,
-                tooltip = "图片"
             )
 
             ToolbarDivider()
@@ -764,55 +716,6 @@ private fun CodeBlockInsertDialog(
                 onClick = { onInsert(code, language) },
                 enabled = code.isNotBlank()
             ) {
-                Text("插入")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
-    )
-}
-
-@Composable
-private fun ImageInsertDialog(
-    imageUri: Uri,
-    onDismiss: () -> Unit,
-    onInsert: (altText: String) -> Unit
-) {
-    var altText by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("插入图片") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(imageUri)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "预览图片",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
-                )
-                OutlinedTextField(
-                    value = altText,
-                    onValueChange = { altText = it },
-                    label = { Text("图片描述（可选）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onInsert(altText.ifBlank { "图片" }) }) {
                 Text("插入")
             }
         },
