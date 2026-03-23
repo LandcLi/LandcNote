@@ -1,0 +1,146 @@
+import 'package:landc_note/core/domain/entities/notebook.dart';
+import 'package:landc_note/core/domain/entities/document.dart';
+
+class NoteService {
+  final List<Notebook> _notebooks = [];
+  final List<Document> _documents = [];
+  final List<Folder> _folders = [];
+
+  List<Notebook> get notebooks => List.unmodifiable(_notebooks);
+  List<Document> get documents => List.unmodifiable(_documents);
+  List<Folder> get folders => List.unmodifiable(_folders);
+
+  NoteService() {
+    _notebooks.add(Notebook(
+      id: 'default',
+      name: '默认笔记本',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+      isExpanded: true,
+    ));
+  }
+
+  Future<Notebook> createNotebook(String name,
+      {bool isDefault = false, String? parentId}) async {
+    final now = DateTime.now();
+    final notebook = Notebook(
+      id: _generateId(),
+      name: name,
+      createdAt: now,
+      updatedAt: now,
+      isExpanded: true,
+    );
+    _notebooks.add(notebook);
+    return notebook;
+  }
+
+  Future<void> updateNotebook(Notebook notebook) async {
+    final index = _notebooks.indexWhere((n) => n.id == notebook.id);
+    if (index != -1) {
+      _notebooks[index] = notebook.copyWith(updatedAt: DateTime.now());
+    }
+  }
+
+  Future<void> deleteNotebook(String id) async {
+    _notebooks.removeWhere((n) => n.id == id);
+    _documents.removeWhere((d) => d.notebookId == id);
+    _folders.removeWhere((f) => f.notebookId == id);
+  }
+
+  Notebook? getNotebook(String id) {
+    try {
+      return _notebooks.firstWhere((n) => n.id == id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Document> createDocument({
+    required String notebookId,
+    required String title,
+    String content = '',
+    String? folderId,
+  }) async {
+    final now = DateTime.now();
+    final document = Document(
+      id: _generateId(),
+      notebookId: notebookId,
+      title: title,
+      content: content,
+      createdAt: now,
+      updatedAt: now,
+      folderId: folderId,
+    );
+    _documents.add(document);
+    return document;
+  }
+
+  Future<void> updateDocument(Document document) async {
+    final index = _documents.indexWhere((d) => d.id == document.id);
+    if (index != -1) {
+      _documents[index] = document.copyWith(updatedAt: DateTime.now());
+    }
+  }
+
+  Future<void> deleteDocument(String id) async {
+    _documents.removeWhere((d) => d.id == id);
+  }
+
+  Document? getDocument(String id) {
+    try {
+      return _documents.firstWhere((d) => d.id == id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  List<Document> getDocumentsByNotebook(String notebookId) {
+    return _documents.where((d) => d.notebookId == notebookId).toList();
+  }
+
+  Future<Folder> createFolder({
+    required String notebookId,
+    required String name,
+    String? parentId,
+  }) async {
+    final now = DateTime.now();
+    final folder = Folder(
+      id: _generateId(),
+      notebookId: notebookId,
+      name: name,
+      parentId: parentId,
+      createdAt: now,
+      updatedAt: now,
+    );
+    _folders.add(folder);
+    return folder;
+  }
+
+  Future<void> updateFolder(Folder folder) async {
+    final index = _folders.indexWhere((f) => f.id == folder.id);
+    if (index != -1) {
+      _folders[index] = folder.copyWith(updatedAt: DateTime.now());
+    }
+  }
+
+  Future<void> deleteFolder(String id) async {
+    _folders.removeWhere((f) => f.id == id);
+  }
+
+  List<Folder> getFoldersByNotebook(String notebookId) {
+    return _folders.where((f) => f.notebookId == notebookId).toList();
+  }
+
+  List<Document> searchDocuments(String query) {
+    if (query.isEmpty) return [];
+    final lowerQuery = query.toLowerCase();
+    return _documents.where((d) {
+      return d.title.toLowerCase().contains(lowerQuery) ||
+          d.content.toLowerCase().contains(lowerQuery);
+    }).toList();
+  }
+
+  String _generateId() {
+    return DateTime.now().millisecondsSinceEpoch.toString();
+  }
+}
