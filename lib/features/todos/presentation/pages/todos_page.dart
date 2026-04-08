@@ -14,21 +14,36 @@ class TodosPage extends StatefulWidget {
 
 class _TodosPageState extends State<TodosPage> {
   TaskFilter _filter = TaskFilter.all;
-  String? _selectedListId;
-  List<TaskList> _taskLists = [];
-  List<Task> _tasks = [];
+  final Set<String> _expandedTasks = {};
+  bool _isSearching = false;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
-    _loadData();
   }
 
-  void _loadData() {
-    locator.init();
-    _taskLists = locator.todoService.taskLists;
-    _tasks = _getFilteredTasks();
-    setState(() {});
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _isSearching = !_isSearching;
+      if (!_isSearching) {
+        _searchController.clear();
+        _searchQuery = '';
+      }
+    });
+  }
+
+  void _toggleTask(String taskId) {
+    _expandedTasks.contains(taskId)
+        ? _expandedTasks.remove(taskId)
+        : _expandedTasks.add(taskId);
   }
 
   List<Task> _getFilteredTasks() {
@@ -40,13 +55,9 @@ class _TodosPageState extends State<TodosPage> {
       case TaskFilter.completed:
         return locator.todoService.getCompletedTasks();
       case TaskFilter.all:
-        if (_selectedListId != null) {
-          return locator.todoService.getTasksByList(_selectedListId!);
-        } else {
-          return locator.todoService.tasks
-              .where((t) => t.parentId == null)
-              .toList();
-        }
+        return locator.todoService.tasks
+            .where((t) => t.parentId == null)
+            .toList();
     }
   }
 
@@ -54,124 +65,175 @@ class _TodosPageState extends State<TodosPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('待办'),
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: '搜索待办...',
+                  border: InputBorder.none,
+                ),
+                onChanged: (value) {
+                  setState(() => _searchQuery = value);
+                },
+              )
+            : const Text('待办'),
         actions: [
-          PopupMenuButton<TaskFilter>(
-            initialValue: _filter,
-            onSelected: (value) {
-              setState(() {
-                _filter = value;
-                _tasks = _getFilteredTasks();
-              });
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(value: TaskFilter.all, child: Text('全部任务')),
-              const PopupMenuItem(value: TaskFilter.today, child: Text('今天')),
-              const PopupMenuItem(
-                  value: TaskFilter.upcoming, child: Text('即将到期')),
-              const PopupMenuItem(
-                  value: TaskFilter.completed, child: Text('已完成')),
-            ],
+          IconButton(
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
+            onPressed: _toggleSearch,
           ),
           IconButton(
-            icon: const Icon(Icons.playlist_add),
-            onPressed: () => _showCreateListDialog(),
+            icon: const Icon(Icons.add),
+            onPressed: _createTask,
           ),
         ],
       ),
-      drawer: _buildDrawer(),
-      body: _buildTaskList(),
+      body: _buildBody(),
     );
   }
 
-  Widget _buildDrawer() {
-    return Drawer(
-      child: ListView(
-        children: [
-          const DrawerHeader(
-            decoration: BoxDecoration(color: Colors.green),
-            child: Text(
-              '任务列表',
-              style: TextStyle(color: Colors.white, fontSize: 24),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.list),
-            title: const Text('全部任务'),
-            selected: _selectedListId == null,
-            onTap: () {
-              setState(() {
-                _selectedListId = null;
-                _tasks = _getFilteredTasks();
-              });
-              Navigator.pop(context);
-            },
-          ),
-          const Divider(),
-          ..._taskLists.map((list) => ListTile(
-                leading: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: _parseColor(list.color),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                title: Text(list.name),
-                trailing: PopupMenuButton<String>(
-                  onSelected: (value) => _handleListAction(list, value),
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'rename', child: Text('重命名')),
-                    const PopupMenuItem(value: 'delete', child: Text('删除')),
-                  ],
-                ),
-                selected: _selectedListId == list.id,
-                onTap: () {
-                  setState(() {
-                    _selectedListId = list.id;
-                    _tasks = _getFilteredTasks();
-                  });
-                  Navigator.pop(context);
-                },
-              )),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTaskList() {
-    if (_tasks.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildFilterChips() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
           children: [
-            Icon(
-              _filter == TaskFilter.completed
-                  ? Icons.check_circle_outline
-                  : Icons.task_alt_outlined,
-              size: 64,
-              color: Colors.grey,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _filter == TaskFilter.completed ? '暂无已完成任务' : '暂无待办任务',
-              style: const TextStyle(color: Colors.grey),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '点击右下角按钮创建新任务',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-            ),
+            _buildFilterChip(TaskFilter.all, '全部'),
+            const SizedBox(width: 8),
+            _buildFilterChip(TaskFilter.today, '今天'),
+            const SizedBox(width: 8),
+            _buildFilterChip(TaskFilter.upcoming, '即将到期'),
+            const SizedBox(width: 8),
+            _buildFilterChip(TaskFilter.completed, '已完成'),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildFilterChip(TaskFilter filter, String label) {
+    final isSelected = _filter == filter;
+    return GestureDetector(
+      onTap: () {
+        setState(() => _filter = filter);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? Theme.of(context).colorScheme.primaryContainer
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isSelected
+                ? Theme.of(context).colorScheme.onPrimaryContainer
+                : Theme.of(context).colorScheme.onSurface,
+            fontWeight: isSelected ? FontWeight.w500 : FontWeight.normal,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isSearching) {
+      return _buildSearchResults();
+    }
+
+    final tasks = _getFilteredTasks();
+
+    if (tasks.isEmpty) {
+      return Column(
+        children: [
+          _buildFilterChips(),
+          Expanded(
+            child: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    _filter == TaskFilter.completed
+                        ? Icons.check_circle_outline
+                        : Icons.task_alt_outlined,
+                    size: 64,
+                    color: Colors.grey,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    _filter == TaskFilter.completed ? '暂无已完成任务' : '暂无待办任务',
+                    style: const TextStyle(color: Colors.grey),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '点击右上角按钮创建新任务',
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
 
+    return Column(
+      children: [
+        _buildFilterChips(),
+        Expanded(child: _buildTaskTree(tasks, 0)),
+      ],
+    );
+  }
+
+  Widget _buildSearchResults() {
+    if (_searchQuery.isEmpty) {
+      return const Center(child: Text('输入关键词搜索待办'));
+    }
+
+    final results = locator.todoService.searchTasks(_searchQuery);
+
+    if (results.isEmpty) {
+      return const Center(child: Text('未找到相关待办'));
+    }
+
     return ListView.builder(
-      itemCount: _tasks.length,
+      itemCount: results.length,
       itemBuilder: (context, index) {
-        final task = _tasks[index];
-        return Dismissible(
+        final task = results[index];
+        final list = locator.todoService.getTaskList(task.listId);
+        return ListTile(
+          leading: Checkbox(
+            value: task.isCompleted,
+            onChanged: (_) => _toggleTaskCompletion(task),
+          ),
+          title: Text(
+            task.title,
+            style: TextStyle(
+              decoration: task.isCompleted ? TextDecoration.lineThrough : null,
+              color: task.isCompleted ? Colors.grey : null,
+            ),
+          ),
+          subtitle: list != null ? Text(list.name) : null,
+          onTap: () => _openTaskDetail(task),
+        );
+      },
+    );
+  }
+
+  Widget _buildTaskTree(List<Task> tasks, int depth) {
+    final items = <Widget>[];
+
+    for (final task in tasks) {
+      final hasChildren = locator.todoService.getChildTasks(task.id).isNotEmpty;
+      final isExpanded = _expandedTasks.contains(task.id);
+      final indent = depth * 16.0;
+
+      items.add(
+        Dismissible(
           key: Key(task.id),
           background: Container(
             color: Colors.red,
@@ -181,26 +243,69 @@ class _TodosPageState extends State<TodosPage> {
           ),
           direction: DismissDirection.endToStart,
           onDismissed: (_) => _deleteTask(task),
-          child: ListTile(
-            leading: Checkbox(
-              value: task.isCompleted,
-              onChanged: (_) => _toggleTask(task),
-            ),
-            title: Text(
-              task.title,
-              style: TextStyle(
-                decoration:
-                    task.isCompleted ? TextDecoration.lineThrough : null,
-                color: task.isCompleted ? Colors.grey : null,
+          child: Padding(
+            padding: EdgeInsets.only(left: indent),
+            child: ListTile(
+              leading: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasChildren)
+                    IconButton(
+                      icon: Icon(
+                        isExpanded ? Icons.expand_more : Icons.chevron_right,
+                        size: 20,
+                      ),
+                      onPressed: () {
+                        setState(() => _toggleTask(task.id));
+                      },
+                    )
+                  else
+                    const SizedBox(width: 48),
+                  Checkbox(
+                    value: task.isCompleted,
+                    onChanged: (_) => _toggleTaskCompletion(task),
+                  ),
+                ],
               ),
+              title: Text(
+                task.title,
+                style: TextStyle(
+                  decoration:
+                      task.isCompleted ? TextDecoration.lineThrough : null,
+                  color: task.isCompleted ? Colors.grey : null,
+                ),
+              ),
+              subtitle: _buildSubtitle(task),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_buildPriorityIcon(task) != null)
+                    _buildPriorityIcon(task)!,
+                  PopupMenuButton<String>(
+                    onSelected: (value) => _handleTaskAction(task, value),
+                    itemBuilder: (context) => [
+                      if (locator.todoService.canCreateSubTask(task.id))
+                        const PopupMenuItem(
+                            value: 'add_subtask', child: Text('添加子任务')),
+                      const PopupMenuItem(value: 'edit', child: Text('编辑')),
+                      const PopupMenuItem(value: 'delete', child: Text('删除')),
+                    ],
+                  ),
+                ],
+              ),
+              onTap: () => _openTaskDetail(task),
             ),
-            subtitle: _buildSubtitle(task),
-            trailing: _buildPriorityIcon(task),
-            onTap: () => _openTaskDetail(task),
           ),
-        );
-      },
-    );
+        ),
+      );
+
+      if (hasChildren && isExpanded) {
+        final children = locator.todoService.getChildTasks(task.id);
+        items.add(_buildTaskTree(children, depth + 1));
+      }
+    }
+
+    return Column(children: items);
   }
 
   Widget? _buildSubtitle(Task task) {
@@ -265,22 +370,14 @@ class _TodosPageState extends State<TodosPage> {
     return '${date.month}/${date.day}';
   }
 
-  Color _parseColor(String colorHex) {
-    try {
-      return Color(int.parse(colorHex.replaceFirst('#', 'FF'), radix: 16));
-    } catch (_) {
-      return Colors.green;
-    }
-  }
-
-  Future<void> _toggleTask(Task task) async {
+  Future<void> _toggleTaskCompletion(Task task) async {
     await locator.todoService.toggleTaskCompletion(task.id);
-    _loadData();
+    setState(() {});
   }
 
   Future<void> _deleteTask(Task task) async {
     await locator.todoService.deleteTask(task.id);
-    _loadData();
+    setState(() {});
   }
 
   void _openTaskDetail(Task task) {
@@ -289,102 +386,64 @@ class _TodosPageState extends State<TodosPage> {
       MaterialPageRoute(
         builder: (context) => TaskDetailPage(taskId: task.id),
       ),
-    ).then((_) => _loadData());
+    ).then((_) => setState(() {}));
   }
 
-  void _showCreateListDialog() {
-    final controller = TextEditingController();
-    showDialog(
+  void _createTask({String? parentId}) {
+    final listId = locator.todoService.defaultTaskList?.id;
+    if (listId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请先创建列表')),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => TaskDetailPage(
+          listId: listId,
+          parentId: parentId,
+        ),
+      ),
+    ).then((_) => setState(() {}));
+  }
+
+  void _handleTaskAction(Task task, String action) {
+    switch (action) {
+      case 'add_subtask':
+        _createTask(parentId: task.id);
+        break;
+      case 'edit':
+        _openTaskDetail(task);
+        break;
+      case 'delete':
+        _confirmDeleteTask(task);
+        break;
+    }
+  }
+
+  void _confirmDeleteTask(Task task) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('新建任务列表'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: '列表名称',
-            hintText: '请输入列表名称',
-          ),
-          autofocus: true,
-        ),
+        title: const Text('确认删除'),
+        content: const Text('确定要删除这个任务吗？\n子任务也会被删除。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
           TextButton(
-            onPressed: () async {
-              if (controller.text.isNotEmpty) {
-                await locator.todoService.createTaskList(controller.text);
-                Navigator.pop(context);
-                _loadData();
-              }
-            },
-            child: const Text('创建'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
     );
-  }
 
-  void _handleListAction(TaskList list, String action) async {
-    if (action == 'delete') {
-      if (list.isDefault) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('默认列表不能删除')),
-        );
-        return;
-      }
-
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('确认删除'),
-          content: Text('确定要删除列表"${list.name}"吗？\n该列表下的所有任务都将被删除。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除', style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmed == true) {
-        await locator.todoService.deleteTaskList(list.id);
-        _loadData();
-      }
-    } else if (action == 'rename') {
-      final controller = TextEditingController(text: list.name);
-      final newName = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('重命名列表'),
-          content: TextField(
-            controller: controller,
-            decoration: const InputDecoration(labelText: '列表名称'),
-            autofocus: true,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, controller.text),
-              child: const Text('确定'),
-            ),
-          ],
-        ),
-      );
-
-      if (newName != null && newName.isNotEmpty) {
-        await locator.todoService.updateTaskList(list.copyWith(name: newName));
-        _loadData();
-      }
+    if (confirmed == true) {
+      await _deleteTask(task);
     }
   }
 }

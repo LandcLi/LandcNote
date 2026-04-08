@@ -8,21 +8,48 @@ class ServiceLocator {
   static final ServiceLocator _instance = ServiceLocator._internal();
   factory ServiceLocator() => _instance;
   ServiceLocator._internal();
-  
-  late final NoteService noteService;
-  late final TodoService todoService;
-  late final SearchService searchService;
-  late final SyncService syncService;
-  late final ReminderService reminderService;
-  
+
+  NoteService? _noteService;
+  TodoService? _todoService;
+  SearchService? _searchService;
+  SyncService? _syncService;
+  ReminderService? _reminderService;
+
+  NoteService get noteService {
+    _ensureInitialized();
+    return _noteService!;
+  }
+
+  TodoService get todoService {
+    _ensureInitialized();
+    return _todoService!;
+  }
+
+  SearchService get searchService {
+    _ensureInitialized();
+    return _searchService!;
+  }
+
+  SyncService get syncService {
+    _ensureInitialized();
+    return _syncService!;
+  }
+
+  ReminderService get reminderService {
+    _ensureInitialized();
+    return _reminderService!;
+  }
+
+  void _ensureInitialized() {
+    _noteService ??= NoteService();
+    _todoService ??= TodoService();
+    _searchService ??= SearchService()..init(_noteService!, _todoService!);
+    _syncService ??= SyncService();
+    _reminderService ??= ReminderService();
+  }
+
   void init() {
-    noteService = NoteService();
-    todoService = TodoService();
-    searchService = SearchService();
-    syncService = SyncService();
-    reminderService = ReminderService();
-    
-    searchService.init(noteService, todoService);
+    _ensureInitialized();
   }
 }
 

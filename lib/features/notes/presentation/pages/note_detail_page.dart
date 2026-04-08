@@ -1,15 +1,19 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:landc_note/core/domain/entities/document.dart';
 import 'package:landc_note/core/di/injection.dart';
 
 class NoteDetailPage extends StatefulWidget {
   final String? documentId;
   final String? notebookId;
+  final String? folderId;
 
   const NoteDetailPage({
     super.key,
     this.documentId,
     this.notebookId,
+    this.folderId,
   });
 
   @override
@@ -18,7 +22,8 @@ class NoteDetailPage extends StatefulWidget {
 
 class _NoteDetailPageState extends State<NoteDetailPage> {
   final _titleController = TextEditingController();
-  final _contentController = TextEditingController();
+  late quill.QuillController _quillController;
+  final _focusNode = FocusNode();
   Document? _document;
   bool _isEditing = false;
   bool _hasChanges = false;
@@ -26,26 +31,42 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
   @override
   void initState() {
     super.initState();
+    _quillController = quill.QuillController.basic();
     _loadDocument();
   }
 
   void _loadDocument() {
-    locator.init();
     if (widget.documentId != null && widget.documentId != 'new') {
       _document = locator.noteService.getDocument(widget.documentId!);
       if (_document != null) {
         _titleController.text = _document!.title;
-        _contentController.text = _document!.content;
+        _loadContent(_document!.content);
         _isEditing = true;
       }
     }
     setState(() {});
   }
 
+  void _loadContent(String content) {
+    try {
+      if (content.isNotEmpty) {
+        final jsonData = jsonDecode(content);
+        _quillController = quill.QuillController(
+          document: quill.Document.fromJson(jsonData),
+          selection: const TextSelection.collapsed(offset: 0),
+        );
+      }
+    } catch (e) {
+      _quillController = quill.QuillController.basic();
+      _quillController.document.insert(0, content);
+    }
+  }
+
   @override
   void dispose() {
     _titleController.dispose();
-    _contentController.dispose();
+    _quillController.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -79,36 +100,78 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
             ),
           ],
         ),
-        body: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            children: [
-              TextField(
-                controller: _titleController,
-                decoration: const InputDecoration(
-                  hintText: '标题',
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
+        body: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _titleController,
+                      decoration: const InputDecoration(
+                        hintText: '标题',
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      style: Theme.of(context).textTheme.headlineSmall,
+                      onChanged: (_) => setState(() => _hasChanges = true),
+                    ),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: MediaQuery.of(context).size.height - 250,
+                      child: quill.QuillEditor.basic(
+                        controller: _quillController,
+                        focusNode: _focusNode,
+                        config: const quill.QuillEditorConfig(
+                          placeholder: '开始输入...',
+                          padding: EdgeInsets.zero,
+                          autoFocus: false,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                style: Theme.of(context).textTheme.headlineSmall,
-                onChanged: (_) => setState(() => _hasChanges = true),
               ),
-              const Divider(),
-              Expanded(
-                child: TextField(
-                  controller: _contentController,
-                  decoration: const InputDecoration(
-                    hintText: '开始输入...',
-                    border: InputBorder.none,
-                  ),
-                  maxLines: null,
-                  expands: true,
-                  textAlignVertical: TextAlignVertical.top,
-                  onChanged: (_) => setState(() => _hasChanges = true),
-                ),
+            ),
+            quill.QuillSimpleToolbar(
+              controller: _quillController,
+              config: const quill.QuillSimpleToolbarConfig(
+                showAlignmentButtons: false,
+                showBackgroundColorButton: false,
+                showCenterAlignment: false,
+                showCodeBlock: true,
+                showColorButton: false,
+                showDirection: false,
+                showFontFamily: false,
+                showFontSize: false,
+                showHeaderStyle: true,
+                showIndent: false,
+                showInlineCode: true,
+                showJustifyAlignment: false,
+                showLeftAlignment: false,
+                showLink: true,
+                showListCheck: true,
+                showListBullets: true,
+                showListNumbers: true,
+                showQuote: true,
+                showRedo: true,
+                showRightAlignment: false,
+                showSearchButton: false,
+                showSmallButton: false,
+                showStrikeThrough: true,
+                showSubscript: false,
+                showSuperscript: false,
+                showUnderLineButton: true,
+                showUndo: true,
+                multiRowsDisplay: false,
+                toolbarIconAlignment: WrapAlignment.center,
+                toolbarIconCrossAlignment: WrapCrossAlignment.center,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -116,9 +179,10 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
 
   Future<void> _saveDocument() async {
     final title = _titleController.text.trim();
-    final content = _contentController.text;
-
     if (title.isEmpty) return;
+
+    final contentJson = _quillController.document.toDelta().toJson();
+    final content = jsonEncode(contentJson);
 
     if (_isEditing && _document != null) {
       _document = _document!.copyWith(
@@ -144,6 +208,7 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
         notebookId: notebookId,
         title: title,
         content: content,
+        folderId: widget.folderId,
       );
       _isEditing = true;
     }

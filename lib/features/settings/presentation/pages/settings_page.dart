@@ -17,7 +17,6 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    locator.init();
     _syncConfig = locator.syncService.config;
     _lastSync = locator.syncService.lastSync;
   }
@@ -59,7 +58,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ListTile(
             leading: const Icon(Icons.description_outlined),
             title: const Text('关于'),
-            subtitle: const Text('LC记事 - 个人专属的、数据自主的效率管理应用'),
+            subtitle: const Text('LandcNote - 个人专属的、数据自主的效率管理应用'),
             onTap: () => _showAboutDialog(),
           ),
           const Divider(),
@@ -217,12 +216,12 @@ class _SettingsPageState extends State<SettingsPage> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('关于 LC记事'),
+        title: const Text('关于 LandcNote'),
         content: const Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('LC记事'),
+            Text('LandcNote'),
             SizedBox(height: 8),
             Text('版本: 1.0.0'),
             SizedBox(height: 16),

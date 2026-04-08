@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace "forever.landc.note"
+    namespace "forever.landc.landcnote"
     compileSdk 36
 
     defaultConfig {
-        applicationId "forever.landc.note"
+        applicationId "forever.landc.landcnote"
         minSdkVersion flutter.minSdkVersion
         targetSdk 36
         versionCode 1

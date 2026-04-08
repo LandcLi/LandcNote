@@ -1,5 +1,5 @@
 name: landc_note
-description: "LC记事 - 个人专属的、数据自主的效率管理应用"
+description: "LandcNote - 个人专属的、数据自主的效率管理应用"
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -9,7 +9,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   cupertino_icons: ^1.0.2
+  flutter_quill: ^11.0.0
 
 dev_dependencies:
   flutter_test:

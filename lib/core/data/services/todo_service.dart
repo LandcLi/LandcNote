@@ -3,11 +3,11 @@ import 'package:landc_note/core/domain/entities/task.dart';
 class TodoService {
   final List<TaskList> _taskLists = [];
   final List<Task> _tasks = [];
-  final List<SubTask> _subTasks = [];
+
+  static const int maxTaskDepth = 3;
 
   List<TaskList> get taskLists => List.unmodifiable(_taskLists);
   List<Task> get tasks => List.unmodifiable(_tasks);
-  List<SubTask> get subTasks => List.unmodifiable(_subTasks);
 
   TodoService() {
     _taskLists.add(TaskList(
@@ -57,6 +57,22 @@ class TodoService {
     }
   }
 
+  int _getTaskDepth(String taskId) {
+    int depth = 0;
+    String? currentId = taskId;
+    while (currentId != null && depth < 10) {
+      final task = _tasks.where((t) => t.id == currentId).firstOrNull;
+      if (task == null) break;
+      depth++;
+      currentId = task.parentId;
+    }
+    return depth;
+  }
+
+  bool canCreateSubTask(String parentTaskId) {
+    return _getTaskDepth(parentTaskId) < maxTaskDepth;
+  }
+
   Future<Task> createTask({
     required String listId,
     required String title,
@@ -66,6 +82,13 @@ class TodoService {
     Priority priority = Priority.none,
     String? parentId,
   }) async {
+    if (parentId != null) {
+      final parentDepth = _getTaskDepth(parentId);
+      if (parentDepth >= maxTaskDepth) {
+        throw Exception('已达到最大层级限制（${maxTaskDepth + 1}层）');
+      }
+    }
+
     final now = DateTime.now();
     final task = Task(
       id: _generateId(),
@@ -99,12 +122,38 @@ class TodoService {
         completedAt: !task.isCompleted ? DateTime.now() : null,
         updatedAt: DateTime.now(),
       );
+
+      if (!_tasks[index].isCompleted) {
+        var parent = _tasks.where((t) => t.id == task.parentId).firstOrNull;
+        while (parent != null) {
+          final parentIndex = _tasks.indexWhere((t) => t.id == parent!.id);
+          if (parentIndex != -1) {
+            _tasks[parentIndex] = parent.copyWith(
+              isCompleted: false,
+              completedAt: null,
+              updatedAt: DateTime.now(),
+            );
+          }
+          parent = _tasks.where((t) => t.id == parent!.parentId).firstOrNull;
+        }
+      }
     }
   }
 
-  Future<void> deleteTask(String id) async {
-    _tasks.removeWhere((t) => t.id == id || t.parentId == id);
-    _subTasks.removeWhere((s) => s.taskId == id);
+  Future<void> deleteTask(String id, {bool recursive = true}) async {
+    if (recursive) {
+      _deleteTaskRecursive(id);
+    } else {
+      _tasks.removeWhere((t) => t.id == id);
+    }
+  }
+
+  void _deleteTaskRecursive(String taskId) {
+    final childTasks = _tasks.where((t) => t.parentId == taskId);
+    for (final child in childTasks) {
+      _deleteTaskRecursive(child.id);
+    }
+    _tasks.removeWhere((t) => t.id == taskId);
   }
 
   Task? getTask(String id) {
@@ -119,6 +168,10 @@ class TodoService {
     return _tasks
         .where((t) => t.listId == listId && t.parentId == null)
         .toList();
+  }
+
+  List<Task> getChildTasks(String parentId) {
+    return _tasks.where((t) => t.parentId == parentId).toList();
   }
 
   List<Task> getTodayTasks() {
@@ -142,7 +195,7 @@ class TodoService {
   }
 
   List<Task> getCompletedTasks() {
-    return _tasks.where((t) => t.isCompleted).toList()
+    return _tasks.where((t) => t.isCompleted && t.parentId == null).toList()
       ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!));
   }
 
@@ -151,54 +204,28 @@ class TodoService {
       ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
   }
 
-  List<Task> getSubTasks(String taskId) {
-    return _tasks.where((t) => t.parentId == taskId).toList();
-  }
-
-  Future<SubTask> createSubTask({
-    required String taskId,
-    required String title,
-  }) async {
-    final subTask = SubTask(
-      id: _generateId(),
-      taskId: taskId,
-      title: title,
-      createdAt: DateTime.now(),
-    );
-    _subTasks.add(subTask);
-    return subTask;
-  }
-
-  Future<void> updateSubTask(SubTask subTask) async {
-    final index = _subTasks.indexWhere((s) => s.id == subTask.id);
-    if (index != -1) {
-      _subTasks[index] = subTask;
-    }
-  }
-
-  Future<void> toggleSubTaskCompletion(String subTaskId) async {
-    final index = _subTasks.indexWhere((s) => s.id == subTaskId);
-    if (index != -1) {
-      final subTask = _subTasks[index];
-      _subTasks[index] = subTask.copyWith(isCompleted: !subTask.isCompleted);
-    }
-  }
-
-  Future<void> deleteSubTask(String id) async {
-    _subTasks.removeWhere((s) => s.id == id);
-  }
-
-  List<SubTask> getSubTasksByTask(String taskId) {
-    return _subTasks.where((s) => s.taskId == taskId).toList();
-  }
-
-  List<Task> searchTasks(String query) {
+  List<Task> searchTasks(String query, {String? listId}) {
     if (query.isEmpty) return [];
     final lowerQuery = query.toLowerCase();
     return _tasks.where((t) {
+      if (listId != null && t.listId != listId) return false;
       return t.title.toLowerCase().contains(lowerQuery) ||
           t.description.toLowerCase().contains(lowerQuery);
     }).toList();
+  }
+
+  List<TaskTreeNode> buildTaskTree(String listId) {
+    final rootTasks = getTasksByList(listId);
+    return rootTasks.map((t) => _buildNode(t, 0)).toList();
+  }
+
+  TaskTreeNode _buildNode(Task task, int level) {
+    final children = getChildTasks(task.id);
+    return TaskTreeNode(
+      task: task,
+      level: level,
+      children: children.map((c) => _buildNode(c, level + 1)).toList(),
+    );
   }
 
   String _generateId() {

@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:landc_note/core/domain/entities/notebook.dart';
-import 'package:landc_note/core/domain/entities/document.dart';
 import 'package:landc_note/core/di/injection.dart';
-import 'package:landc_note/features/notes/presentation/pages/note_detail_page.dart';
+import 'package:landc_note/features/notes/presentation/pages/notebook_detail_page.dart';
 
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key});
@@ -12,9 +11,10 @@ class NotesPage extends StatefulWidget {
 }
 
 class _NotesPageState extends State<NotesPage> {
-  Notebook? _selectedNotebook;
   List<Notebook> _notebooks = [];
-  List<Document> _documents = [];
+  bool _isSearching = false;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -22,91 +22,110 @@ class _NotesPageState extends State<NotesPage> {
     _loadData();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   void _loadData() {
-    locator.init();
     _notebooks = locator.noteService.notebooks;
-    if (_notebooks.isNotEmpty) {
-      _selectedNotebook = _notebooks.first;
-      _documents =
-          locator.noteService.getDocumentsByNotebook(_selectedNotebook!.id);
-    }
     setState(() {});
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _isSearching = !_isSearching;
+      if (!_isSearching) {
+        _searchController.clear();
+        _searchQuery = '';
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('笔记'),
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: '搜索笔记...',
+                  border: InputBorder.none,
+                ),
+                onChanged: (value) {
+                  setState(() => _searchQuery = value);
+                },
+              )
+            : const Text('笔记'),
         actions: [
+          IconButton(
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
+            onPressed: _toggleSearch,
+          ),
           IconButton(
             icon: const Icon(Icons.create_new_folder_outlined),
             onPressed: () => _showCreateNotebookDialog(),
           ),
         ],
       ),
-      drawer: _notebooks.isEmpty
-          ? null
-          : Drawer(
-              child: ListView(
-                children: [
-                  const DrawerHeader(
-                    decoration: BoxDecoration(color: Colors.blue),
-                    child: Text(
-                      '笔记本',
-                      style: TextStyle(color: Colors.white, fontSize: 24),
-                    ),
-                  ),
-                  ..._notebooks.map((notebook) => ListTile(
-                        leading: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: _parseColor(notebook.color),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        title: Text(notebook.name),
-                        selected: _selectedNotebook?.id == notebook.id,
-                        onTap: () {
-                          setState(() {
-                            _selectedNotebook = notebook;
-                            _documents = locator.noteService
-                                .getDocumentsByNotebook(notebook.id);
-                          });
-                          Navigator.pop(context);
-                        },
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (value) =>
-                              _handleNotebookAction(notebook, value),
-                          itemBuilder: (context) => [
-                            const PopupMenuItem(
-                                value: 'rename', child: Text('重命名')),
-                            const PopupMenuItem(
-                                value: 'delete', child: Text('删除')),
-                          ],
-                        ),
-                      )),
-                ],
-              ),
-            ),
-      body: _selectedNotebook == null
-          ? const Center(child: Text('请选择或创建笔记本'))
-          : _buildDocumentList(),
+      body: _isSearching ? _buildSearchResults() : _buildNotebookList(),
     );
   }
 
-  Widget _buildDocumentList() {
-    if (_documents.isEmpty) {
+  Widget _buildSearchResults() {
+    if (_searchQuery.isEmpty) {
+      return const Center(child: Text('输入关键词搜索笔记'));
+    }
+
+    final results = locator.noteService.searchDocuments(_searchQuery);
+
+    if (results.isEmpty) {
+      return const Center(child: Text('未找到相关笔记'));
+    }
+
+    return ListView.builder(
+      itemCount: results.length,
+      itemBuilder: (context, index) {
+        final doc = results[index];
+        final notebook = locator.noteService.getNotebook(doc.notebookId);
+        return ListTile(
+          leading: const Icon(Icons.description_outlined),
+          title: Text(doc.title),
+          subtitle: Text(
+            '${notebook?.name ?? ''} · ${doc.getPreview(50)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => NotebookDetailPage(
+                  notebookId: doc.notebookId,
+                  highlightDocumentId: doc.id,
+                ),
+              ),
+            ).then((_) => _loadData());
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildNotebookList() {
+    if (_notebooks.isEmpty) {
       return const Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.note_add_outlined, size: 64, color: Colors.grey),
+            Icon(Icons.folder_outlined, size: 64, color: Colors.grey),
             SizedBox(height: 16),
-            Text('暂无文档', style: TextStyle(color: Colors.grey)),
+            Text('暂无笔记本', style: TextStyle(color: Colors.grey)),
             SizedBox(height: 8),
-            Text('点击右下角按钮创建新文档',
+            Text('点击右上角按钮创建新笔记本',
                 style: TextStyle(color: Colors.grey, fontSize: 12)),
           ],
         ),
@@ -114,32 +133,38 @@ class _NotesPageState extends State<NotesPage> {
     }
 
     return ListView.builder(
-      itemCount: _documents.length,
+      itemCount: _notebooks.length,
       itemBuilder: (context, index) {
-        final doc = _documents[index];
+        final notebook = _notebooks[index];
+        final docCount =
+            locator.noteService.getDocumentsByNotebook(notebook.id).length;
         return ListTile(
-          leading: Icon(
-            doc.isFavorite ? Icons.star : Icons.description_outlined,
-            color: doc.isFavorite ? Colors.amber : null,
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: _parseColor(notebook.color),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.folder_outlined, color: Colors.white),
           ),
-          title: Text(doc.title),
-          subtitle: Text(
-            doc.getPreview(50),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          title: Text(notebook.name),
+          subtitle: Text('$docCount 篇笔记'),
+          trailing: PopupMenuButton<String>(
+            onSelected: (value) => _handleNotebookAction(notebook, value),
+            itemBuilder: (context) => [
+              const PopupMenuItem(value: 'rename', child: Text('重命名')),
+              const PopupMenuItem(value: 'delete', child: Text('删除')),
+            ],
           ),
-          trailing: Text(
-            _formatDate(doc.updatedAt),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          onTap: () async {
-            await Navigator.push(
+          onTap: () {
+            Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => NoteDetailPage(documentId: doc.id),
+                builder: (context) =>
+                    NotebookDetailPage(notebookId: notebook.id),
               ),
-            );
-            _loadData();
+            ).then((_) => _loadData());
           },
         );
       },
@@ -151,19 +176,6 @@ class _NotesPageState extends State<NotesPage> {
       return Color(int.parse(colorHex.replaceFirst('#', 'FF'), radix: 16));
     } catch (_) {
       return Colors.blue;
-    }
-  }
-
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final diff = now.difference(date);
-
-    if (diff.inDays == 0) {
-      return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-    } else if (diff.inDays < 7) {
-      return '${diff.inDays}天前';
-    } else {
-      return '${date.month}/${date.day}';
     }
   }
 
@@ -207,7 +219,7 @@ class _NotesPageState extends State<NotesPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('确认删除'),
-          content: Text('确定要删除笔记本"${notebook.name}"吗？\n该笔记本下的所有文档都将被删除。'),
+          content: Text('确定要删除笔记本"${notebook.name}"吗？\n该笔记本下的所有内容都将被删除。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
