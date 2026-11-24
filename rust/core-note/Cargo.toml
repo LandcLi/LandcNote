@@ -1,10 +1,13 @@
 [package]
 name = "core-note"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
 description = "LandcNote 领域核心：笔记 / 待办 / 搜索，纯 Rust、无 UI 依赖"
 
+# 刻意不使用 workspace 继承（version.workspace / serde.workspace）：
+# 这个 crate 要被 Flutter(FFI)、Tauri 桌面壳、CLI 等多个独立 workspace 引用，
+# 自包含才能保证任何宿主 `path` 依赖它时都能直接解析。
 [dependencies]
-serde.workspace = true
-serde_json.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,10 @@
+# 桌面壳默认走 gnu 目标：不需要 MSVC，只要有 mingw-w64 就能链接。
+#
+# 背景：rustup 自带的 x86_64-pc-windows-gnu 只带精简 ld，没有 mingw 的 sysroot
+# （crt2.o / libkernel32.a 等），默认链接会报 "cannot find crt2.o"。
+# 把链接器指到 mingw-w64 的 gcc，让它自己带上完整的 CRT 与 import libs。
+#
+# 换成 MSVC 时不用改这里，直接 `cargo +stable-x86_64-pc-windows-msvc build`
+# （target 不同，这段配置不会生效）。
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
