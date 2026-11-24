@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LandcNote</title>
+  <style>
+    :root {
+      --bg: #f7f7f8;
+      --panel: #ffffff;
+      --line: #e6e6ea;
+      --text: #1c1c1e;
+      --muted: #7a7a80;
+      --accent: #2196f3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+    }
+    #app { display: grid; grid-template-columns: 220px 280px 1fr; height: 100vh; }
+    .col { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; }
+    .col:last-child { border-right: none; }
+    .head {
+      padding: 14px 16px; font-weight: 600; border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      position: sticky; top: 0; background: var(--panel); z-index: 1;
+    }
+    .head small { font-weight: 400; color: var(--muted); }
+    button {
+      border: 1px solid var(--line); background: #fff; color: var(--text);
+      border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13px;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { opacity: .9; color: #fff; }
+    .item {
+      padding: 9px 16px; cursor: pointer; border-bottom: 1px solid #f2f2f4;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .item:hover { background: #f4f9ff; }
+    .item.active { background: #e8f2fd; }
+    .item .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item .s { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #editor { display: flex; flex-direction: column; }
+    #title { border: none; outline: none; font-size: 20px; font-weight: 600; padding: 18px 24px 6px; background: transparent; }
+    #content {
+      flex: 1; border: none; outline: none; resize: none; padding: 4px 24px 24px;
+      font: inherit; line-height: 1.7; background: transparent;
+    }
+    .empty { padding: 40px 20px; color: var(--muted); text-align: center; }
+    .status { padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .toolbar { display: flex; gap: 6px; }
+    input.search {
+      margin: 10px 16px; padding: 6px 10px; border: 1px solid var(--line);
+      border-radius: 6px; outline: none; font: inherit;
+    }
+    input.search:focus { border-color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="col">
+      <div class="head">笔记本 <button id="new-notebook">＋</button></div>
+      <div id="notebooks"></div>
+      <div class="status" id="stats">加载中…</div>
+    </div>
+    <div class="col">
+      <div class="head">笔记 <span class="toolbar"><button id="new-doc">＋ 新建</button></span></div>
+      <input class="search" id="search" placeholder="搜索…" />
+      <div id="documents"></div>
+    </div>
+    <div class="col" id="editor">
+      <input id="title" placeholder="选择或新建一条笔记" disabled />
+      <textarea id="content" placeholder="" disabled></textarea>
+      <div class="status" id="hint">数据由 Rust core-note 提供，与 Flutter 端同源。</div>
+    </div>
+  </div>
+
+  <script>
+    const { invoke } = window.__TAURI__.core;
+
+    const state = { notebooks: [], documents: [], current: null, notebookId: null, dirty: false };
+
+    const $ = (id) => document.getElementById(id);
+
+    async function boot() {
+      try {
+        state.notebooks = await invoke('list_notebooks');
+        renderNotebooks();
+        if (state.notebooks.length) selectNotebook(state.notebooks[0].id);
+        const s = await invoke('stats');
+        $('stats').textContent = `笔记 ${s.documents}｜任务 ${s.open_tasks}/${s.tasks}`;
+      } catch (e) {
+        $('stats').textContent = '连接 core 失败：' + e;
+      }
+    }
+
+    function renderNotebooks() {
+      const box = $('notebooks');
+      box.innerHTML = '';
+      if (!state.notebooks.length) {
+        box.innerHTML = '<div class="empty">还没有笔记本</div>';
+        return;
+      }
+      for (const nb of state.notebooks) {
+        const el = document.createElement('div');
+        el.className = 'item' + (nb.id === state.notebookId ? ' active' : '');
+        el.innerHTML = `<span class="t">${escapeHtml(nb.name)}</span>`;
+        el.onclick = () => selectNotebook(nb.id);
+        box.appendChild(el);
+      }
+    }
+
+    async function selectNotebook(id) {
+      state.notebookId = id;
+      renderNotebooks();
+      await reloadDocuments();
+    }
+
+    async function reloadDocuments() {
+      if (!state.notebookId) return;
+      state.documents = await invoke('list_documents', { notebookId: state.notebookId, folderId: null });
+      renderDocuments();
+    }
+
+    function renderDocuments() {
+      const box = $('documents');
+      box.innerHTML = '';
+      if (!state.documents.length) {
+        box.innerHTML = '<div class="empty">这个笔记本还是空的</div>';
+        return;
+      }
+      for (const doc of state.documents) {
+        const el = document.createElement('div');
+        el.className = 'item' + (state.current && state.current.id === doc.id ? ' active' : '');
+        const preview = stripTags(doc.content).slice(0, 60) || '（空）';
+        el.innerHTML = `<span class="t">${escapeHtml(doc.title || '无标题')}</span><span class="s">${escapeHtml(preview)}</span>`;
+        el.onclick = () => openDocument(doc.id);
+        box.appendChild(el);
+      }
+    }
+
+    async function openDocument(id) {
+      await flush();
+      state.current = await invoke('get_document', { id });
+      $('title').value = state.current.title || '';
+      $('content').value = state.current.content || '';
+      $('title').disabled = false;
+      $('content').disabled = false;
+      $('hint').textContent = `id: ${state.current.id}`;
+      renderDocuments();
+    }
+
+    async function flush() {
+      if (!state.dirty || !state.current) return;
+      const saved = await invoke('save_document', { id: state.current.id, content: $('content').value });
+      state.current = saved;
+      state.dirty = false;
+      $('title').value = saved.title || '';
+      await reloadDocuments();
+    }
+
+    let saveTimer = null;
+    function scheduleSave() {
+      state.dirty = true;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flush, 600);
+    }
+
+    $('content').addEventListener('input', scheduleSave);
+    $('title').addEventListener('input', scheduleSave);
+
+    $('new-notebook').onclick = async () => {
+      const name = prompt('笔记本名称');
+      if (!name) return;
+      await invoke('create_notebook', { name });
+      state.notebooks = await invoke('list_notebooks');
+      renderNotebooks();
+    };
+
+    $('new-doc').onclick = async () => {
+      if (!state.notebookId) return;
+      const doc = await invoke('create_document', {
+        notebookId: state.notebookId,
+        title: '未命名笔记',
+        folderId: null,
+      });
+      await reloadDocuments();
+      await openDocument(doc.id);
+      $('title').focus();
+      $('title').select();
+    };
+
+    $('search').addEventListener('input', async (e) => {
+      const q = e.target.value.trim();
+      if (!q) return reloadDocuments();
+      const hits = await invoke('search', { query: q });
+      state.documents = hits.filter((h) => h.kind === 'Document').map((h) => ({
+        id: h.id, title: h.title, content: h.snippet,
+      }));
+      renderDocuments();
+    });
+
+    function stripTags(html) {
+      const div = document.createElement('div');
+      div.innerHTML = html || '';
+      return (div.textContent || '').trim();
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    boot();
+  </script>
+</body>
+</html>

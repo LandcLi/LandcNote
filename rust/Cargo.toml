@@ -1,0 +1,36 @@
+[package]
+name = "note_ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "core-note 的 Flutter (flutter_rust_bridge) 绑定层"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+core-note.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[workspace]
+resolver = "2"
+members = ["core-note", "note-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+core-note = { path = "core-note" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

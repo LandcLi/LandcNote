@@ -178,3 +178,12 @@ coverage/
 !/packages/flutter_tools/test/data/dart_dependencies_test/**/.packages
 !/dev/ci/**/Gemfile.lock
 !**/ios/**/Podfile.lock
+
+# Rust（core-note / note-ffi / note-cli）
+rust/target/
+desktop/target/
+**/*.rs.bk
+
+# flutter_rust_bridge 生成物需要提交，不要忽略：
+#   rust/src/frb_generated.rs
+#   lib/src/rust/**

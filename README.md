@@ -4,45 +4,110 @@
 
 ## 功能特性
 
-- **笔记管理** - 创建笔记本、文档，支持收藏功能
+- **笔记管理** - 创建笔记本、文档、三层文件夹，支持收藏
 - **待办管理** - 任务列表、任务、子任务，支持优先级和截止日期
-- **全局搜索** - 搜索笔记和任务内容
+- **全局搜索** - 搜索笔记和任务内容，带命中上下文
 - **云同步** - 支持个人云存储数据同步（预留接口）
 
-## 项目结构
+## 架构：一套 Rust core，多端复用
+
+领域逻辑（数据结构、层级限制、级联删除、自动标题、搜索）**只有一份实现**：`rust/core-note`。
+它不依赖 Flutter、不依赖 Tauri，任何宿主都能直接 `use core_note`。
 
 ```
+                 ┌──────────────────────┐
+   Flutter  ────►│ rust/src (note_ffi)  │──┐
+  (Android/iOS)  │ flutter_rust_bridge  │  │
+                 └──────────────────────┘  │
+                                           ├──►┌───────────────┐
+                 ┌──────────────────────┐  │   │ rust/core-note│──► note.json
+    Tauri 2 ────►│ desktop/ (壳)        │──┘   │  领域核心      │
+   (Windows)     │ 直接依赖 core-note    │      └───────────────┘
+                 └──────────────────────┘              ▲
+                                                       │
+                 ┌──────────────────────┐              │
+    CLI      ───►│ rust/note-cli        │──────────────┘
+                 └──────────────────────┘
+```
+
+意义：桌面端与移动端**共用同一套 core**，UI 各自实现，后端代码只有一份。
+两端的接口约定就是 `note.json` 这一个文件——用 Flutter 写一条笔记，
+`note-cli --db <同一路径> list` 立刻能读到。
+
+### 目录
+
+```
+rust/
+├── Cargo.toml          # workspace（note_ffi + core-note + note-cli）
+├── core-note/          # ★ 领域核心：模型 / 存储 / 持久化 / 搜索，纯 std
+├── src/                # note_ffi：flutter_rust_bridge 绑定层（只做 DTO 转换）
+├── note-cli/           # 命令行壳：调试与跨宿主验证
+└── tests/ffi.rs        # FFI 层测试
+
+desktop/                # Tauri 2 桌面壳（独立 Cargo 项目，不拖慢 core 构建）
+├── src/main.rs         # 窗口 + 命令转发，零业务逻辑
+├── tauri.conf.json
+└── ui/index.html       # 极简前端（vanilla JS + __TAURI__.core.invoke）
+
+rust_builder/           # cargokit：Flutter 构建时自动编译 Rust
+tooling/gen-bindings.sh # 重新生成 frb 绑定
+
 lib/
-├── app/
-│   └── app.dart                    # 主应用入口
-├── core/
-│   ├── data/services/              # 业务服务层
-│   ├── di/                         # 依赖注入
-│   └── domain/entities/            # 领域实体
-└── features/                       # 功能模块
-    ├── notes/                      # 笔记功能
-    ├── todos/                      # 待办功能
-    ├── search/                     # 搜索功能
-    └── settings/                   # 设置功能
+├── core/data/services/ # Dart 薄壳：DTO -> 实体、内存快照、调用 core
+├── core/di/            # 服务装配 + 打开 Rust 资料库
+├── src/rust/           # ★ 生成代码（不要手改）
+└── features/           # 笔记 / 待办 / 搜索 / 设置
 ```
 
 ## 开发环境
 
-- Flutter SDK >= 3.0.0
-- Dart SDK >= 3.0.0
+- Flutter SDK >= 3.3.0（Dart 3.3+）
+- Rust 1.x（宿主 `x86_64-pc-windows-gnu` 即可，无需 MSVC 编译 core）
+- Android 构建需 NDK；Windows 桌面构建需 MSVC（Tauri 与 Flutter Windows 都要）
 
-## 运行项目
+## 常用命令
 
 ```bash
-# 获取依赖
+# Dart 依赖
 flutter pub get
 
-# 运行应用
-flutter run
+# Rust 测试（core 13 个 + FFI 7 个）
+cd rust && cargo test
 
-# 构建 APK
-flutter build apk
+# 命令行冒烟
+cd rust && cargo run -p note-cli -- --db /tmp/t.json add 测试笔记
+cd rust && cargo run -p note-cli -- --db /tmp/t.json list
+
+# 重新生成跨语言绑定（改动 rust/src/api/** 后必须跑）
+bash tooling/gen-bindings.sh
+
+# 运行 / 打包
+flutter run -d <device>
+flutter build apk --debug --target-platform android-arm64
+
+# 桌面端（需 MSVC）
+cd desktop && cargo run
 ```
+
+### 关于绑定生成
+
+`flutter_rust_bridge` 的代码生成依赖 `cargo expand`，它在 UNC 路径（如 `\\NAS\...`）上会
+因 `\\?\UNC\` 前缀失败。所以 `tooling/gen-bindings.sh` 会把源码同步到本地盘工作副本
+（默认 `C:\dev\frbwork`，可用 `FRB_WORK_DIR` 覆盖）、生成后再把产物拷回仓库。
+
+**源码永远以仓库为准**，工作副本只是临时目录，不要在里面改代码。
+
+## 数据文件
+
+单个 JSON 文件，两端路径不同但结构一致：
+
+| 端 | 路径 |
+|---|---|
+| Android | `<app支持目录>/landc_note.json` |
+| Windows(Flutter) | `%APPDATA%\<app>\landc_note.json` |
+| Windows(Tauri) | `%APPDATA%\com.landc.note\note.json` |
+
+写入采用「临时文件 + `.bak` 轮换」；JSON 损坏时会另存 `.corrupt` 再报错，不会静默清空。
 
 ## 许可证
 

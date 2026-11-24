@@ -1,0 +1,13 @@
+[package]
+name = "note-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "LandcNote 命令行壳：验证 core-note 可被 UI 之外的宿主直接嵌入"
+
+[[bin]]
+name = "note-cli"
+path = "src/main.rs"
+
+[dependencies]
+core-note.workspace = true

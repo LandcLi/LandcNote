@@ -1,133 +1,131 @@
-import 'package:landc_note/core/domain/entities/notebook.dart';
 import 'package:landc_note/core/domain/entities/document.dart';
+import 'package:landc_note/core/domain/entities/notebook.dart';
+import 'package:landc_note/src/rust/api/note.dart' as rust;
+import 'package:landc_note/src/rust/frb_generated.dart' show RustLib;
 
+/// 笔记领域服务。
+///
+/// **这一层是薄壳**：所有数据规则（层级上限、级联删除、自动标题、搜索）
+/// 都在 Rust 的 `core-note` crate 里，桌面端 Tauri 壳与 CLI 调的是同一份实现。
+/// 这里只负责三件事：
+///   1. 把 DTO 映射成 UI 用的实体；
+///   2. 维护一份内存快照，让 UI 的同步 getter 直接可读（避免每帧跨 FFI）；
+///   3. 写操作后刷新快照。
 class NoteService {
-  final List<Notebook> _notebooks = [];
-  final List<Document> _documents = [];
-  final List<Folder> _folders = [];
-  
+  /// 文件夹最大层级，与 Rust 侧 `MAX_FOLDER_DEPTH` 保持一致。
   static const int maxFolderDepth = 3;
 
-  List<Notebook> get notebooks => List.unmodifiable(_notebooks);
-  List<Document> get documents => List.unmodifiable(_documents);
-  List<Folder> get folders => List.unmodifiable(_folders);
+  rust.NoteApp? _app;
 
-  NoteService() {
-    _notebooks.add(Notebook(
-      id: 'default',
-      name: '默认笔记本',
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-      isExpanded: true,
-    ));
+  List<Notebook> _notebooks = const [];
+  List<Folder> _folders = const [];
+  List<Document> _documents = const [];
+
+  String? storagePath;
+  bool get isReady => _app != null;
+
+  List<Notebook> get notebooks => List.unmodifiable(_notebooks);
+  List<Folder> get folders => List.unmodifiable(_folders);
+  List<Document> get documents => List.unmodifiable(_documents);
+
+  /// 打开资料库。`path` 由宿主决定（Flutter 用 AppSupport 目录）。
+  Future<void> init(String path) async {
+    await RustLib.init();
+    _app = await rust.NoteApp.open(path: path);
+    storagePath = path;
+    await _refresh();
   }
 
-  Future<Notebook> createNotebook(String name) async {
-    final now = DateTime.now();
-    final notebook = Notebook(
-      id: _generateId(),
-      name: name,
-      createdAt: now,
-      updatedAt: now,
-      isExpanded: true,
-    );
-    _notebooks.add(notebook);
-    return notebook;
+  Future<void> _refresh() async {
+    final snapshot = await _app!.snapshot();
+    _notebooks = snapshot.notebooks.map(_toNotebook).toList(growable: false);
+    _folders = snapshot.folders.map(_toFolder).toList(growable: false);
+    _documents = snapshot.documents.map(_toDocument).toList(growable: false);
+  }
+
+  // ---------------- 笔记本 ----------------
+
+  Future<Notebook> createNotebook(String name, {String? color}) async {
+    final dto = await _app!.createNotebook(name: name, color: color);
+    await _refresh();
+    return _toNotebook(dto);
   }
 
   Future<void> updateNotebook(Notebook notebook) async {
-    final index = _notebooks.indexWhere((n) => n.id == notebook.id);
-    if (index != -1) {
-      _notebooks[index] = notebook.copyWith(updatedAt: DateTime.now());
-    }
+    await _app!.renameNotebook(id: notebook.id, name: notebook.name);
+    await _refresh();
   }
 
   Future<void> deleteNotebook(String id) async {
-    _notebooks.removeWhere((n) => n.id == id);
-    _documents.removeWhere((d) => d.notebookId == id);
-    _folders.removeWhere((f) => f.notebookId == id);
+    await _app!.deleteNotebook(id: id);
+    await _refresh();
   }
 
   Notebook? getNotebook(String id) {
-    try {
-      return _notebooks.firstWhere((n) => n.id == id);
-    } catch (_) {
-      return null;
+    for (final n in _notebooks) {
+      if (n.id == id) return n;
     }
+    return null;
   }
+
+  // ---------------- 文件夹 ----------------
 
   Future<Folder> createFolder({
     required String notebookId,
     required String name,
     String? parentId,
   }) async {
-    if (parentId != null) {
-      final parentDepth = _getFolderDepth(parentId);
-      if (parentDepth >= maxFolderDepth) {
-        throw Exception('已达到最大层级限制（${maxFolderDepth + 1}层）');
-      }
-    }
-    
-    final now = DateTime.now();
-    final folder = Folder(
-      id: _generateId(),
+    final dto = await _app!.createFolder(
       notebookId: notebookId,
       name: name,
       parentId: parentId,
-      createdAt: now,
-      updatedAt: now,
     );
-    _folders.add(folder);
-    return folder;
-  }
-
-  int _getFolderDepth(String folderId) {
-    int depth = 0;
-    String? currentId = folderId;
-    while (currentId != null && depth < 10) {
-      final folder = _folders.where((f) => f.id == currentId).firstOrNull;
-      if (folder == null) break;
-      depth++;
-      currentId = folder.parentId;
-    }
-    return depth;
+    await _refresh();
+    return _toFolder(dto);
   }
 
   Future<void> updateFolder(Folder folder) async {
-    final index = _folders.indexWhere((f) => f.id == folder.id);
-    if (index != -1) {
-      _folders[index] = folder.copyWith(updatedAt: DateTime.now());
-    }
+    await _app!.renameFolder(id: folder.id, name: folder.name);
+    await _refresh();
   }
 
   Future<void> deleteFolder(String id, {bool recursive = true}) async {
-    if (recursive) {
-      _deleteFolderRecursive(id);
-    } else {
-      _folders.removeWhere((f) => f.id == id);
-      _documents.removeWhere((d) => d.folderId == id);
-    }
-  }
-
-  void _deleteFolderRecursive(String folderId) {
-    final childFolders = _folders.where((f) => f.parentId == folderId);
-    for (final child in childFolders) {
-      _deleteFolderRecursive(child.id);
-    }
-    _documents.removeWhere((d) => d.folderId == folderId);
-    _folders.removeWhere((f) => f.id == folderId);
+    await _app!.deleteFolder(id: id, recursive: recursive);
+    await _refresh();
   }
 
   List<Folder> getFoldersByNotebook(String notebookId, {String? parentId}) {
-    return _folders.where((f) {
-      if (f.notebookId != notebookId) return false;
-      return f.parentId == parentId;
-    }).toList();
+    final list = _folders
+        .where((f) => f.notebookId == notebookId && f.parentId == parentId)
+        .toList();
+    list.sort((a, b) => a.sortOrder != b.sortOrder
+        ? a.sortOrder - b.sortOrder
+        : a.name.compareTo(b.name));
+    return list;
   }
 
   List<Folder> getChildFolders(String parentId) {
     return _folders.where((f) => f.parentId == parentId).toList();
   }
+
+  int folderDepth(String folderId) {
+    var depth = 0;
+    Folder? cursor = _folder(folderId);
+    while (cursor != null && depth < 16) {
+      depth++;
+      cursor = cursor.parentId == null ? null : _folder(cursor.parentId!);
+    }
+    return depth;
+  }
+
+  Folder? _folder(String id) {
+    for (final f in _folders) {
+      if (f.id == id) return f;
+    }
+    return null;
+  }
+
+  // ---------------- 文档 ----------------
 
   Future<Document> createDocument({
     required String notebookId,
@@ -135,85 +133,146 @@ class NoteService {
     String content = '',
     String? folderId,
   }) async {
-    final now = DateTime.now();
-    final document = Document(
-      id: _generateId(),
+    final dto = await _app!.createDocument(
       notebookId: notebookId,
       title: title,
       content: content,
-      createdAt: now,
-      updatedAt: now,
       folderId: folderId,
     );
-    _documents.add(document);
-    return document;
+    await _refresh();
+    return _toDocument(dto);
   }
 
+  /// 按字段差异分发到具体的原子操作，避免为了改收藏而整条覆盖。
   Future<void> updateDocument(Document document) async {
-    final index = _documents.indexWhere((d) => d.id == document.id);
-    if (index != -1) {
-      _documents[index] = document.copyWith(updatedAt: DateTime.now());
+    final old = getDocument(document.id);
+    if (old == null) return;
+    if (old.title != document.title) {
+      await _app!.renameDocument(id: document.id, title: document.title);
     }
+    if (old.isFavorite != document.isFavorite) {
+      await _app!.toggleFavorite(id: document.id);
+    }
+    if (old.folderId != document.folderId) {
+      await _app!
+          .moveDocument(id: document.id, folderId: document.folderId);
+    }
+    if (old.content != document.content) {
+      await _app!
+          .updateDocumentContent(id: document.id, content: document.content);
+    }
+    await _refresh();
+  }
+
+  /// 只改正文（编辑器保存走这里，标题由 Rust 侧自动补全）。
+  Future<Document> saveContent(String id, String content) async {
+    final dto = await _app!.updateDocumentContent(id: id, content: content);
+    await _refresh();
+    return _toDocument(dto);
   }
 
   Future<void> deleteDocument(String id) async {
-    _documents.removeWhere((d) => d.id == id);
+    await _app!.deleteDocument(id: id);
+    await _refresh();
   }
 
   Document? getDocument(String id) {
-    try {
-      return _documents.firstWhere((d) => d.id == id);
-    } catch (_) {
-      return null;
+    for (final d in _documents) {
+      if (d.id == id) return d;
     }
+    return null;
   }
 
   List<Document> getDocumentsByNotebook(String notebookId) {
-    return _documents.where((d) => d.notebookId == notebookId).toList();
+    final list = _documents.where((d) => d.notebookId == notebookId).toList();
+    list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
   }
 
   List<Document> getDocumentsByFolder(String? folderId, String notebookId) {
-    return _documents.where((d) {
-      if (d.notebookId != notebookId) return false;
-      return d.folderId == folderId;
-    }).toList();
+    final list = _documents
+        .where((d) => d.notebookId == notebookId && d.folderId == folderId)
+        .toList();
+    list.sort((a, b) {
+      if (a.sortOrder != b.sortOrder) return a.sortOrder - b.sortOrder;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return list;
   }
 
-  List<NotebookItem> getNotebookItems(String notebookId, {String? parentFolderId, int depth = 0}) {
+  List<NotebookItem> getNotebookItems(
+    String notebookId, {
+    String? parentFolderId,
+    int depth = 0,
+  }) {
     final items = <NotebookItem>[];
-    
-    final folders = getFoldersByNotebook(notebookId, parentId: parentFolderId);
-    for (final folder in folders) {
-      items.add(NotebookItem(
-        item: folder,
-        isFolder: true,
-        depth: depth,
-      ));
+    for (final folder
+        in getFoldersByNotebook(notebookId, parentId: parentFolderId)) {
+      items.add(NotebookItem(item: folder, isFolder: true, depth: depth));
     }
-    
-    final documents = getDocumentsByFolder(parentFolderId, notebookId);
-    for (final doc in documents) {
-      items.add(NotebookItem(
-        item: doc,
-        isFolder: false,
-        depth: depth,
-      ));
+    for (final doc in getDocumentsByFolder(parentFolderId, notebookId)) {
+      items.add(NotebookItem(item: doc, isFolder: false, depth: depth));
     }
-    
     return items;
   }
 
+  // ---------------- 搜索 ----------------
+
+  /// 搜索由 Rust 侧执行（大小写不敏感、含正文、带上下文片段），
+  /// 这里把命中的 id 映射回缓存实体，保持 UI 的数据形状不变。
+  ///
+  /// 同步返回是刻意的：搜索是纯内存扫描，UI 在 build 里直接过滤即可，
+  /// 不必为它引入 FutureBuilder。
   List<Document> searchDocuments(String query, {String? notebookId}) {
-    if (query.isEmpty) return [];
-    final lowerQuery = query.toLowerCase();
-    return _documents.where((d) {
-      if (notebookId != null && d.notebookId != notebookId) return false;
-      return d.title.toLowerCase().contains(lowerQuery) ||
-          d.content.toLowerCase().contains(lowerQuery);
-    }).toList();
+    if (query.trim().isEmpty) return const [];
+    final hits = _app!.search(query: query, notebookId: notebookId);
+    final results = <Document>[];
+    for (final hit in hits) {
+      if (hit.kind != rust.SearchKindDto.document) continue;
+      final doc = getDocument(hit.id);
+      if (doc != null) results.add(doc);
+    }
+    return results;
   }
 
-  String _generateId() {
-    return DateTime.now().millisecondsSinceEpoch.toString();
-  }
+  Future<rust.CoreStatsDto> stats() => _app!.stats();
+
+  // ---------------- DTO -> 实体 ----------------
+
+  /// `PlatformInt64` 在 io / 移动端就是 `int`，这里统一按毫秒时间戳转换。
+  static DateTime _time(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
+
+  static Notebook _toNotebook(rust.NotebookDto dto) => Notebook(
+        id: dto.id,
+        name: dto.name,
+        createdAt: _time(dto.createdAt),
+        updatedAt: _time(dto.updatedAt),
+        color: dto.color,
+        sortOrder: dto.sortOrder,
+        parentId: dto.parentId,
+        isExpanded: dto.isExpanded,
+      );
+
+  static Folder _toFolder(rust.FolderDto dto) => Folder(
+        id: dto.id,
+        notebookId: dto.notebookId,
+        name: dto.name,
+        parentId: dto.parentId,
+        createdAt: _time(dto.createdAt),
+        updatedAt: _time(dto.updatedAt),
+        sortOrder: dto.sortOrder,
+        isExpanded: dto.isExpanded,
+      );
+
+  static Document _toDocument(rust.DocumentDto dto) => Document(
+        id: dto.id,
+        notebookId: dto.notebookId,
+        title: dto.title,
+        content: dto.content,
+        createdAt: _time(dto.createdAt),
+        updatedAt: _time(dto.updatedAt),
+        isFavorite: dto.isFavorite,
+        sortOrder: dto.sortOrder,
+        folderId: dto.folderId,
+      );
 }

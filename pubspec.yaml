@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: '>=3.3.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -13,6 +13,12 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.2
   flutter_quill: ^11.0.0
+  # 领域核心：一套 Rust core，Flutter 与 Tauri 共用
+  rust_lib_landc_note:
+    path: rust_builder
+  flutter_rust_bridge: 2.13.0
+  ffi: ^2.1.0
+  path_provider: ^2.1.4
 
 dev_dependencies:
   flutter_test:

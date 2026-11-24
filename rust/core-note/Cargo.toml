@@ -1,0 +1,10 @@
+[package]
+name = "core-note"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "LandcNote 领域核心：笔记 / 待办 / 搜索，纯 Rust、无 UI 依赖"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

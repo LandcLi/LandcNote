@@ -1,3 +1,5 @@
+import 'package:path_provider/path_provider.dart';
+
 import 'package:landc_note/core/data/services/note_service.dart';
 import 'package:landc_note/core/data/services/todo_service.dart';
 import 'package:landc_note/core/data/services/search_service.dart';
@@ -48,8 +50,24 @@ class ServiceLocator {
     _reminderService ??= ReminderService();
   }
 
+  /// 同步初始化（不打开资料库），仅装配服务对象。
   void init() {
     _ensureInitialized();
+  }
+
+  /// 启动时调用：装配服务 + 打开 Rust 资料库。
+  ///
+  /// 资料库落在应用私有目录，Android 是 `/data/data/<pkg>/files/...`，
+  /// Windows 是 `%APPDATA%/<pkg>/...`；两端读的是同一个 JSON 结构。
+  Future<void> initAsync({String? storagePath}) async {
+    _ensureInitialized();
+    final path = storagePath ?? await _defaultStoragePath();
+    await _noteService!.init(path);
+  }
+
+  Future<String> _defaultStoragePath() async {
+    final dir = await getApplicationSupportDirectory();
+    return '${dir.path}/landc_note.json';
   }
 }
 

@@ -1,16 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:landc_note/core/di/injection.dart';
 import 'package:landc_note/features/notes/presentation/pages/notes_page.dart';
 import 'package:landc_note/features/todos/presentation/pages/todos_page.dart';
 import 'package:landc_note/features/settings/presentation/pages/settings_page.dart';
 
-void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  locator.init();
-  runApp(const LandcNoteApp());
-}
+// 应用入口在 lib/main.dart（需要先 await 打开 Rust 资料库，再 runApp）。
 
 class LandcNoteApp extends StatelessWidget {
   const LandcNoteApp({super.key});
