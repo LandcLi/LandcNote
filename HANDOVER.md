@@ -203,7 +203,7 @@ adb push /tmp/phone.json /data/local/tmp/ && \
 | **G4** | 备份只留上一版 | 最坏丢最后一次写入 | 可做多版本轮转，代价是额外空间 |
 | **G5** | 桌面端只有 debug exe，没做安装包 | 分发不便 | 后续用 Tauri bundler；不影响验证 |
 | **G6** | 提醒只是数据字段，没有调度 | 到点不会响 | `reminder_service.dart` 目前是空实现，需要接平台通知 |
-| **G7** | Flutter Windows 桌面构建不可用 | 少一个调试宿主 | 硬要求 MSVC + CMake；当前 MSVC 已装但 `vcvars` 端到端未验证 |
+| **G7** | Flutter Windows 桌面构建不可用 | 少一个调试宿主 | 硬要求 MSVC + **CMake**。MSVC 侧已打通（见第 6 节），仍缺 CMake 组件 |
 | **G8** | 三端数据文件名不统一（`landc_note.json` vs `note.json`） | 未来做同步/桌面版 Flutter 时会踩 | 建议统一为 `note.json`，属于破坏性改名，要配迁移 |
 
 ---
@@ -224,16 +224,28 @@ bash tooling/build-android.sh release    # release
 bash tooling/build-android.sh --clean    # 只清工作副本
 bash tooling/build-android.sh --keep     # 保留 build/ 便于连续调试
 
-# 3) 桌面端
-cd desktop && cargo build                # 走 gnu，不需要 MSVC（见 desktop/.cargo/config.toml）
+# 3) 桌面端（默认 MSVC，产物 12.9 MB；gnu 为回退路线，产物约 205 MB）
+powershell -NoProfile -ExecutionPolicy Bypass -File tooling\build-desktop.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tooling\build-desktop.ps1 -Release
+# 没有 MSVC 的环境（或只想快速编译）用回退路线
+powershell -NoProfile -ExecutionPolicy Bypass -File tooling\build-desktop.ps1 -Gnu
 ```
 
 工具链落位与踩坑对照表在 `../.workbuddy/skills/local-toolchain/references/toolchain-index.md`（项目外，随工作区技能走）。要点：
 
 - Flutter SDK 必须在本地盘：`C:\dev\flutter`（3.2 GB，SMB 上跑不了）
-- Rust：`C:\Users\landc\.cargo`、`.rustup`，rustup 直连官方源极慢，需 `RUSTUP_DIST_SERVER=https://rsproxy.cn`
+- Rust：`Z:\software\conding\tools\cargo`（CARGO_HOME）、`Z:\software\conding\tools\sdk\rustup`（RUSTUP_HOME），rustup 直连官方源极慢，需 `RUSTUP_DIST_SERVER=https://rsproxy.cn`
 - Android 依赖全走本地镜像，Flutter 引擎包在 `Z:\software\conding\tools\cache\flutter-maven`
-- MSVC 装在 `C:\VS2022BuildTools`（编译器已就位，`vcvars64.bat` 会调 `reg.exe`，在受限会话里跑不通，未做端到端验证）
+- **MSVC：已完整可用，但官方 `vcvars64.bat` 在本机跑不通。** 装在 `C:\VS2022BuildTools`（`cl 19.44.35230` + Windows SDK 10.0.22621），问题在于 `vcvars64.bat` 内部的 vsdevcmd 靠 `reg.exe` 查安装路径，而本机安全策略禁用 `reg.exe`。替代方案是 `tooling/msvc-env.ps1`：用 `vswhere.exe`（不依赖注册表查询）探测版本，手工拼 `PATH`/`INCLUDE`/`LIB`，效果与 vcvars64.bat 等价，且自带 cl/link 可达性自检。
+- 桌面端两条目标路线的实测差异：
+
+  | | msvc（默认） | gnu（回退） |
+  |---|---|---|
+  | exe 体积 | **12.9 MB** | 205 MB |
+  | 调试信息 | 独立 `landc_note_desktop.pdb`（108 MB） | DWARF 嵌在 exe 内 |
+  | 运行库依赖 | 系统 DLL + UCRT API set，无需分发 VC++ 运行库 | 需 `libgcc_s_seh-1.dll` 等 |
+  | Tauri 安装包/签名 | 官方支持路径 | 不支持 |
+  | 全量构建耗时 | 约 11 分钟 | 约 9 分钟 |
 
 `build-android.sh` 里四个必须保留的绕坑点（改脚本时别删）：
 1. `MSYS_NO_PATHCONV=1` —— 否则 Git Bash 把 robocopy 的 `/MIR` 改写成 Git 安装目录路径，报「无效参数 #3」退出 16
