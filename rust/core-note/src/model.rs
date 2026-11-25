@@ -154,25 +154,30 @@ pub struct CoreStats {
 }
 
 /// 把 flutter_quill 的 HTML 片段转成纯文本：块级标签断行，实体还原，空白折叠。
+///
+/// 只有「看起来像标签」的尖括号才当标签剥掉：`<` 后紧跟字母或 `/字母`，且能找到
+/// 闭合的 `>`。这样 `3 < 5`、`<3 你好`、未闭合的 `<p` 都会原样保留 —— 否则正文里
+/// 出现一个孤立的小于号，后面的内容会被静默吞掉（标题、摘要、搜索都用这个函数）。
 pub fn strip_html(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
     let mut out = String::with_capacity(input.len());
-    let mut tag = String::new();
-    let mut in_tag = false;
-    for ch in input.chars() {
-        match ch {
-            '<' => {
-                in_tag = true;
-                tag.clear();
-            }
-            '>' if in_tag => {
-                in_tag = false;
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '<' {
+            if let Some(end) = tag_end(&chars, i) {
+                let tag: String = chars[i + 1..end].iter().collect();
                 if is_block_tag(&tag) {
                     out.push('\n');
                 }
+                i = end + 1;
+                continue;
             }
-            _ if in_tag => tag.push(ch),
-            _ => out.push(ch),
+            out.push('<');
+            i += 1;
+            continue;
         }
+        out.push(chars[i]);
+        i += 1;
     }
     // flutter_quill 常见的实体替换 + 折叠连续空白（保留段落换行）
     let out = out
@@ -206,6 +211,29 @@ pub fn strip_html(input: &str) -> String {
         }
     }
     collapsed.trim().to_string()
+}
+
+/// 从 `chars[open]`（必为 `<`）判断这是不是一个真标签，返回闭合 `>` 的下标。
+///
+/// 判据刻意保守：`<` 之后要是 `字母` 或 `字母` 前面的 `/`，且中途不能再出现 `<`。
+/// 只用保守判据就不会把 `a < b` 这类正文误当标签。
+fn tag_end(chars: &[char], open: usize) -> Option<usize> {
+    let mut j = open + 1;
+    if j < chars.len() && chars[j] == '/' {
+        j += 1;
+    }
+    // 标签名首字符必须是 ASCII 字母（`<?xml`、`<!--` 这类不是本应用会产生的，按文本处理）
+    if j >= chars.len() || !chars[j].is_ascii_alphabetic() {
+        return None;
+    }
+    while j < chars.len() {
+        match chars[j] {
+            '>' => return Some(j),
+            '<' => return None,
+            _ => j += 1,
+        }
+    }
+    None
 }
 
 fn is_block_tag(tag: &str) -> bool {
