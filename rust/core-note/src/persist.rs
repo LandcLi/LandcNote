@@ -5,12 +5,27 @@
 //! 只需替换本模块，`NoteStore` 对外接口不变。
 //!
 //! 写入采用「临时文件 + 备份轮换」，避免写到一半崩溃导致资料库损坏。
+//!
+//! 多进程（桌面端 + CLI）会同时打开同一个文件，所以「读磁盘 → 三方合并 → 写回」
+//! 这一整段必须在一把文件锁里完成，否则两个进程都读到旧快照、都写回去，
+//! 合并也救不回后写覆盖先写的问题。锁是 `note.lock` 这样的旁路文件，
+//! 用 `O_EXCL` 创建；进程崩溃留下的陈旧锁超过 [`STALE_LOCK`] 会被自动回收。
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
 
 use crate::error::{CoreError, CoreResult};
 use crate::store::NoteStore;
+
+/// 写锁最长持有时间：持有超过这个时长还没释放，视为进程崩溃后遗留。
+const STALE_LOCK: Duration = Duration::from_secs(10);
+
+/// 抢锁最长等待时间。正常写入是毫秒级，2 秒还没拿到只可能是真有另一个写者在跑。
+const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
     if !path.exists() {
@@ -58,7 +73,17 @@ fn read_store(path: &Path) -> CoreResult<NoteStore> {
     Ok(store)
 }
 
+/// 完整落盘（带锁）。给「不需要合并」的调用方用，例如测试与初始化。
+///
+/// 注意：`NoteCore::save` **不能**调这个函数 —— 它自己已经持有同一把锁，
+/// 再进一次会把自己锁死。
 pub fn save(path: &Path, store: &NoteStore) -> CoreResult<()> {
+    let _lock = WriteLock::acquire(path)?;
+    write_atomic(path, store)
+}
+
+/// 原子写：临时文件 + 备份轮换，任何一步失败都不会让主文件消失或变成半截。
+pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
@@ -86,6 +111,95 @@ pub fn save(path: &Path, store: &NoteStore) -> CoreResult<()> {
     }
     fs::rename(&tmp, path)?;
     Ok(())
+}
+
+/// 读磁盘上的当前快照（不修复、不迁移，只为合并比对）。
+///
+/// 文件不存在、为空、JSON 坏掉都返回 `None` —— 这几种情况没法参与合并，
+/// 由调用方决定「照旧覆盖」还是「报错」。
+pub fn read_snapshot(path: &Path) -> Option<Value> {
+    let raw = fs::read_to_string(path).ok()?;
+    if raw.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str(&raw).ok()
+}
+
+/// 文件指纹：长度 + 修改时间。
+///
+/// 只用来判断「磁盘有没有可能被改过」—— 相等就跳过读文件与解析，
+/// 让常驻的桌面端在每次读数据前都能低成本地自查一次。
+pub type FileStamp = (u64, Option<std::time::SystemTime>);
+
+pub fn file_stamp(path: &Path) -> Option<FileStamp> {
+    fs::metadata(path)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()))
+}
+
+/// 写盘锁。`Drop` 时删除锁文件，panic 展开也会走到。
+#[derive(Debug)]
+pub struct WriteLock {
+    path: PathBuf,
+}
+
+impl WriteLock {
+    /// 抢锁；拿不到就短暂重试，超时才报错（不无限等，避免 UI 卡死）。
+    pub fn acquire(path: &Path) -> CoreResult<Self> {
+        let lock = lock_path(path);
+        if let Some(parent) = lock.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let deadline = Instant::now() + LOCK_TIMEOUT;
+        loop {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+            {
+                Ok(mut f) => {
+                    use std::io::Write;
+                    let _ = write!(f, "{}", std::process::id());
+                    return Ok(Self { path: lock });
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    if is_stale(&lock) {
+                        // 上一个写者崩了，锁留了下来；回收后立刻重试。
+                        let _ = fs::remove_file(&lock);
+                        continue;
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(CoreError::Io(
+                            "另一个实例正在写入这份数据，请稍后重试".to_string(),
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn is_stale(lock: &Path) -> bool {
+    fs::metadata(lock)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .map(|elapsed| elapsed > STALE_LOCK)
+        .unwrap_or(false)
+}
+
+fn lock_path(path: &Path) -> PathBuf {
+    path.with_extension("lock")
 }
 
 fn backup_path(path: &Path) -> PathBuf {

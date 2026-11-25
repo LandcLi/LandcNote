@@ -11,6 +11,7 @@
 //! ```
 
 pub mod error;
+pub mod merge;
 pub mod model;
 pub mod persist;
 pub mod store;
@@ -18,16 +19,26 @@ pub mod store;
 use std::path::{Path, PathBuf};
 
 pub use error::{CoreError, CoreResult};
+pub use merge::{Conflict, ConflictKind, MergeReport, Side};
 pub use model::*;
 pub use store::{auto_title, now_ms, NoteStore};
 
 /// 对外的门面：一把锁 + 一个落盘路径。
 ///
 /// 每次写操作自动落盘（数据量小，写 JSON 够快）；读操作走内存。
+///
+/// 同时持有「上一次与磁盘对齐时的快照」（`base`）。落盘前会先看磁盘有没有被别人改过，
+/// 改过就先做三方合并再写 —— 桌面端开着时用 CLI 加一条任务，两边的改动都不会丢。
 #[derive(Debug)]
 pub struct NoteCore {
     store: NoteStore,
     path: PathBuf,
+    /// 上一次与磁盘对齐时的快照。三方合并的基准。
+    base: serde_json::Value,
+    /// 最近一次落盘时的合并报告，供宿主打日志/提示。
+    last_report: MergeReport,
+    /// 上次落盘后文件的（长度, 修改时间）：只用来低成本判断「磁盘被别人改过没有」。
+    stamp: Option<persist::FileStamp>,
 }
 
 impl NoteCore {
@@ -39,7 +50,15 @@ impl NoteCore {
         let path = path.as_ref().to_path_buf();
         let mut store = persist::load_or_bootstrap(&path)?;
         store.normalize();
-        Ok(Self { store, path })
+        let base = serde_json::to_value(&store)?;
+        let stamp = persist::file_stamp(&path);
+        Ok(Self {
+            store,
+            path,
+            base,
+            last_report: MergeReport::default(),
+            stamp,
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -50,14 +69,71 @@ impl NoteCore {
         &self.store
     }
 
-    /// 显式落盘；`NoteCore` 的写方法已自动调用，一般不需要手动用。
-    pub fn save(&self) -> CoreResult<()> {
-        persist::save(&self.path, &self.store)
+    /// 最近一次落盘发生了什么合并（无合并时 `is_clean()` 为真）。
+    pub fn last_merge_report(&self) -> &MergeReport {
+        &self.last_report
+    }
+
+    /// 落盘。写方法已自动调用，一般不需要手动用。
+    ///
+    /// 流程固定为：拿锁 → 读磁盘快照 → 与 `base` 比对 → 变了就三方合并
+    /// （合并结果回写到内存，所以本进程的读视图也立刻包含对方的新增）→ 原子写 → 更新基准。
+    pub fn save(&mut self) -> CoreResult<MergeReport> {
+        let _lock = persist::WriteLock::acquire(&self.path)?;
+
+        let local = serde_json::to_value(&self.store)?;
+        let mut report = MergeReport::default();
+
+        if let Some(disk) = persist::read_snapshot(&self.path) {
+            if disk != self.base {
+                let (mut merged, rep) = merge::merge_stores(&self.base, &local, &disk)?;
+                // 合并可能让跨记录关系失效（任务指向的清单被对方删了），交给 normalize 收拾。
+                merged.normalize();
+                self.store = merged;
+                report = rep;
+            }
+        }
+
+        persist::write_atomic(&self.path, &self.store)?;
+        self.base = serde_json::to_value(&self.store)?;
+        self.stamp = persist::file_stamp(&self.path);
+        self.last_report = report.clone();
+        Ok(report)
+    }
+
+    /// 磁盘被别的进程改过就重载，返回是否真的重载了。
+    ///
+    /// 因为每次写操作都立即落盘，内存里不会有「还没保存」的改动，重载是安全的。
+    /// 常驻宿主（桌面端）在每次读数据前调用一次即可，用户不用重启就能看到
+    /// 另一个进程（CLI / 另一台客户端）写进来的内容。
+    ///
+    /// 先用文件指纹短路：文件没变就直接返回，不读文件、不碰锁。
+    pub fn refresh(&mut self) -> CoreResult<bool> {
+        let now = persist::file_stamp(&self.path);
+        if now.is_none() || now == self.stamp {
+            return Ok(false);
+        }
+        let _lock = persist::WriteLock::acquire(&self.path)?;
+        let Some(disk) = persist::read_snapshot(&self.path) else {
+            // 文件被删/被清空：保持内存现状，等下一次写入时再重建。
+            self.stamp = persist::file_stamp(&self.path);
+            return Ok(false);
+        };
+        if disk == self.base {
+            self.stamp = persist::file_stamp(&self.path);
+            return Ok(false);
+        }
+        let mut store: NoteStore = serde_json::from_value(disk)?;
+        store.normalize();
+        self.store = store;
+        self.base = serde_json::to_value(&self.store)?;
+        self.stamp = persist::file_stamp(&self.path);
+        Ok(true)
     }
 
     fn mutate<T>(&mut self, f: impl FnOnce(&mut NoteStore) -> CoreResult<T>) -> CoreResult<T> {
         let out = f(&mut self.store)?;
-        persist::save(&self.path, &self.store)?;
+        self.save()?;
         Ok(out)
     }
 

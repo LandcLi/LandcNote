@@ -19,8 +19,16 @@ struct AppState {
 
 type CmdResult<T> = Result<T, String>;
 
+/// 取锁，顺手把磁盘上的外部改动拉进来。
+///
+/// 桌面端是常驻进程，用户在终端里用 `note-cli` 加了任务后不该需要重启才能看见。
+/// 刷新失败不影响本次操作（读到的只是稍旧的数据），所以只打日志。
 fn lock<'a>(state: &'a State<'_, AppState>) -> CmdResult<std::sync::MutexGuard<'a, NoteCore>> {
-    state.core.lock().map_err(|e| e.to_string())
+    let mut guard = state.core.lock().map_err(|e| e.to_string())?;
+    if let Err(e) = guard.refresh() {
+        eprintln!("刷新磁盘数据失败：{e}");
+    }
+    Ok(guard)
 }
 
 #[tauri::command]

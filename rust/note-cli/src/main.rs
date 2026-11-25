@@ -107,6 +107,13 @@ fn main() -> ExitCode {
         other => Err(format!("未知命令：{other}")),
     };
 
+    // 落盘时若发现磁盘被别人（桌面端、另一个终端）改过，把合并结果说清楚，
+    // 免得用户看到「怎么突然多了几条」时以为是 bug。
+    let merge = core.last_merge_report();
+    if !merge.is_clean() {
+        eprintln!("已与磁盘合并：{}", merge.summary());
+    }
+
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
