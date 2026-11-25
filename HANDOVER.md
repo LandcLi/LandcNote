@@ -16,6 +16,10 @@
 | `0ce5863` | CLI 按清单分组展示任务树，截止时间格式化 |
 | `4c2dcb9` | `tooling/build-android.sh`：本地盘构建 + 构建后自动清理 |
 | `1ec469a` | 修持久化数据丢失链（空文件被当成空库） |
+| `7ce5071` | 桌面端补待办视图（清单-任务树-详情），用真实点击点验 core 规则 |
+| `7bf3baa` | 修 `strip_html` 吞字：正文里的孤立 `<` 不再吃掉后面内容；新增 `tests/edge.rs` |
+
+Rust 测试：**51 项**（core-note 40 + FFI 7 + CLI 4）。`cargo test --workspace` 全绿。
 
 分支：`feat/rust-core`（**未推远端**）。
 
@@ -68,6 +72,7 @@ CLI                    ──► 直接 use core_note                      ─�
 | 提醒（仅存字段，无推送调度） | — | — | ⬜ | ⬜（stub） |
 | 落盘 / 备份 / 损坏恢复 | ✅ | ✅ | ✅ | 🟡 |
 | schema v1 → v2 迁移 | ✅ | ✅（真实数据副本） | ✅（同一份文件） | 🟡 |
+| 边界输入（万字正文 / emoji / 畸形 HTML / 脏数据成环） | ✅ `tests/edge.rs` | — | — | — |
 | **APK 构建** | — | — | — | ✅ 91 MB，三 ABI |
 | **真机/模拟器运行** | — | — | — | ⚠️ **完全未验证** |
 | **32 位 ARM（armeabi-v7a）** | — | — | — | ⚠️ 缺 `libnote_ffi.so`，装上必崩 |
