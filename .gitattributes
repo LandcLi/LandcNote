@@ -1,0 +1,4 @@
+# 这些脚本要在 Git Bash 里执行，必须保持 LF。
+# 本机 core.autocrlf=true，若不固定，重新 clone 后脚本会带 \r 而报奇怪的语法错误。
+.gitattributes text eol=lf
+*.sh text eol=lf

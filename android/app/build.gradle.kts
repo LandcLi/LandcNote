@@ -27,6 +27,21 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // 只打包 64 位 ABI。
+        // 原因：Rust 的 libnote_ffi.so 由 cargokit 直接写进 jniLibs，`flutter build
+        // --target-platform` 只影响引擎 jar 的选择，管不到它 —— 结果 armeabi-v7a 目录里
+        // 只有 libdartjni.so、没有 Rust 库，32 位设备装上必崩。
+        // 默认值必须与 flutter 的 --target-platform 保持一致，否则会出现「引擎有、Rust 库没有」
+        // 的半残目录；本地构建脚本会按 --abi 注入 -PlandcnoteAbis 覆盖。
+        val abiAllowlist = providers.gradleProperty("landcnoteAbis").orNull
+            ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf("arm64-v8a", "x86_64")
+        ndk {
+            abiFilters.clear()
+            abiFilters.addAll(abiAllowlist)
+        }
     }
 
     buildTypes {

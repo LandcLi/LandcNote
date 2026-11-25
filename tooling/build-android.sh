@@ -8,10 +8,10 @@
 #      手工构建几次就能吃光 C 盘。这里构建完即清，只在成功时才清（失败保留现场便于排查）。
 #
 # 用法：
-#   bash tooling/build-android.sh                # debug 包（arm64）
+#   bash tooling/build-android.sh                # debug 包（arm64-v8a）
 #   bash tooling/build-android.sh release        # release 包
 #   bash tooling/build-android.sh debug --keep   # 保留 build/（要连续调试时用）
-#   bash tooling/build-android.sh debug --abi all # 引擎不限平台（配合模拟器调试）
+#   bash tooling/build-android.sh debug --abi all # fat 包（arm64-v8a + x86_64，模拟器可用）
 #   bash tooling/build-android.sh --clean        # 只清工作副本，不构建
 #
 # 产物：dist/landc-note-<mode>-<时间戳>.apk（.apk 已在 .gitignore 中）
@@ -50,15 +50,30 @@ done
 
 # 关于 --abi：Flutter 的 --target-platform 只影响「引擎包 + libflutter.so」的选择，
 # 而 Rust 的 libnote_ffi.so 由 cargokit 直接写进 jniLibs，不受它约束 ——
-# 所以即使指定 arm64，APK 里仍会出现 arm64-v8a / armeabi-v7a / x86_64 三个目录。
-# 当前 armeabi-v7a 目录里只有 libdartjni.so、没有 libnote_ffi.so（32 位设备装上会崩）。
-# 要真正裁掉某个 ABI，须在 android/app/build.gradle.kts 里配 ndk.abiFilters（尚未做）。
-# 默认走 arm64 的实际收益：只解 arm64 的引擎 jar，构建更快、少踩被截断的包。
+# 所以要真正裁掉某个 ABI，必须靠 android/app/build.gradle.kts 里的 ndk.abiFilters。
+# 这里把 --abi 同时翻译成两件事，二者必须一致，否则会出现「引擎有、Rust 库没有」的半残目录：
+#   1. flutter 的 --target-platform（决定拉哪个引擎包）
+#   2. -PlandcnoteAbis（决定打哪几个 ABI 目录，写进工作副本的 gradle.properties）
+# armeabi-v7a 未编 Rust 库，选它出来也是装不上能用的，故只在显式指定时给出警告。
 case "$ABI" in
-  arm64) TARGET_ARGS=(--target-platform android-arm64) ;;
-  x64) TARGET_ARGS=(--target-platform android-x64) ;;
-  armv7) TARGET_ARGS=(--target-platform android-arm) ;;
-  all) TARGET_ARGS=() ;;
+  arm64)
+    TARGET_ARGS=(--target-platform android-arm64)
+    ABI_LIST="arm64-v8a"
+    ;;
+  x64)
+    TARGET_ARGS=(--target-platform android-x64)
+    ABI_LIST="x86_64"
+    ;;
+  armv7)
+    TARGET_ARGS=(--target-platform android-arm)
+    ABI_LIST="armeabi-v7a"
+    echo "!! 警告：armeabi-v7a 没有编 Rust 库（libnote_ffi.so），32 位设备装上会崩" >&2
+    echo "   要真支持需先给 rustup 加 armv7 target 并编 so" >&2
+    ;;
+  all)
+    TARGET_ARGS=()
+    ABI_LIST="arm64-v8a,x86_64"
+    ;;
   *)
     echo "未知 ABI：$ABI（可用：arm64 | x64 | armv7 | all）" >&2
     exit 2
@@ -168,6 +183,17 @@ fi
 echo "    同步完成"
 # /XF 只阻止复制，不会删目标里已有的同名文件；这里顺手清掉历史残留
 rm -f "$WORK_POSIX/.flutter-plugins-dependencies" "$WORK_POSIX/.flutter-plugins"
+
+# 把本次要打的 ABI 写进工作副本的 gradle.properties（只影响本地副本，不入库）。
+# 仓库里的 build.gradle.kts 自带默认值 arm64-v8a,x86_64，这里覆盖成与 --abi 一致的那一份。
+GP="$WORK_POSIX/android/gradle.properties"
+if [ -f "$GP" ]; then
+  grep -v '^landcnoteAbis=' "$GP" > "$GP.tmp" && mv "$GP.tmp" "$GP"
+else
+  : > "$GP"
+fi
+printf 'landcnoteAbis=%s\n' "$ABI_LIST" >> "$GP"
+echo "    目标 ABI：$ABI_LIST"
 
 # ---------- 构建 ----------
 cd "$WORK_POSIX"
