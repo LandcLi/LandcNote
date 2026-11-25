@@ -18,10 +18,11 @@
 | `1ec469a` | 修持久化数据丢失链（空文件被当成空库） |
 | `7ce5071` | 桌面端补待办视图（清单-任务树-详情），用真实点击点验 core 规则 |
 | `7bf3baa` | 修 `strip_html` 吞字：正文里的孤立 `<` 不再吃掉后面内容；新增 `tests/edge.rs` |
+| `541f818` | 修 G2：`ndk.abiFilters` 收敛 ABI 到 `arm64-v8a` + `x86_64`，`armeabi-v7a` 不再打包 |
 
 Rust 测试：**51 项**（core-note 40 + FFI 7 + CLI 4）。`cargo test --workspace` 全绿。
 
-分支：`feat/rust-core`（**未推远端**）。
+分支：`feat/rust-core`（**已推远端** `origin/feat/rust-core`）。
 
 ## 2. 数据流
 
@@ -73,9 +74,9 @@ CLI                    ──► 直接 use core_note                      ─�
 | 落盘 / 备份 / 损坏恢复 | ✅ | ✅ | ✅ | 🟡 |
 | schema v1 → v2 迁移 | ✅ | ✅（真实数据副本） | ✅（同一份文件） | 🟡 |
 | 边界输入（万字正文 / emoji / 畸形 HTML / 脏数据成环） | ✅ `tests/edge.rs` | — | — | — |
-| **APK 构建** | — | — | — | ✅ 91 MB，三 ABI |
+| **APK 构建** | — | — | — | ✅ 128 MB，两 ABI（`arm64-v8a` / `x86_64`），各自都带 `libnote_ffi.so` |
 | **真机/模拟器运行** | — | — | — | ⚠️ **完全未验证** |
-| **32 位 ARM（armeabi-v7a）** | — | — | — | ⚠️ 缺 `libnote_ffi.so`，装上必崩 |
+| **32 位 ARM（armeabi-v7a）** | — | — | — | ✅ 已主动裁掉，不再打包（32 位设备不再支持） |
 
 「🟡」的含义：Dart 侧已改为调 core、`flutter analyze` 0 error、APK 能出包，但没有任何一次真实点击验证。**这类不能算通过。**
 
@@ -104,7 +105,11 @@ CLI                    ──► 直接 use core_note                      ─�
 
 ## 4. 设备回来后要做的验证
 
-前置：`flutter build apk` 出的包在 `dist/`（脚本自动清理中间产物，见第 6 节）。
+前置：`flutter build apk` 出的包在 `dist/`（脚本自动清理中间产物，见第 6 节）。`dist/` 里可能堆了多个历史包，**装时间戳最新的那个**；装前可以先确认 ABI：
+
+```bash
+unzip -l dist/landc-note-debug-<时间戳>.apk | grep 'lib/.*\.so'   # 应只有 arm64-v8a / x86_64
+```
 
 ```bash
 # 1) 装包并冷启动
@@ -138,7 +143,7 @@ adb push /tmp/phone.json /data/local/tmp/ && \
 | 编号 | 问题 | 影响 | 处理建议 |
 |---|---|---|---|
 | **G1** | 移动端从未在设备上运行 | 改造整体不算完成 | 第 4 节逐条走一遍 |
-| **G2** | `armeabi-v7a` 缺 `libnote_ffi.so` | 32 位 ARM 设备装上即崩 | 在 `android/app/build.gradle.kts` 配 `ndk.abiFilters`，只出 `arm64-v8a` + `x86_64`（`--target-platform` 管不到 cargokit 塞进 jniLibs 的 so，必须配 abiFilters） |
+| **G2** | ~~`armeabi-v7a` 缺 `libnote_ffi.so`~~ | ~~32 位 ARM 设备装上即崩~~ | **2026-11-25 已修**（`541f818`）：`ndk.abiFilters` 收敛到 `arm64-v8a` + `x86_64`。实测 `--abi all` 出包 128 MB，`lib/` 下只剩这两个目录且都含 `libnote_ffi.so`。代价：不再支持 32 位设备 |
 | **G3** | 多实例并发写无保护 | 桌面端开着 + CLI 同时写 → 后写覆盖先写，丢数据 | 需要产品决策：拒绝写入 / 写前重载 / 字段级合并。**未做** |
 | **G4** | 备份只留上一版 | 最坏丢最后一次写入 | 可做多版本轮转，代价是额外空间 |
 | **G5** | 桌面端只有 debug exe，没做安装包 | 分发不便 | 后续用 Tauri bundler；不影响验证 |
@@ -175,10 +180,12 @@ cd desktop && cargo build                # 走 gnu，不需要 MSVC（见 deskto
 - Android 依赖全走本地镜像，Flutter 引擎包在 `Z:\software\conding\tools\cache\flutter-maven`
 - MSVC 装在 `C:\VS2022BuildTools`（编译器已就位，`vcvars64.bat` 会调 `reg.exe`，在受限会话里跑不通，未做端到端验证）
 
-`build-android.sh` 里三个必须保留的绕坑点（改脚本时别删）：
+`build-android.sh` 里四个必须保留的绕坑点（改脚本时别删）：
 1. `MSYS_NO_PATHCONV=1` —— 否则 Git Bash 把 robocopy 的 `/MIR` 改写成 Git 安装目录路径，报「无效参数 #3」退出 16
 2. `/XF .flutter-plugins-dependencies` —— 该文件内嵌绝对路径且带隐藏属性，跨盘同步会让 flutter 写失败
 3. 批量删除走「robocopy 空目录镜像 + 删空树」—— 直接 `rm` 几千个文件会被安全策略拦下
+4. `--abi` 必须同时驱动两处：flutter 的 `--target-platform`（决定拉哪个引擎包）和工作副本里的
+   `-PlandcnoteAbis`（决定打哪几个 ABI 目录）。只改一处就会得到「引擎有、Rust 库没有」的半残 ABI
 
 ---
 
@@ -193,7 +200,7 @@ cd desktop && cargo build                # 走 gnu，不需要 MSVC（见 deskto
 
 ## 8. 建议的下一步顺序
 
-1. **真机验证 + 修 G2**（abiFilters），这是唯一阻塞「改造完成」的事
+1. **真机验证**（G1），这是唯一阻塞「改造完成」的事；G2 已修，装包不会再踩 32 位崩溃
 2. 确定 G3 的并发写策略（产品决策，动手前先定）
 3. 统一三端数据路径/文件名（G8），为同步铺路
 4. 提醒调度（G6）、桌面打包（G5）按需
