@@ -87,10 +87,92 @@ fn search(state: State<'_, AppState>, query: String) -> CmdResult<Vec<core_note:
     Ok(lock(&state)?.search(query, None))
 }
 
+// ---------- 待办 ----------
+// 这些命令刻意做得很薄：不校验层级、不猜默认清单、不处理完成联动，
+// 一律交给 core。桌面端能点出什么行为，就是 core 的真实行为。
+
 #[tauri::command]
-fn list_tasks(state: State<'_, AppState>) -> CmdResult<Vec<Task>> {
-    // 桌面端暂不区分清单，传 None 表示「全部清单下的根任务」。
-    Ok(lock(&state)?.tasks(None, None))
+fn list_task_lists(state: State<'_, AppState>) -> CmdResult<Vec<core_note::TaskList>> {
+    Ok(lock(&state)?.task_lists())
+}
+
+#[tauri::command]
+fn create_task_list(state: State<'_, AppState>, name: String) -> CmdResult<core_note::TaskList> {
+    lock(&state)?
+        .create_task_list(name, None)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn rename_task_list(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> CmdResult<core_note::TaskList> {
+    lock(&state)?
+        .rename_task_list(&id, name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_task_list(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    lock(&state)?
+        .delete_task_list(&id)
+        .map_err(|e| e.to_string())
+}
+
+/// `list_id` 为空表示「所有清单下的任务」（CLI 视角）。
+#[tauri::command]
+fn list_tasks(
+    state: State<'_, AppState>,
+    list_id: Option<String>,
+    parent_id: Option<String>,
+) -> CmdResult<Vec<Task>> {
+    Ok(lock(&state)?.tasks(list_id, parent_id))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn create_task(
+    state: State<'_, AppState>,
+    list_id: Option<String>,
+    title: String,
+    note: String,
+    priority: core_note::TaskPriority,
+    due_at: Option<i64>,
+    parent_id: Option<String>,
+) -> CmdResult<Task> {
+    lock(&state)?
+        .create_task(list_id, title, note, priority, due_at, None, parent_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_task_done(state: State<'_, AppState>, id: String, done: bool) -> CmdResult<Task> {
+    lock(&state)?
+        .set_task_done(&id, done)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn update_task(
+    state: State<'_, AppState>,
+    id: String,
+    title: Option<String>,
+    note: Option<String>,
+    priority: Option<core_note::TaskPriority>,
+    due_at: Option<i64>,
+    clear_due: bool,
+) -> CmdResult<Task> {
+    lock(&state)?
+        .update_task(&id, None, title, note, priority, due_at, clear_due, None, false)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_task(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    lock(&state)?.delete_task(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -129,7 +211,15 @@ fn main() {
             save_document,
             delete_document,
             search,
+            list_task_lists,
+            create_task_list,
+            rename_task_list,
+            delete_task_list,
             list_tasks,
+            create_task,
+            set_task_done,
+            update_task,
+            delete_task,
             stats,
             db_location,
         ])

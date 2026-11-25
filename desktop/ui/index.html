@@ -12,8 +12,11 @@
       --text: #1c1c1e;
       --muted: #7a7a80;
       --accent: #2196f3;
+      --danger: #d32f2f;
+      --warn: #e8890c;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -21,83 +24,264 @@
       color: var(--text);
       height: 100vh;
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
-    #app { display: grid; grid-template-columns: 220px 280px 1fr; height: 100vh; }
-    .col { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; }
+    /* ---------- 顶栏 ---------- */
+    #topbar {
+      height: 44px; flex: 0 0 44px; display: flex; align-items: center; gap: 16px;
+      padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+    }
+    #topbar .brand { font-weight: 600; letter-spacing: .3px; }
+    #topbar nav { display: flex; gap: 4px; }
+    #topbar nav button {
+      border: none; background: transparent; padding: 6px 12px; border-radius: 6px;
+      color: var(--muted);
+    }
+    #topbar nav button.on { background: #e8f2fd; color: var(--accent); font-weight: 600; }
+    #topbar .spacer { flex: 1; }
+    #topbar .conn { color: var(--muted); font-size: 12px; }
+    /* ---------- 布局 ---------- */
+    #views { flex: 1; min-height: 0; position: relative; }
+    .view { display: grid; height: 100%; }
+    #view-notes { grid-template-columns: 220px 280px 1fr; }
+    #view-tasks { grid-template-columns: 220px 1fr 320px; }
+    .col {
+      background: var(--panel); border-right: 1px solid var(--line);
+      overflow-y: auto; display: flex; flex-direction: column; min-width: 0;
+    }
     .col:last-child { border-right: none; }
     .head {
-      padding: 14px 16px; font-weight: 600; border-bottom: 1px solid var(--line);
+      padding: 12px 14px; font-weight: 600; border-bottom: 1px solid var(--line);
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       position: sticky; top: 0; background: var(--panel); z-index: 1;
+      font-size: 13px; min-height: 44px;
     }
     .head small { font-weight: 400; color: var(--muted); }
     button {
       border: 1px solid var(--line); background: #fff; color: var(--text);
       border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13px;
+      font-family: inherit;
     }
     button:hover { border-color: var(--accent); color: var(--accent); }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     button.primary:hover { opacity: .9; color: #fff; }
+    button.ghost { border-color: transparent; color: var(--muted); padding: 2px 6px; }
+    button.ghost:hover { color: var(--accent); border-color: var(--line); }
+    button:disabled { opacity: .4; cursor: not-allowed; }
     .item {
-      padding: 9px 16px; cursor: pointer; border-bottom: 1px solid #f2f2f4;
+      padding: 9px 14px; cursor: pointer; border-bottom: 1px solid #f2f2f4;
       display: flex; flex-direction: column; gap: 2px;
     }
     .item:hover { background: #f4f9ff; }
     .item.active { background: #e8f2fd; }
     .item .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .item .s { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item .s { color: var(--muted); font-size: 12px; }
+    .item .row { display: flex; align-items: center; gap: 6px; }
+    .item .row .t { flex: 1; }
+    .empty { padding: 36px 18px; color: var(--muted); text-align: center; }
+    .status { padding: 8px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; margin-top: auto; }
+    .toolbar { display: flex; gap: 6px; align-items: center; }
+    input.search, input.text {
+      padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+      outline: none; font: inherit; background: #fff; color: var(--text);
+    }
+    input.search { margin: 10px 14px; }
+    input.search:focus, input.text:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    /* ---------- 笔记视图 ---------- */
     #editor { display: flex; flex-direction: column; }
-    #title { border: none; outline: none; font-size: 20px; font-weight: 600; padding: 18px 24px 6px; background: transparent; }
+    #title { border: none; outline: none; font-size: 20px; font-weight: 600; padding: 18px 24px 6px; background: transparent; color: var(--text); }
     #content {
       flex: 1; border: none; outline: none; resize: none; padding: 4px 24px 24px;
-      font: inherit; line-height: 1.7; background: transparent;
+      font: inherit; line-height: 1.7; background: transparent; color: var(--text);
     }
-    .empty { padding: 40px 20px; color: var(--muted); text-align: center; }
-    .status { padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-    .toolbar { display: flex; gap: 6px; }
-    input.search {
-      margin: 10px 16px; padding: 6px 10px; border: 1px solid var(--line);
-      border-radius: 6px; outline: none; font: inherit;
+    /* ---------- 待办视图 ---------- */
+    .newtask { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .newtask input { flex: 1; }
+    .task-row {
+      display: flex; align-items: center; gap: 8px; padding: 7px 14px;
+      border-bottom: 1px solid #f6f6f8; cursor: pointer;
     }
-    input.search:focus { border-color: var(--accent); }
+    .task-row:hover { background: #f4f9ff; }
+    .task-row.sel { background: #e8f2fd; }
+    .task-row input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; flex: 0 0 auto; }
+    .task-row .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .task-row .t.done { text-decoration: line-through; color: var(--muted); }
+    .task-row .acts { display: flex; gap: 2px; opacity: 0; }
+    .task-row:hover .acts { opacity: 1; }
+    .tag { font-size: 11px; padding: 0 5px; border-radius: 3px; border: 1px solid currentColor; flex: 0 0 auto; }
+    .tag.high { color: var(--warn); }
+    .tag.urgent { color: var(--danger); }
+    .tag.low { color: var(--muted); }
+    .due { font-size: 12px; color: var(--muted); flex: 0 0 auto; }
+    .due.over { color: var(--danger); }
+    .meta { padding: 10px 14px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
+    .detail { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .field input, .field select, .field textarea {
+      padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+      font: inherit; outline: none; width: 100%; background: #fff; color: var(--text);
+    }
+    .field textarea { resize: vertical; min-height: 80px; }
+    .field .inline { display: flex; align-items: center; gap: 8px; }
+    .detail .actions { display: flex; gap: 8px; margin-top: 4px; }
+    /* ---------- 提示条 ---------- */
+    #toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      background: #26262b; color: #fff; padding: 8px 16px; border-radius: 8px;
+      font-size: 13px; max-width: 70vw; opacity: 0; pointer-events: none;
+      transition: opacity .18s; z-index: 9;
+    }
+    #toast.show { opacity: 1; }
+    #toast.err { background: var(--danger); }
   </style>
 </head>
 <body>
-  <div id="app">
-    <div class="col">
-      <div class="head">笔记本 <button id="new-notebook">＋</button></div>
-      <div id="notebooks"></div>
-      <div class="status" id="stats">加载中…</div>
-    </div>
-    <div class="col">
-      <div class="head">笔记 <span class="toolbar"><button id="new-doc">＋ 新建</button></span></div>
-      <input class="search" id="search" placeholder="搜索…" />
-      <div id="documents"></div>
-    </div>
-    <div class="col" id="editor">
-      <input id="title" placeholder="选择或新建一条笔记" disabled />
-      <textarea id="content" placeholder="" disabled></textarea>
-      <div class="status" id="hint">数据由 Rust core-note 提供，与 Flutter 端同源。</div>
-    </div>
-  </div>
+  <header id="topbar">
+    <span class="brand">LandcNote</span>
+    <nav>
+      <button id="tab-notes" class="on">笔记</button>
+      <button id="tab-tasks">待办</button>
+    </nav>
+    <span class="spacer"></span>
+    <span class="conn" id="conn">连接中…</span>
+  </header>
+
+  <main id="views">
+    <!-- 笔记 -->
+    <section class="view" id="view-notes">
+      <div class="col">
+        <div class="head">笔记本 <button id="new-notebook">＋</button></div>
+        <div id="notebooks"></div>
+        <div class="status" id="stats">加载中…</div>
+      </div>
+      <div class="col">
+        <div class="head">笔记 <span class="toolbar"><button id="new-doc">＋ 新建</button></span></div>
+        <input class="search" id="search" placeholder="搜索…" />
+        <div id="documents"></div>
+      </div>
+      <div class="col" id="editor">
+        <input id="title" placeholder="选择或新建一条笔记" disabled />
+        <textarea id="content" placeholder="" disabled></textarea>
+        <div class="status" id="hint">数据由 Rust core-note 提供，与 Flutter 端同源。</div>
+      </div>
+    </section>
+
+    <!-- 待办 -->
+    <section class="view" id="view-tasks" hidden>
+      <div class="col">
+        <div class="head">清单 <button id="new-list">＋</button></div>
+        <div id="lists"></div>
+        <div class="status" id="task-stats">—</div>
+      </div>
+      <div class="col">
+        <div class="head">
+          <span id="list-title">任务</span>
+          <span class="toolbar">
+            <button id="new-task-btn">＋ 任务</button>
+          </span>
+        </div>
+        <div class="newtask">
+          <input class="text" id="new-task" placeholder="输入任务标题，回车创建；勾选框可验证完成联动" />
+        </div>
+        <div id="task-tree"></div>
+        <div class="status" id="task-hint">点任务看详情；行尾 ＋ 加子任务（core 限制 3 层）</div>
+      </div>
+      <div class="col">
+        <div class="head">任务详情 <button id="del-task" class="ghost" disabled>删除</button></div>
+        <div id="task-detail"><div class="empty">左侧选一个任务</div></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
 
   <script>
     const { invoke } = window.__TAURI__.core;
-
-    const state = { notebooks: [], documents: [], current: null, notebookId: null, dirty: false };
-
     const $ = (id) => document.getElementById(id);
 
+    const state = {
+      view: 'notes',
+      // 笔记
+      notebooks: [], documents: [], current: null, notebookId: null, dirty: false,
+      // 待办
+      lists: [], listId: null, tree: [], selectedId: null,
+    };
+
+    /* ================= 通用 ================= */
+    let toastTimer = null;
+    function toast(msg, isErr) {
+      const el = $('toast');
+      el.textContent = String(msg);
+      el.className = 'show' + (isErr ? ' err' : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => (el.className = ''), isErr ? 4200 : 2000);
+    }
+    // core 的错误都是人话，直接抛给用户看，不做二次包装
+    async function call(cmd, args) {
+      try {
+        return await invoke(cmd, args || {});
+      } catch (e) {
+        toast(e, true);
+        throw e;
+      }
+    }
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function stripTags(html) {
+      const div = document.createElement('div');
+      div.innerHTML = html || '';
+      return (div.textContent || '').trim();
+    }
+    const pad = (n) => String(n).padStart(2, '0');
+    function fmtTime(ms) {
+      if (!ms) return '';
+      const d = new Date(Number(ms));
+      return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    function toLocalInput(ms) {
+      if (!ms) return '';
+      const d = new Date(Number(ms));
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    function fromLocalInput(v) {
+      if (!v) return null;
+      return new Date(v).getTime();
+    }
+
+    /* ================= 视图切换 ================= */
+    function setView(v) {
+      state.view = v;
+      $('view-notes').hidden = v !== 'notes';
+      $('view-tasks').hidden = v !== 'tasks';
+      $('tab-notes').className = v === 'notes' ? 'on' : '';
+      $('tab-tasks').className = v === 'tasks' ? 'on' : '';
+      if (v === 'tasks') bootTasks();
+    }
+    $('tab-notes').onclick = () => setView('notes');
+    $('tab-tasks').onclick = () => setView('tasks');
+
+    /* ================= 笔记 ================= */
     async function boot() {
       try {
         state.notebooks = await invoke('list_notebooks');
         renderNotebooks();
-        if (state.notebooks.length) selectNotebook(state.notebooks[0].id);
-        const s = await invoke('stats');
-        $('stats').textContent = `笔记 ${s.documents}｜任务 ${s.open_tasks}/${s.tasks}`;
+        if (state.notebooks.length) await selectNotebook(state.notebooks[0].id);
+        await refreshStats();
+        $('conn').textContent = '已连接 core-note';
       } catch (e) {
-        $('stats').textContent = '连接 core 失败：' + e;
+        $('conn').textContent = '连接 core 失败：' + e;
+        $('stats').textContent = '连接 core 失败';
       }
+    }
+
+    async function refreshStats() {
+      const s = await invoke('stats');
+      $('stats').textContent = `笔记 ${s.documents}｜任务 ${s.open_tasks}/${s.tasks}`;
+      $('task-stats').textContent = `未完成 ${s.open_tasks} / 共 ${s.tasks}`;
     }
 
     function renderNotebooks() {
@@ -163,6 +347,7 @@
       state.dirty = false;
       $('title').value = saved.title || '';
       await reloadDocuments();
+      await refreshStats();
     }
 
     let saveTimer = null;
@@ -171,21 +356,20 @@
       clearTimeout(saveTimer);
       saveTimer = setTimeout(flush, 600);
     }
-
     $('content').addEventListener('input', scheduleSave);
     $('title').addEventListener('input', scheduleSave);
 
     $('new-notebook').onclick = async () => {
       const name = prompt('笔记本名称');
       if (!name) return;
-      await invoke('create_notebook', { name });
+      await call('create_notebook', { name });
       state.notebooks = await invoke('list_notebooks');
       renderNotebooks();
     };
 
     $('new-doc').onclick = async () => {
       if (!state.notebookId) return;
-      const doc = await invoke('create_document', {
+      const doc = await call('create_document', {
         notebookId: state.notebookId,
         title: '未命名笔记',
         folderId: null,
@@ -206,17 +390,280 @@
       renderDocuments();
     });
 
-    function stripTags(html) {
-      const div = document.createElement('div');
-      div.innerHTML = html || '';
-      return (div.textContent || '').trim();
+    /* ================= 待办 ================= */
+    async function bootTasks() {
+      await refreshLists();
+      await reloadTree();
+      await refreshStats();
     }
 
-    function escapeHtml(s) {
-      return String(s ?? '').replace(/[&<>"']/g, (c) =>
-        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    async function refreshLists() {
+      state.lists = await invoke('list_task_lists');
+      if (!state.lists.some((l) => l.id === state.listId)) {
+        const def = state.lists.find((l) => l.is_default) || state.lists[0];
+        state.listId = def ? def.id : null;
+      }
+      renderLists();
     }
 
+    function renderLists() {
+      const box = $('lists');
+      box.innerHTML = '';
+      if (!state.lists.length) {
+        box.innerHTML = '<div class="empty">还没有清单</div>';
+        return;
+      }
+      for (const l of state.lists) {
+        const el = document.createElement('div');
+        el.className = 'item' + (l.id === state.listId ? ' active' : '');
+        el.innerHTML =
+          `<div class="row">` +
+          `<span class="t">${escapeHtml(l.name)}${l.is_default ? ' <small style="color:var(--muted)">默认</small>' : ''}</span>` +
+          `<button class="ghost" data-act="rename" title="重命名">✎</button>` +
+          `<button class="ghost" data-act="del" title="删除（会连同任务一起删）">×</button>` +
+          `</div>`;
+        el.onclick = async (ev) => {
+          const act = ev.target.dataset && ev.target.dataset.act;
+          if (act === 'rename') {
+            ev.stopPropagation();
+            const name = prompt('清单名称', l.name);
+            if (!name) return;
+            await call('rename_task_list', { id: l.id, name });
+            await refreshLists();
+            return;
+          }
+          if (act === 'del') {
+            ev.stopPropagation();
+            if (!confirm(`删除清单「${l.name}」？该清单下的任务和子任务会一起删除。`)) return;
+            await call('delete_task_list', { id: l.id });
+            state.selectedId = null;
+            await refreshLists();
+            await reloadTree();
+            renderDetail();
+            await refreshStats();
+            toast('清单已删除');
+            return;
+          }
+          state.listId = l.id;
+          state.selectedId = null;
+          renderLists();
+          await reloadTree();
+          renderDetail();
+        };
+        box.appendChild(el);
+      }
+    }
+
+    // 递归抓每个父节点下的子任务：core 只提供「按父节点取一层」，树在宿主侧拼
+    async function collect(listId, parentId) {
+      const kids = await invoke('list_tasks', { listId, parentId: parentId ?? null });
+      for (const t of kids) t.children = await collect(listId, t.id);
+      return kids;
+    }
+
+    async function reloadTree() {
+      if (!state.listId) {
+        state.tree = [];
+        renderTree();
+        return;
+      }
+      state.tree = await collect(state.listId, null);
+      const l = state.lists.find((x) => x.id === state.listId);
+      $('list-title').textContent = l ? l.name : '任务';
+      renderTree();
+      await refreshStats();
+    }
+
+    function renderTree() {
+      const box = $('task-tree');
+      box.innerHTML = '';
+      if (!state.tree.length) {
+        box.innerHTML = '<div class="empty">这个清单还没有任务</div>';
+        return;
+      }
+      const walk = (nodes, depth) => {
+        for (const t of nodes) {
+          box.appendChild(taskRow(t, depth));
+          if (t.children && t.children.length) walk(t.children, depth + 1);
+        }
+      };
+      walk(state.tree, 1);
+    }
+
+    function taskRow(t, depth) {
+      const el = document.createElement('div');
+      el.className = 'task-row' + (t.id === state.selectedId ? ' sel' : '');
+      el.style.paddingLeft = `${10 + (depth - 1) * 18}px`;
+      const p = t.priority;
+      const tag = p === 'Urgent' ? '<span class="tag urgent">紧急</span>'
+        : p === 'High' ? '<span class="tag high">高</span>'
+        : p === 'Low' ? '<span class="tag low">低</span>' : '';
+      const overdue = t.due_at && !t.done && Number(t.due_at) < Date.now();
+      const due = t.due_at ? `<span class="due${overdue ? ' over' : ''}">${overdue ? '逾期 ' : ''}${fmtTime(t.due_at)}</span>` : '';
+      el.innerHTML =
+        `<input type="checkbox" ${t.done ? 'checked' : ''} title="切换完成">` +
+        `<span class="t${t.done ? ' done' : ''}">${escapeHtml(t.title)}</span>` +
+        tag + due +
+        `<span class="acts">` +
+        `<button class="ghost" data-act="sub" title="加子任务">＋</button>` +
+        `<button class="ghost" data-act="del" title="删除">×</button>` +
+        `</span>`;
+
+      el.onclick = async (ev) => {
+        const act = ev.target.dataset && ev.target.dataset.act;
+        if (ev.target.type === 'checkbox') {
+          const done = ev.target.checked;
+          await call('set_task_done', { id: t.id, done });
+          // 完成联动是 core 规则（取消完成会拉回祖先链），必须重新抓树才看得到
+          await reloadTree();
+          renderDetail();
+          toast(done ? '已标记完成' : '已取消完成');
+          return;
+        }
+        if (act === 'sub') {
+          ev.stopPropagation();
+          const title = prompt(`给「${t.title}」加子任务`);
+          if (!title) return;
+          await call('create_task', {
+            listId: state.listId,
+            title,
+            note: '',
+            priority: 'None',
+            dueAt: null,
+            parentId: t.id,
+          });
+          await reloadTree();
+          toast(`已加到第 ${depth + 1} 层`);
+          return;
+        }
+        if (act === 'del') {
+          ev.stopPropagation();
+          if (!confirm(`删除任务「${t.title}」？子任务会一起删除。`)) return;
+          await call('delete_task', { id: t.id });
+          if (state.selectedId === t.id) state.selectedId = null;
+          await reloadTree();
+          renderDetail();
+          toast('任务已删除');
+          return;
+        }
+        state.selectedId = t.id;
+        renderTree();
+        renderDetail(t);
+      };
+      return el;
+    }
+
+    function findTask(id, nodes) {
+      for (const n of nodes || state.tree) {
+        if (n.id === id) return n;
+        const hit = n.children && findTask(id, n.children);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    function depthOf(id, nodes) {
+      let depth = 0;
+      const walk = (list, d) => {
+        for (const n of list) {
+          if (n.id === id) { depth = d; return; }
+          if (n.children) walk(n.children, d + 1);
+        }
+      };
+      walk(nodes || state.tree, 1);
+      return depth || 1;
+    }
+
+    function renderDetail(task) {
+      const box = $('task-detail');
+      $('del-task').disabled = !task;
+      if (!task) {
+        box.innerHTML = '<div class="empty">左侧选一个任务</div>';
+        return;
+      }
+      const t = findTask(task.id) || task;
+      const depth = depthOf(t.id);
+      box.innerHTML =
+        `<div class="meta">id ${escapeHtml(t.id)}｜第 ${depth} 层｜创建 ${fmtTime(t.created_at)}` +
+        `${t.completed_at ? '｜完成 ' + fmtTime(t.completed_at) : ''}</div>` +
+        `<div class="detail">` +
+        `<div class="field"><label>标题</label><input id="d-title" value="${escapeHtml(t.title)}"></div>` +
+        `<div class="field"><label>备注</label><textarea id="d-note">${escapeHtml(t.note)}</textarea></div>` +
+        `<div class="field"><label>优先级</label><select id="d-prio">` +
+        ['None', 'Low', 'Normal', 'High', 'Urgent']
+          .map((p) => `<option value="${p}" ${t.priority === p ? 'selected' : ''}>${
+            { None: '未设置', Low: '低', Normal: '普通', High: '高', Urgent: '紧急' }[p]}</option>`).join('') +
+        `</select></div>` +
+        `<div class="field"><label>截止时间（清空即取消）</label><input id="d-due" type="datetime-local" value="${toLocalInput(t.due_at)}"></div>` +
+        `<div class="field"><div class="inline">` +
+        `<input id="d-done" type="checkbox" style="width:auto" ${t.done ? 'checked' : ''}><label for="d-done" style="margin:0">已完成</label>` +
+        `</div></div>` +
+        `<div class="actions"><button class="primary" id="d-save">保存</button></div>` +
+        `</div>`;
+
+      $('d-save').onclick = async () => {
+        const dueVal = $('d-due').value;
+        const dueAt = fromLocalInput(dueVal);
+        await call('update_task', {
+          id: t.id,
+          title: $('d-title').value,
+          note: $('d-note').value,
+          priority: $('d-prio').value,
+          dueAt,
+          clearDue: dueAt === null,
+        });
+        if ($('d-done').checked !== t.done) {
+          await call('set_task_done', { id: t.id, done: $('d-done').checked });
+        }
+        await reloadTree();
+        renderDetail();
+        toast('已保存');
+      };
+    }
+
+    $('del-task').onclick = async () => {
+      const t = state.selectedId && findTask(state.selectedId);
+      if (!t) return;
+      if (!confirm(`删除任务「${t.title}」？子任务会一起删除。`)) return;
+      await call('delete_task', { id: t.id });
+      state.selectedId = null;
+      await reloadTree();
+      renderDetail();
+    };
+
+    async function addTask(title, parentId) {
+      await call('create_task', {
+        listId: state.listId,
+        title,
+        note: '',
+        priority: 'None',
+        dueAt: null,
+        parentId: parentId || null,
+      });
+      await reloadTree();
+    }
+
+    $('new-task').addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter') return;
+      const title = e.target.value.trim();
+      if (!title) return;
+      await addTask(title, null);
+      e.target.value = '';
+      toast('任务已创建');
+    });
+
+    $('new-task-btn').onclick = () => $('new-task').focus();
+
+    $('new-list').onclick = async () => {
+      const name = prompt('清单名称');
+      if (!name) return;
+      await call('create_task_list', { name });
+      await refreshLists();
+      await reloadTree();
+      toast('清单已创建');
+    };
+
+    /* ================= 启动 ================= */
     boot();
   </script>
 </body>
