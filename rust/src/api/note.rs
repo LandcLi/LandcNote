@@ -59,6 +59,7 @@ pub struct DocumentDto {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PriorityDto {
+    None,
     Low,
     Normal,
     High,
@@ -66,14 +67,29 @@ pub enum PriorityDto {
 }
 
 #[derive(Debug, Clone)]
+pub struct TaskListDto {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub sort_order: i32,
+    pub is_default: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone)]
 pub struct TaskDto {
     pub id: String,
+    pub list_id: String,
     pub title: String,
     pub note: String,
     pub done: bool,
+    pub completed_at: Option<i64>,
+    pub reminder_at: Option<i64>,
     pub priority: PriorityDto,
     pub due_at: Option<i64>,
     pub parent_id: Option<String>,
+    pub sort_order: i32,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -109,6 +125,7 @@ pub struct SnapshotDto {
     pub notebooks: Vec<NotebookDto>,
     pub folders: Vec<FolderDto>,
     pub documents: Vec<DocumentDto>,
+    pub task_lists: Vec<TaskListDto>,
     pub tasks: Vec<TaskDto>,
 }
 
@@ -163,6 +180,7 @@ impl From<core::Document> for DocumentDto {
 impl From<core::TaskPriority> for PriorityDto {
     fn from(v: core::TaskPriority) -> Self {
         match v {
+            core::TaskPriority::None => PriorityDto::None,
             core::TaskPriority::Low => PriorityDto::Low,
             core::TaskPriority::Normal => PriorityDto::Normal,
             core::TaskPriority::High => PriorityDto::High,
@@ -174,6 +192,7 @@ impl From<core::TaskPriority> for PriorityDto {
 impl From<PriorityDto> for core::TaskPriority {
     fn from(v: PriorityDto) -> Self {
         match v {
+            PriorityDto::None => core::TaskPriority::None,
             PriorityDto::Low => core::TaskPriority::Low,
             PriorityDto::Normal => core::TaskPriority::Normal,
             PriorityDto::High => core::TaskPriority::High,
@@ -182,16 +201,34 @@ impl From<PriorityDto> for core::TaskPriority {
     }
 }
 
+impl From<core::TaskList> for TaskListDto {
+    fn from(v: core::TaskList) -> Self {
+        Self {
+            id: v.id,
+            name: v.name,
+            color: v.color,
+            sort_order: v.sort_order,
+            is_default: v.is_default,
+            created_at: v.created_at,
+            updated_at: v.updated_at,
+        }
+    }
+}
+
 impl From<core::Task> for TaskDto {
     fn from(v: core::Task) -> Self {
         Self {
             id: v.id,
+            list_id: v.list_id,
             title: v.title,
             note: v.note,
             done: v.done,
+            completed_at: v.completed_at,
+            reminder_at: v.reminder_at,
             priority: v.priority.into(),
             due_at: v.due_at,
             parent_id: v.parent_id,
+            sort_order: v.sort_order,
             created_at: v.created_at,
             updated_at: v.updated_at,
         }
@@ -375,38 +412,83 @@ impl NoteApp {
         self.with(|c| c.recent_documents(limit).into_iter().map(Into::into).collect())
     }
 
-    // ---- 待办 ----
-    pub fn tasks(&self, parent_id: Option<String>) -> Vec<TaskDto> {
-        self.with(|c| c.tasks(parent_id).into_iter().map(Into::into).collect())
+    // ---- 任务清单 ----
+    pub fn task_lists(&self) -> Vec<TaskListDto> {
+        self.with(|c| c.task_lists().into_iter().map(Into::into).collect())
     }
 
+    pub fn create_task_list(&self, name: String, color: Option<String>) -> Res<TaskListDto> {
+        self.with_mut(|c| c.create_task_list(name, color))
+            .map(Into::into)
+    }
+
+    pub fn rename_task_list(&self, id: String, name: String) -> Res<TaskListDto> {
+        self.with_mut(|c| c.rename_task_list(&id, name))
+            .map(Into::into)
+    }
+
+    pub fn delete_task_list(&self, id: String) -> Res<()> {
+        self.with_mut(|c| c.delete_task_list(&id))
+    }
+
+    // ---- 待办 ----
+    pub fn tasks(&self, list_id: Option<String>, parent_id: Option<String>) -> Vec<TaskDto> {
+        self.with(|c| {
+            c.tasks(list_id, parent_id)
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn create_task(
         &self,
+        list_id: Option<String>,
         title: String,
         note: String,
         priority: PriorityDto,
         due_at: Option<i64>,
+        reminder_at: Option<i64>,
         parent_id: Option<String>,
     ) -> Res<TaskDto> {
-        self.with_mut(|c| c.create_task(title, note, priority.into(), due_at, parent_id))
-            .map(Into::into)
+        self.with_mut(|c| {
+            c.create_task(list_id, title, note, priority.into(), due_at, reminder_at, parent_id)
+        })
+        .map(Into::into)
     }
 
     pub fn set_task_done(&self, id: String, done: bool) -> Res<TaskDto> {
         self.with_mut(|c| c.set_task_done(&id, done)).map(Into::into)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_task(
         &self,
         id: String,
+        list_id: Option<String>,
         title: Option<String>,
         note: Option<String>,
         priority: Option<PriorityDto>,
         due_at: Option<i64>,
         clear_due: bool,
+        reminder_at: Option<i64>,
+        clear_reminder: bool,
     ) -> Res<TaskDto> {
-        self.with_mut(|c| c.update_task(&id, title, note, priority.map(Into::into), due_at, clear_due))
-            .map(Into::into)
+        self.with_mut(|c| {
+            c.update_task(
+                &id,
+                list_id,
+                title,
+                note,
+                priority.map(Into::into),
+                due_at,
+                clear_due,
+                reminder_at,
+                clear_reminder,
+            )
+        })
+        .map(Into::into)
     }
 
     pub fn delete_task(&self, id: String) -> Res<()> {
@@ -435,6 +517,7 @@ impl NoteApp {
             notebooks: c.notebooks().into_iter().map(Into::into).collect(),
             folders: c.store().folders.clone().into_iter().map(Into::into).collect(),
             documents: c.store().documents.clone().into_iter().map(Into::into).collect(),
+            task_lists: c.task_lists().into_iter().map(Into::into).collect(),
             tasks: c.store().tasks.clone().into_iter().map(Into::into).collect(),
         })
     }

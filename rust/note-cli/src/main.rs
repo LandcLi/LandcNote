@@ -78,7 +78,7 @@ fn main() -> ExitCode {
         }
         "task" => {
             let title = rest[1..].join(" ");
-            core.create_task(title, String::new(), TaskPriority::Normal, None, None)
+            core.create_task(None, title, String::new(), TaskPriority::Normal, None, None, None)
                 .map(|t| println!("已创建任务：{}  {}", t.id, t.title))
                 .map_err(|e| e.to_string())
         }

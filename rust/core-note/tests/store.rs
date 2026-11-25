@@ -91,7 +91,7 @@ fn search_hits_title_and_body() {
     core.create_document(&nb.id, "周报".into(), "<p>本周完成 Rust 核心</p>".into(), None)
         .unwrap();
     core.create_document(&nb.id, "购物".into(), "牛奶".into(), None).unwrap();
-    core.create_task("写周报".into(), "".into(), TaskPriority::High, None, None)
+    core.create_task(None, "写周报".into(), "".into(), TaskPriority::High, None, None, None)
         .unwrap();
 
     let hits = core.search("周报".into(), None);
@@ -146,7 +146,9 @@ fn empty_parameter_is_rejected() {
     assert!(core.create_notebook("   ".into(), None).is_err());
     let nb = core.create_notebook("工作".into(), None).unwrap();
     assert!(core.create_folder(&nb.id, "".into(), None).is_err());
-    assert!(core.create_task("  ".into(), "".into(), TaskPriority::Normal, None, None).is_err());
+    assert!(core
+        .create_task(None, "  ".into(), "".into(), TaskPriority::Normal, None, None, None)
+        .is_err());
 }
 
 #[test]
@@ -157,4 +159,164 @@ fn save_roundtrip_via_persist_layer() {
     persist::save(&path, &store).unwrap();
     let loaded = persist::load_or_bootstrap(&path).unwrap();
     assert_eq!(loaded.notebooks.len(), 2);
+}
+
+// ---------- v2：任务清单 ----------
+
+#[test]
+fn bootstrap_creates_default_task_list() {
+    let store = NoteStore::bootstrap();
+    assert_eq!(store.task_lists.len(), 1);
+    assert!(store.task_lists[0].is_default);
+    assert_eq!(store.task_lists[0].id, "default");
+}
+
+#[test]
+fn task_without_list_falls_into_default() {
+    let mut core = NoteCore::open(temp_path("task_default_list")).unwrap();
+    let t = core
+        .create_task(None, "买菜".into(), "".into(), TaskPriority::None, None, None, None)
+        .unwrap();
+    assert_eq!(t.list_id, "default");
+    assert_eq!(core.tasks(Some("default".into()), None).len(), 1);
+    assert_eq!(core.tasks(None, None).len(), 1, "不限定清单时应看到全部任务");
+}
+
+#[test]
+fn unknown_list_id_is_rejected() {
+    let mut core = NoteCore::open(temp_path("task_bad_list")).unwrap();
+    let err = core
+        .create_task(
+            Some("不存在的清单".into()),
+            "任务".into(),
+            "".into(),
+            TaskPriority::None,
+            None,
+            None,
+            None,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("任务清单"));
+}
+
+#[test]
+fn delete_task_list_cascades_tasks() {
+    let mut core = NoteCore::open(temp_path("list_cascade")).unwrap();
+    let list = core.create_task_list("工作".into(), None).unwrap();
+    let parent = core
+        .create_task(Some(list.id.clone()), "父".into(), "".into(), TaskPriority::None, None, None, None)
+        .unwrap();
+    core.create_task(
+        Some(list.id.clone()),
+        "子".into(),
+        "".into(),
+        TaskPriority::None,
+        None,
+        None,
+        Some(parent.id.clone()),
+    )
+    .unwrap();
+
+    core.delete_task_list(&list.id).unwrap();
+    assert!(core.tasks(None, None).is_empty(), "清单下的父子任务应一并删除");
+    assert!(core.task_list(&list.id).is_none());
+    assert_eq!(core.task_lists().len(), 1, "删光后应重建默认清单");
+}
+
+#[test]
+fn task_depth_is_limited() {
+    let mut core = NoteCore::open(temp_path("task_depth")).unwrap();
+    let mut parent = core
+        .create_task(None, "第1层".into(), "".into(), TaskPriority::None, None, None, None)
+        .unwrap();
+    for level in 2..=3 {
+        parent = core
+            .create_task(
+                None,
+                format!("第{level}层"),
+                "".into(),
+                TaskPriority::None,
+                None,
+                None,
+                Some(parent.id.clone()),
+            )
+            .unwrap();
+    }
+    let too_deep = core.create_task(
+        None,
+        "第4层".into(),
+        "".into(),
+        TaskPriority::None,
+        None,
+        None,
+        Some(parent.id.clone()),
+    );
+    assert!(too_deep.is_err(), "超过 3 层应被拒绝");
+}
+
+#[test]
+fn completing_task_records_timestamp() {
+    let mut core = NoteCore::open(temp_path("task_done_at")).unwrap();
+    let t = core
+        .create_task(None, "任务".into(), "".into(), TaskPriority::None, None, None, None)
+        .unwrap();
+    assert!(t.completed_at.is_none());
+    let done = core.set_task_done(&t.id, true).unwrap();
+    assert!(done.completed_at.is_some(), "完成时应写入完成时间");
+    let undone = core.set_task_done(&t.id, false).unwrap();
+    assert!(undone.completed_at.is_none(), "取消完成时应清空完成时间");
+}
+
+/// 关键回归：v1 文件没有 task_lists、任务没有 list_id，
+/// 加载后必须自动补齐并保留全部数据，不能丢任务。
+#[test]
+fn legacy_v1_data_is_migrated() {
+    let path = temp_path("legacy_v1");
+    let raw = r##"{
+  "schema_version": 1,
+  "notebooks": [{"id":"default","name":"默认笔记本","color":"#2196F3","parent_id":null,"sort_order":0,"is_expanded":true,"created_at":1,"updated_at":1}],
+  "folders": [],
+  "documents": [],
+  "tasks": [{"id":"tk_1","title":"旧任务","note":"","done":false,"priority":"Normal","due_at":null,"parent_id":null,"sort_order":0,"created_at":1,"updated_at":1}]
+}"##;
+    std::fs::write(&path, raw).unwrap();
+
+    let core = NoteCore::open(&path).unwrap();
+    assert_eq!(core.task_lists().len(), 1, "应自动补出默认清单");
+    let tasks = core.tasks(None, None);
+    assert_eq!(tasks.len(), 1, "旧任务不能丢失");
+    assert_eq!(tasks[0].list_id, "default", "旧任务应迁入默认清单");
+    assert!(tasks[0].completed_at.is_none());
+    assert_eq!(core.store().schema_version, 2, "版本号应升到 2");
+}
+
+/// 取消子任务完成态时，祖先链必须一并回到未完成，
+/// 否则任务树会出现「子未完成、父已完成」的矛盾状态。
+#[test]
+fn uncompleting_child_clears_ancestors() {
+    let mut core = NoteCore::open(temp_path("task_uncomplete")).unwrap();
+    let parent = core
+        .create_task(None, "父".into(), "".into(), TaskPriority::None, None, None, None)
+        .unwrap();
+    let child = core
+        .create_task(
+            None,
+            "子".into(),
+            "".into(),
+            TaskPriority::None,
+            None,
+            None,
+            Some(parent.id.clone()),
+        )
+        .unwrap();
+
+    core.set_task_done(&child.id, true).unwrap();
+    core.set_task_done(&parent.id, true).unwrap();
+    assert!(core.tasks(None, None).iter().find(|t| t.id == parent.id).unwrap().done);
+
+    core.set_task_done(&child.id, false).unwrap();
+    let after = core.tasks(None, None);
+    let p = after.iter().find(|t| t.id == parent.id).unwrap();
+    assert!(!p.done, "取消子任务后父任务应回到未完成");
+    assert!(p.completed_at.is_none(), "完成时间也应清空");
 }

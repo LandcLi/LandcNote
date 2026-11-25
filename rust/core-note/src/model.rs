@@ -8,8 +8,16 @@ use serde::{Deserialize, Serialize};
 /// 文件夹最大嵌套层数（根目录下第一层算第 1 层）。
 pub const MAX_FOLDER_DEPTH: usize = 3;
 
+/// 任务最大嵌套层数（清单下第一层算第 1 层）。
+///
+/// 与 Dart 侧 `TodoService.maxTaskDepth` 保持一致：深度达到该值的任务
+/// 不再允许添加子任务。
+pub const MAX_TASK_DEPTH: usize = 3;
+
 /// 当前数据结构版本，用于以后写迁移逻辑。
-pub const SCHEMA_VERSION: u32 = 1;
+///
+/// v2：新增 `TaskList` 与任务的 `list_id` / `completed_at` / `reminder_at`。
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Notebook {
@@ -62,8 +70,13 @@ impl Document {
     }
 }
 
+/// 优先级。`None` 表示「未设置」，对应 Dart 侧 `Priority.none`。
+///
+/// 注意 Dart 侧只有 none/low/medium/high 四档，映射关系见
+/// `rust/src/api/note.rs` 的 `priority_to_dto`。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TaskPriority {
+    None,
     Low,
     Normal,
     High,
@@ -72,16 +85,37 @@ pub enum TaskPriority {
 
 impl Default for TaskPriority {
     fn default() -> Self {
-        TaskPriority::Normal
+        TaskPriority::None
     }
+}
+
+/// 任务清单：任务的最外层容器（相当于笔记本之于文档）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TaskList {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub sort_order: i32,
+    pub is_default: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Task {
     pub id: String,
+    /// 所属清单。v1 数据没有该字段，加载时会被迁入默认清单。
+    #[serde(default)]
+    pub list_id: String,
     pub title: String,
     pub note: String,
     pub done: bool,
+    /// 完成时间（Unix 毫秒）。未完成时为 None。
+    #[serde(default)]
+    pub completed_at: Option<i64>,
+    /// 提醒时间（Unix 毫秒），仅作为数据保存，推送由宿主实现。
+    #[serde(default)]
+    pub reminder_at: Option<i64>,
     pub priority: TaskPriority,
     /// 截止时间（Unix 毫秒），None 表示不设。
     pub due_at: Option<i64>,

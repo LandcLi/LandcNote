@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `map`, `with_mut`, `with`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>>
 abstract class NoteApp implements RustOpaqueInterface {
@@ -33,12 +33,16 @@ abstract class NoteApp implements RustOpaqueInterface {
   Future<NotebookDto> createNotebook({required String name, String? color});
 
   Future<TaskDto> createTask({
+    String? listId,
     required String title,
     required String note,
     required PriorityDto priority,
     PlatformInt64? dueAt,
+    PlatformInt64? reminderAt,
     String? parentId,
   });
+
+  Future<TaskListDto> createTaskList({required String name, String? color});
 
   Future<void> deleteDocument({required String id});
 
@@ -47,6 +51,8 @@ abstract class NoteApp implements RustOpaqueInterface {
   Future<void> deleteNotebook({required String id});
 
   Future<void> deleteTask({required String id});
+
+  Future<void> deleteTaskList({required String id});
 
   Future<DocumentDto?> document({required String id});
 
@@ -84,6 +90,11 @@ abstract class NoteApp implements RustOpaqueInterface {
     required String name,
   });
 
+  Future<TaskListDto> renameTaskList({
+    required String id,
+    required String name,
+  });
+
   /// 同步返回：搜索是纯内存扫描，Dart 侧需要在 build 里直接过滤。
   List<SearchHitDto> search({required String query, String? notebookId});
 
@@ -94,7 +105,9 @@ abstract class NoteApp implements RustOpaqueInterface {
 
   Future<CoreStatsDto> stats();
 
-  Future<List<TaskDto>> tasks({String? parentId});
+  Future<List<TaskListDto>> taskLists();
+
+  Future<List<TaskDto>> tasks({String? listId, String? parentId});
 
   Future<DocumentDto> toggleFavorite({required String id});
 
@@ -105,11 +118,14 @@ abstract class NoteApp implements RustOpaqueInterface {
 
   Future<TaskDto> updateTask({
     required String id,
+    String? listId,
     String? title,
     String? note,
     PriorityDto? priority,
     PlatformInt64? dueAt,
     required bool clearDue,
+    PlatformInt64? reminderAt,
+    required bool clearReminder,
   });
 }
 
@@ -303,7 +319,7 @@ class NotebookDto {
           updatedAt == other.updatedAt;
 }
 
-enum PriorityDto { low, normal, high, urgent }
+enum PriorityDto { none, low, normal, high, urgent }
 
 class SearchHitDto {
   final SearchKindDto kind;
@@ -347,12 +363,14 @@ class SnapshotDto {
   final List<NotebookDto> notebooks;
   final List<FolderDto> folders;
   final List<DocumentDto> documents;
+  final List<TaskListDto> taskLists;
   final List<TaskDto> tasks;
 
   const SnapshotDto({
     required this.notebooks,
     required this.folders,
     required this.documents,
+    required this.taskLists,
     required this.tasks,
   });
 
@@ -361,6 +379,7 @@ class SnapshotDto {
       notebooks.hashCode ^
       folders.hashCode ^
       documents.hashCode ^
+      taskLists.hashCode ^
       tasks.hashCode;
 
   @override
@@ -371,28 +390,37 @@ class SnapshotDto {
           notebooks == other.notebooks &&
           folders == other.folders &&
           documents == other.documents &&
+          taskLists == other.taskLists &&
           tasks == other.tasks;
 }
 
 class TaskDto {
   final String id;
+  final String listId;
   final String title;
   final String note;
   final bool done;
+  final PlatformInt64? completedAt;
+  final PlatformInt64? reminderAt;
   final PriorityDto priority;
   final PlatformInt64? dueAt;
   final String? parentId;
+  final int sortOrder;
   final PlatformInt64 createdAt;
   final PlatformInt64 updatedAt;
 
   const TaskDto({
     required this.id,
+    required this.listId,
     required this.title,
     required this.note,
     required this.done,
+    this.completedAt,
+    this.reminderAt,
     required this.priority,
     this.dueAt,
     this.parentId,
+    required this.sortOrder,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -400,12 +428,16 @@ class TaskDto {
   @override
   int get hashCode =>
       id.hashCode ^
+      listId.hashCode ^
       title.hashCode ^
       note.hashCode ^
       done.hashCode ^
+      completedAt.hashCode ^
+      reminderAt.hashCode ^
       priority.hashCode ^
       dueAt.hashCode ^
       parentId.hashCode ^
+      sortOrder.hashCode ^
       createdAt.hashCode ^
       updatedAt.hashCode;
 
@@ -415,12 +447,59 @@ class TaskDto {
       other is TaskDto &&
           runtimeType == other.runtimeType &&
           id == other.id &&
+          listId == other.listId &&
           title == other.title &&
           note == other.note &&
           done == other.done &&
+          completedAt == other.completedAt &&
+          reminderAt == other.reminderAt &&
           priority == other.priority &&
           dueAt == other.dueAt &&
           parentId == other.parentId &&
+          sortOrder == other.sortOrder &&
+          createdAt == other.createdAt &&
+          updatedAt == other.updatedAt;
+}
+
+class TaskListDto {
+  final String id;
+  final String name;
+  final String color;
+  final int sortOrder;
+  final bool isDefault;
+  final PlatformInt64 createdAt;
+  final PlatformInt64 updatedAt;
+
+  const TaskListDto({
+    required this.id,
+    required this.name,
+    required this.color,
+    required this.sortOrder,
+    required this.isDefault,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      color.hashCode ^
+      sortOrder.hashCode ^
+      isDefault.hashCode ^
+      createdAt.hashCode ^
+      updatedAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TaskListDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          color == other.color &&
+          sortOrder == other.sortOrder &&
+          isDefault == other.isDefault &&
           createdAt == other.createdAt &&
           updatedAt == other.updatedAt;
 }

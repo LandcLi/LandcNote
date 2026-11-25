@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -838762967;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1395565618;
 
 // Section: executor
 
@@ -299,10 +299,12 @@ fn wire__crate__api__note__NoteApp_create_task_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>,
             >>::sse_decode(&mut deserializer);
+            let api_list_id = <Option<String>>::sse_decode(&mut deserializer);
             let api_title = <String>::sse_decode(&mut deserializer);
             let api_note = <String>::sse_decode(&mut deserializer);
             let api_priority = <crate::api::note::PriorityDto>::sse_decode(&mut deserializer);
             let api_due_at = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_reminder_at = <Option<i64>>::sse_decode(&mut deserializer);
             let api_parent_id = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -323,11 +325,68 @@ fn wire__crate__api__note__NoteApp_create_task_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::api::note::NoteApp::create_task(
                         &*api_that_guard,
+                        api_list_id,
                         api_title,
                         api_note,
                         api_priority,
                         api_due_at,
+                        api_reminder_at,
                         api_parent_id,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__note__NoteApp_create_task_list_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NoteApp_create_task_list",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>,
+            >>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_color = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::note::NoteApp::create_task_list(
+                        &*api_that_guard,
+                        api_name,
+                        api_color,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -537,6 +596,57 @@ fn wire__crate__api__note__NoteApp_delete_task_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         crate::api::note::NoteApp::delete_task(&*api_that_guard, api_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__note__NoteApp_delete_task_list_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NoteApp_delete_task_list",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>,
+            >>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::note::NoteApp::delete_task_list(&*api_that_guard, api_id)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1163,6 +1273,61 @@ fn wire__crate__api__note__NoteApp_rename_notebook_impl(
         },
     )
 }
+fn wire__crate__api__note__NoteApp_rename_task_list_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NoteApp_rename_task_list",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>,
+            >>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::note::NoteApp::rename_task_list(
+                        &*api_that_guard,
+                        api_id,
+                        api_name,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__note__NoteApp_search_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1370,6 +1535,56 @@ fn wire__crate__api__note__NoteApp_stats_impl(
         },
     )
 }
+fn wire__crate__api__note__NoteApp_task_lists_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "NoteApp_task_lists",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::note::NoteApp::task_lists(&*api_that_guard))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__note__NoteApp_tasks_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1395,6 +1610,7 @@ fn wire__crate__api__note__NoteApp_tasks_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>,
             >>::sse_decode(&mut deserializer);
+            let api_list_id = <Option<String>>::sse_decode(&mut deserializer);
             let api_parent_id = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -1415,6 +1631,7 @@ fn wire__crate__api__note__NoteApp_tasks_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok = Ok::<_, ()>(crate::api::note::NoteApp::tasks(
                         &*api_that_guard,
+                        api_list_id,
                         api_parent_id,
                     ))?;
                     std::result::Result::Ok(output_ok)
@@ -1555,12 +1772,15 @@ fn wire__crate__api__note__NoteApp_update_task_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<NoteApp>,
             >>::sse_decode(&mut deserializer);
             let api_id = <String>::sse_decode(&mut deserializer);
+            let api_list_id = <Option<String>>::sse_decode(&mut deserializer);
             let api_title = <Option<String>>::sse_decode(&mut deserializer);
             let api_note = <Option<String>>::sse_decode(&mut deserializer);
             let api_priority =
                 <Option<crate::api::note::PriorityDto>>::sse_decode(&mut deserializer);
             let api_due_at = <Option<i64>>::sse_decode(&mut deserializer);
             let api_clear_due = <bool>::sse_decode(&mut deserializer);
+            let api_reminder_at = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_clear_reminder = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -1581,11 +1801,14 @@ fn wire__crate__api__note__NoteApp_update_task_impl(
                     let output_ok = crate::api::note::NoteApp::update_task(
                         &*api_that_guard,
                         api_id,
+                        api_list_id,
                         api_title,
                         api_note,
                         api_priority,
                         api_due_at,
                         api_clear_due,
+                        api_reminder_at,
+                        api_clear_reminder,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1827,6 +2050,18 @@ impl SseDecode for Vec<crate::api::note::TaskDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::note::TaskListDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::note::TaskListDto>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for crate::api::note::NotebookDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1911,10 +2146,11 @@ impl SseDecode for crate::api::note::PriorityDto {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::note::PriorityDto::Low,
-            1 => crate::api::note::PriorityDto::Normal,
-            2 => crate::api::note::PriorityDto::High,
-            3 => crate::api::note::PriorityDto::Urgent,
+            0 => crate::api::note::PriorityDto::None,
+            1 => crate::api::note::PriorityDto::Low,
+            2 => crate::api::note::PriorityDto::Normal,
+            3 => crate::api::note::PriorityDto::High,
+            4 => crate::api::note::PriorityDto::Urgent,
             _ => unreachable!("Invalid variant for PriorityDto: {}", inner),
         };
     }
@@ -1956,11 +2192,13 @@ impl SseDecode for crate::api::note::SnapshotDto {
         let mut var_notebooks = <Vec<crate::api::note::NotebookDto>>::sse_decode(deserializer);
         let mut var_folders = <Vec<crate::api::note::FolderDto>>::sse_decode(deserializer);
         let mut var_documents = <Vec<crate::api::note::DocumentDto>>::sse_decode(deserializer);
+        let mut var_taskLists = <Vec<crate::api::note::TaskListDto>>::sse_decode(deserializer);
         let mut var_tasks = <Vec<crate::api::note::TaskDto>>::sse_decode(deserializer);
         return crate::api::note::SnapshotDto {
             notebooks: var_notebooks,
             folders: var_folders,
             documents: var_documents,
+            task_lists: var_taskLists,
             tasks: var_tasks,
         };
     }
@@ -1970,22 +2208,52 @@ impl SseDecode for crate::api::note::TaskDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_listId = <String>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_note = <String>::sse_decode(deserializer);
         let mut var_done = <bool>::sse_decode(deserializer);
+        let mut var_completedAt = <Option<i64>>::sse_decode(deserializer);
+        let mut var_reminderAt = <Option<i64>>::sse_decode(deserializer);
         let mut var_priority = <crate::api::note::PriorityDto>::sse_decode(deserializer);
         let mut var_dueAt = <Option<i64>>::sse_decode(deserializer);
         let mut var_parentId = <Option<String>>::sse_decode(deserializer);
+        let mut var_sortOrder = <i32>::sse_decode(deserializer);
         let mut var_createdAt = <i64>::sse_decode(deserializer);
         let mut var_updatedAt = <i64>::sse_decode(deserializer);
         return crate::api::note::TaskDto {
             id: var_id,
+            list_id: var_listId,
             title: var_title,
             note: var_note,
             done: var_done,
+            completed_at: var_completedAt,
+            reminder_at: var_reminderAt,
             priority: var_priority,
             due_at: var_dueAt,
             parent_id: var_parentId,
+            sort_order: var_sortOrder,
+            created_at: var_createdAt,
+            updated_at: var_updatedAt,
+        };
+    }
+}
+
+impl SseDecode for crate::api::note::TaskListDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_color = <String>::sse_decode(deserializer);
+        let mut var_sortOrder = <i32>::sse_decode(deserializer);
+        let mut var_isDefault = <bool>::sse_decode(deserializer);
+        let mut var_createdAt = <i64>::sse_decode(deserializer);
+        let mut var_updatedAt = <i64>::sse_decode(deserializer);
+        return crate::api::note::TaskListDto {
+            id: var_id,
+            name: var_name,
+            color: var_color,
+            sort_order: var_sortOrder,
+            is_default: var_isDefault,
             created_at: var_createdAt,
             updated_at: var_updatedAt,
         };
@@ -2037,51 +2305,61 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         5 => wire__crate__api__note__NoteApp_create_task_impl(port, ptr, rust_vec_len, data_len),
         6 => {
+            wire__crate__api__note__NoteApp_create_task_list_impl(port, ptr, rust_vec_len, data_len)
+        }
+        7 => {
             wire__crate__api__note__NoteApp_delete_document_impl(port, ptr, rust_vec_len, data_len)
         }
-        7 => wire__crate__api__note__NoteApp_delete_folder_impl(port, ptr, rust_vec_len, data_len),
-        8 => {
+        8 => wire__crate__api__note__NoteApp_delete_folder_impl(port, ptr, rust_vec_len, data_len),
+        9 => {
             wire__crate__api__note__NoteApp_delete_notebook_impl(port, ptr, rust_vec_len, data_len)
         }
-        9 => wire__crate__api__note__NoteApp_delete_task_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__note__NoteApp_document_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__note__NoteApp_documents_in_folder_impl(
+        10 => wire__crate__api__note__NoteApp_delete_task_impl(port, ptr, rust_vec_len, data_len),
+        11 => {
+            wire__crate__api__note__NoteApp_delete_task_list_impl(port, ptr, rust_vec_len, data_len)
+        }
+        12 => wire__crate__api__note__NoteApp_document_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__note__NoteApp_documents_in_folder_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        12 => wire__crate__api__note__NoteApp_favorites_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__note__NoteApp_folder_depth_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__note__NoteApp_move_document_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__note__NoteApp_notebook_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__note__NoteApp_notebooks_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__note__NoteApp_open_impl(port, ptr, rust_vec_len, data_len),
-        18 => {
+        14 => wire__crate__api__note__NoteApp_favorites_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__note__NoteApp_folder_depth_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__note__NoteApp_move_document_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__note__NoteApp_notebook_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__note__NoteApp_notebooks_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__note__NoteApp_open_impl(port, ptr, rust_vec_len, data_len),
+        20 => {
             wire__crate__api__note__NoteApp_recent_documents_impl(port, ptr, rust_vec_len, data_len)
         }
-        19 => {
+        21 => {
             wire__crate__api__note__NoteApp_rename_document_impl(port, ptr, rust_vec_len, data_len)
         }
-        20 => wire__crate__api__note__NoteApp_rename_folder_impl(port, ptr, rust_vec_len, data_len),
-        21 => {
+        22 => wire__crate__api__note__NoteApp_rename_folder_impl(port, ptr, rust_vec_len, data_len),
+        23 => {
             wire__crate__api__note__NoteApp_rename_notebook_impl(port, ptr, rust_vec_len, data_len)
         }
-        23 => wire__crate__api__note__NoteApp_set_task_done_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__note__NoteApp_snapshot_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__note__NoteApp_stats_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__note__NoteApp_tasks_impl(port, ptr, rust_vec_len, data_len),
-        27 => {
+        24 => {
+            wire__crate__api__note__NoteApp_rename_task_list_impl(port, ptr, rust_vec_len, data_len)
+        }
+        26 => wire__crate__api__note__NoteApp_set_task_done_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__note__NoteApp_snapshot_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__note__NoteApp_stats_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__note__NoteApp_task_lists_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__note__NoteApp_tasks_impl(port, ptr, rust_vec_len, data_len),
+        31 => {
             wire__crate__api__note__NoteApp_toggle_favorite_impl(port, ptr, rust_vec_len, data_len)
         }
-        28 => wire__crate__api__note__NoteApp_update_document_content_impl(
+        32 => wire__crate__api__note__NoteApp_update_document_content_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__crate__api__note__NoteApp_update_task_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__note__init_app_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__note__NoteApp_update_task_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__note__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2094,7 +2372,7 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        22 => wire__crate__api__note__NoteApp_search_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__note__NoteApp_search_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2219,10 +2497,11 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::note::NotebookDto>
 impl flutter_rust_bridge::IntoDart for crate::api::note::PriorityDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            Self::Low => 0.into_dart(),
-            Self::Normal => 1.into_dart(),
-            Self::High => 2.into_dart(),
-            Self::Urgent => 3.into_dart(),
+            Self::None => 0.into_dart(),
+            Self::Low => 1.into_dart(),
+            Self::Normal => 2.into_dart(),
+            Self::High => 3.into_dart(),
+            Self::Urgent => 4.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2287,6 +2566,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::note::SnapshotDto {
             self.notebooks.into_into_dart().into_dart(),
             self.folders.into_into_dart().into_dart(),
             self.documents.into_into_dart().into_dart(),
+            self.task_lists.into_into_dart().into_dart(),
             self.tasks.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -2305,12 +2585,16 @@ impl flutter_rust_bridge::IntoDart for crate::api::note::TaskDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.id.into_into_dart().into_dart(),
+            self.list_id.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
             self.note.into_into_dart().into_dart(),
             self.done.into_into_dart().into_dart(),
+            self.completed_at.into_into_dart().into_dart(),
+            self.reminder_at.into_into_dart().into_dart(),
             self.priority.into_into_dart().into_dart(),
             self.due_at.into_into_dart().into_dart(),
             self.parent_id.into_into_dart().into_dart(),
+            self.sort_order.into_into_dart().into_dart(),
             self.created_at.into_into_dart().into_dart(),
             self.updated_at.into_into_dart().into_dart(),
         ]
@@ -2320,6 +2604,29 @@ impl flutter_rust_bridge::IntoDart for crate::api::note::TaskDto {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::note::TaskDto {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::note::TaskDto> for crate::api::note::TaskDto {
     fn into_into_dart(self) -> crate::api::note::TaskDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::note::TaskListDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.color.into_into_dart().into_dart(),
+            self.sort_order.into_into_dart().into_dart(),
+            self.is_default.into_into_dart().into_dart(),
+            self.created_at.into_into_dart().into_dart(),
+            self.updated_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::note::TaskListDto {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::note::TaskListDto>
+    for crate::api::note::TaskListDto
+{
+    fn into_into_dart(self) -> crate::api::note::TaskListDto {
         self
     }
 }
@@ -2470,6 +2777,16 @@ impl SseEncode for Vec<crate::api::note::TaskDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::note::TaskListDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::note::TaskListDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::note::NotebookDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2539,10 +2856,11 @@ impl SseEncode for crate::api::note::PriorityDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::note::PriorityDto::Low => 0,
-                crate::api::note::PriorityDto::Normal => 1,
-                crate::api::note::PriorityDto::High => 2,
-                crate::api::note::PriorityDto::Urgent => 3,
+                crate::api::note::PriorityDto::None => 0,
+                crate::api::note::PriorityDto::Low => 1,
+                crate::api::note::PriorityDto::Normal => 2,
+                crate::api::note::PriorityDto::High => 3,
+                crate::api::note::PriorityDto::Urgent => 4,
                 _ => {
                     unimplemented!("");
                 }
@@ -2585,6 +2903,7 @@ impl SseEncode for crate::api::note::SnapshotDto {
         <Vec<crate::api::note::NotebookDto>>::sse_encode(self.notebooks, serializer);
         <Vec<crate::api::note::FolderDto>>::sse_encode(self.folders, serializer);
         <Vec<crate::api::note::DocumentDto>>::sse_encode(self.documents, serializer);
+        <Vec<crate::api::note::TaskListDto>>::sse_encode(self.task_lists, serializer);
         <Vec<crate::api::note::TaskDto>>::sse_encode(self.tasks, serializer);
     }
 }
@@ -2593,12 +2912,29 @@ impl SseEncode for crate::api::note::TaskDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.list_id, serializer);
         <String>::sse_encode(self.title, serializer);
         <String>::sse_encode(self.note, serializer);
         <bool>::sse_encode(self.done, serializer);
+        <Option<i64>>::sse_encode(self.completed_at, serializer);
+        <Option<i64>>::sse_encode(self.reminder_at, serializer);
         <crate::api::note::PriorityDto>::sse_encode(self.priority, serializer);
         <Option<i64>>::sse_encode(self.due_at, serializer);
         <Option<String>>::sse_encode(self.parent_id, serializer);
+        <i32>::sse_encode(self.sort_order, serializer);
+        <i64>::sse_encode(self.created_at, serializer);
+        <i64>::sse_encode(self.updated_at, serializer);
+    }
+}
+
+impl SseEncode for crate::api::note::TaskListDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.color, serializer);
+        <i32>::sse_encode(self.sort_order, serializer);
+        <bool>::sse_encode(self.is_default, serializer);
         <i64>::sse_encode(self.created_at, serializer);
         <i64>::sse_encode(self.updated_at, serializer);
     }

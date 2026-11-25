@@ -44,7 +44,9 @@ class ServiceLocator {
 
   void _ensureInitialized() {
     _noteService ??= NoteService();
-    _todoService ??= TodoService();
+    // TodoService 必须复用 NoteService 的 NoteApp 句柄：
+    // 各开一个 NoteApp 会得到两份独立内存副本，交叉写入互相覆盖。
+    _todoService ??= TodoService(_noteService!);
     _searchService ??= SearchService()..init(_noteService!, _todoService!);
     _syncService ??= SyncService();
     _reminderService ??= ReminderService();
@@ -63,6 +65,8 @@ class ServiceLocator {
     _ensureInitialized();
     final path = storagePath ?? await _defaultStoragePath();
     await _noteService!.init(path);
+    // 笔记与待办共用同一个 NoteApp，这里补一次待办快照。
+    await _todoService!.refresh();
   }
 
   Future<String> _defaultStoragePath() async {

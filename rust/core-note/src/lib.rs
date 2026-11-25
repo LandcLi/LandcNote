@@ -32,9 +32,13 @@ pub struct NoteCore {
 
 impl NoteCore {
     /// 打开资料库；文件不存在则初始化一个带「默认笔记本」的空库。
+    ///
+    /// 打开后立即做一次数据修复（v1 → v2 迁移），保证上层拿到的
+    /// `NoteStore` 一定带清单表、且每个任务都归属到合法清单。
     pub fn open(path: impl AsRef<Path>) -> CoreResult<Self> {
         let path = path.as_ref().to_path_buf();
-        let store = persist::load_or_bootstrap(&path)?;
+        let mut store = persist::load_or_bootstrap(&path)?;
+        store.normalize();
         Ok(Self { store, path })
     }
 
@@ -151,40 +155,85 @@ impl NoteCore {
         self.store.recent_documents(limit as usize)
     }
 
+    // ---------- 任务清单 ----------
+    pub fn create_task_list(&mut self, name: String, color: Option<String>) -> CoreResult<TaskList> {
+        self.mutate(|s| s.create_task_list(name, color))
+    }
+
+    pub fn rename_task_list(&mut self, id: &str, name: String) -> CoreResult<TaskList> {
+        self.mutate(|s| s.rename_task_list(id, name))
+    }
+
+    pub fn delete_task_list(&mut self, id: &str) -> CoreResult<()> {
+        self.mutate(|s| s.delete_task_list(id))
+    }
+
+    pub fn task_lists(&self) -> Vec<TaskList> {
+        self.store.task_lists_sorted()
+    }
+
+    pub fn task_list(&self, id: &str) -> Option<TaskList> {
+        self.store.task_list(id)
+    }
+
     // ---------- 待办 ----------
+    #[allow(clippy::too_many_arguments)]
     pub fn create_task(
         &mut self,
+        list_id: Option<String>,
         title: String,
         note: String,
         priority: TaskPriority,
         due_at: Option<i64>,
+        reminder_at: Option<i64>,
         parent_id: Option<String>,
     ) -> CoreResult<Task> {
-        self.mutate(|s| s.create_task(title, note, priority, due_at, parent_id))
+        self.mutate(|s| s.create_task(list_id, title, note, priority, due_at, reminder_at, parent_id))
     }
 
     pub fn set_task_done(&mut self, id: &str, done: bool) -> CoreResult<Task> {
         self.mutate(|s| s.set_task_done(id, done))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_task(
         &mut self,
         id: &str,
+        list_id: Option<String>,
         title: Option<String>,
         note: Option<String>,
         priority: Option<TaskPriority>,
         due_at: Option<i64>,
         clear_due: bool,
+        reminder_at: Option<i64>,
+        clear_reminder: bool,
     ) -> CoreResult<Task> {
-        self.mutate(|s| s.update_task(id, title, note, priority, due_at, clear_due))
+        self.mutate(|s| {
+            s.update_task(
+                id,
+                list_id,
+                title,
+                note,
+                priority,
+                due_at,
+                clear_due,
+                reminder_at,
+                clear_reminder,
+            )
+        })
     }
 
     pub fn delete_task(&mut self, id: &str) -> CoreResult<()> {
         self.mutate(|s| s.delete_task(id))
     }
 
-    pub fn tasks(&self, parent_id: Option<String>) -> Vec<Task> {
-        self.store.tasks_for(parent_id.as_deref())
+    /// `list_id` 为 None 时返回所有清单下的任务（CLI 视角），
+    /// 指定清单则只返回该清单的任务（移动端清单视图）。
+    pub fn tasks(&self, list_id: Option<String>, parent_id: Option<String>) -> Vec<Task> {
+        match list_id {
+            Some(lid) => self.store.tasks_in_list(&lid, parent_id.as_deref()),
+            None => self.store.tasks_for(parent_id.as_deref()),
+        }
     }
 
     // ---------- 搜索 / 统计 ----------

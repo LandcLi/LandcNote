@@ -24,6 +24,10 @@ class NoteService {
   String? storagePath;
   bool get isReady => _app != null;
 
+  /// 供同一进程内的其它服务（如 [TodoService]）复用同一个 Rust 句柄。
+  /// 各自 `open` 会得到两份独立的内存副本，交叉写入会互相覆盖。
+  rust.NoteApp? get app => _app;
+
   List<Notebook> get notebooks => List.unmodifiable(_notebooks);
   List<Folder> get folders => List.unmodifiable(_folders);
   List<Document> get documents => List.unmodifiable(_documents);

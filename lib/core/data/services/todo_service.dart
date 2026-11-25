@@ -1,77 +1,90 @@
+import 'package:landc_note/core/data/services/note_service.dart';
 import 'package:landc_note/core/domain/entities/task.dart';
+import 'package:landc_note/src/rust/api/note.dart' as rust;
 
+/// 待办领域服务。
+///
+/// **这一层是薄壳**：清单、任务的层级上限、级联删除、完成态传播等规则
+/// 全在 Rust 的 `core-note` crate 里，桌面端 Tauri 壳与 CLI 调的是同一份实现。
+/// 这里只负责三件事：
+///   1. 把 DTO 映射成 UI 用的实体；
+///   2. 维护一份内存快照，让 UI 的同步 getter 直接可读（避免每帧跨 FFI）；
+///   3. 写操作后刷新快照。
+///
+/// 与 `NoteService` 共用同一个 `NoteApp` 句柄（经构造函数注入），
+/// 否则两个句柄各自持有一份内存副本，交叉写入会互相覆盖。
 class TodoService {
-  final List<TaskList> _taskLists = [];
-  final List<Task> _tasks = [];
+  TodoService(this._notes);
 
+  final NoteService _notes;
+
+  /// 任务最大层级，与 Rust 侧 `MAX_TASK_DEPTH` 保持一致。
   static const int maxTaskDepth = 3;
+
+  rust.NoteApp? get _app => _notes.app;
+  bool get isReady => _app != null;
+
+  List<TaskList> _taskLists = const [];
+  List<Task> _tasks = const [];
 
   List<TaskList> get taskLists => List.unmodifiable(_taskLists);
   List<Task> get tasks => List.unmodifiable(_tasks);
 
-  TodoService() {
-    _taskLists.add(TaskList(
-      id: 'default',
-      name: '默认列表',
-      createdAt: DateTime.now(),
-      isDefault: true,
-    ));
+  /// 从 core 拉一次全量快照。`NoteService.init` 之后调用一次，
+  /// 之后每次写操作内部会自动刷新。
+  Future<void> refresh() async {
+    final app = _app;
+    if (app == null) return;
+    final lists = await app.taskLists();
+    final items = await app.tasks();
+    _taskLists = lists.map(_toTaskList).toList(growable: false);
+    _tasks = items.map(_toTask).toList(growable: false);
   }
 
+  // ---------- 清单 ----------
+
   Future<TaskList> createTaskList(String name, {bool isDefault = false}) async {
-    final taskList = TaskList(
-      id: _generateId(),
-      name: name,
-      createdAt: DateTime.now(),
-      isDefault: isDefault,
-    );
-    _taskLists.add(taskList);
-    return taskList;
+    final app = _app;
+    if (app == null) {
+      throw StateError('资料库尚未初始化，请先调用 NoteService.init');
+    }
+    // 是否默认清单由 core 决定（首个清单自动为默认），isDefault 保留仅为兼容旧调用。
+    final dto = await app.createTaskList(name: name);
+    await refresh();
+    return _toTaskList(dto);
   }
 
   Future<void> updateTaskList(TaskList taskList) async {
-    final index = _taskLists.indexWhere((t) => t.id == taskList.id);
-    if (index != -1) {
-      _taskLists[index] = taskList;
-    }
+    final app = _app;
+    if (app == null) return;
+    // core 目前只支持改名；颜色字段留待后续扩展。
+    await app.renameTaskList(id: taskList.id, name: taskList.name);
+    await refresh();
   }
 
   Future<void> deleteTaskList(String id) async {
-    _taskLists.removeWhere((t) => t.id == id);
-    _tasks.removeWhere((t) => t.listId == id);
+    final app = _app;
+    if (app == null) return;
+    // core 会连同该清单下的所有任务（含子任务）一并删除。
+    await app.deleteTaskList(id: id);
+    await refresh();
   }
 
   TaskList? getTaskList(String id) {
-    try {
-      return _taskLists.firstWhere((t) => t.id == id);
-    } catch (_) {
-      return null;
+    for (final list in _taskLists) {
+      if (list.id == id) return list;
     }
+    return null;
   }
 
   TaskList? get defaultTaskList {
-    try {
-      return _taskLists.firstWhere((t) => t.isDefault);
-    } catch (_) {
-      return _taskLists.isNotEmpty ? _taskLists.first : null;
+    for (final list in _taskLists) {
+      if (list.isDefault) return list;
     }
+    return _taskLists.isNotEmpty ? _taskLists.first : null;
   }
 
-  int _getTaskDepth(String taskId) {
-    int depth = 0;
-    String? currentId = taskId;
-    while (currentId != null && depth < 10) {
-      final task = _tasks.where((t) => t.id == currentId).firstOrNull;
-      if (task == null) break;
-      depth++;
-      currentId = task.parentId;
-    }
-    return depth;
-  }
-
-  bool canCreateSubTask(String parentTaskId) {
-    return _getTaskDepth(parentTaskId) < maxTaskDepth;
-  }
+  // ---------- 任务 ----------
 
   Future<Task> createTask({
     required String listId,
@@ -82,96 +95,73 @@ class TodoService {
     Priority priority = Priority.none,
     String? parentId,
   }) async {
-    if (parentId != null) {
-      final parentDepth = _getTaskDepth(parentId);
-      if (parentDepth >= maxTaskDepth) {
-        throw Exception('已达到最大层级限制（${maxTaskDepth + 1}层）');
-      }
+    final app = _app;
+    if (app == null) {
+      throw StateError('资料库尚未初始化，请先调用 NoteService.init');
     }
-
-    final now = DateTime.now();
-    final task = Task(
-      id: _generateId(),
+    final dto = await app.createTask(
       listId: listId,
-      parentId: parentId,
       title: title,
-      description: description,
-      dueDate: dueDate,
-      reminderTime: reminderTime,
-      priority: priority,
-      createdAt: now,
-      updatedAt: now,
+      note: description,
+      priority: _priorityToRust(priority),
+      dueAt: dueDate?.millisecondsSinceEpoch,
+      reminderAt: reminderTime?.millisecondsSinceEpoch,
+      parentId: parentId,
     );
-    _tasks.add(task);
-    return task;
+    await refresh();
+    return _toTask(dto);
   }
 
   Future<void> updateTask(Task task) async {
-    final index = _tasks.indexWhere((t) => t.id == task.id);
-    if (index != -1) {
-      _tasks[index] = task.copyWith(updatedAt: DateTime.now());
-    }
+    final app = _app;
+    if (app == null) return;
+    await app.updateTask(
+      id: task.id,
+      listId: task.listId,
+      title: task.title,
+      note: task.description,
+      priority: _priorityToRust(task.priority),
+      dueAt: task.dueDate?.millisecondsSinceEpoch,
+      clearDue: task.dueDate == null,
+      reminderAt: task.reminderTime?.millisecondsSinceEpoch,
+      clearReminder: task.reminderTime == null,
+    );
+    await refresh();
   }
 
   Future<void> toggleTaskCompletion(String taskId) async {
-    final index = _tasks.indexWhere((t) => t.id == taskId);
-    if (index != -1) {
-      final task = _tasks[index];
-      _tasks[index] = task.copyWith(
-        isCompleted: !task.isCompleted,
-        completedAt: !task.isCompleted ? DateTime.now() : null,
-        updatedAt: DateTime.now(),
-      );
-
-      if (!_tasks[index].isCompleted) {
-        var parent = _tasks.where((t) => t.id == task.parentId).firstOrNull;
-        while (parent != null) {
-          final parentIndex = _tasks.indexWhere((t) => t.id == parent!.id);
-          if (parentIndex != -1) {
-            _tasks[parentIndex] = parent.copyWith(
-              isCompleted: false,
-              completedAt: null,
-              updatedAt: DateTime.now(),
-            );
-          }
-          parent = _tasks.where((t) => t.id == parent!.parentId).firstOrNull;
-        }
-      }
-    }
+    final app = _app;
+    if (app == null) return;
+    final current = getTask(taskId);
+    if (current == null) return;
+    // 取消完成时 core 会把祖先链一并置为未完成，这里不再重复实现。
+    await app.setTaskDone(id: taskId, done: !current.isCompleted);
+    await refresh();
   }
 
+  /// [recursive] 保留参数是为了不改动 UI 调用；core 的删除语义本身就是级联的。
   Future<void> deleteTask(String id, {bool recursive = true}) async {
-    if (recursive) {
-      _deleteTaskRecursive(id);
-    } else {
-      _tasks.removeWhere((t) => t.id == id);
-    }
-  }
-
-  void _deleteTaskRecursive(String taskId) {
-    final childTasks = _tasks.where((t) => t.parentId == taskId);
-    for (final child in childTasks) {
-      _deleteTaskRecursive(child.id);
-    }
-    _tasks.removeWhere((t) => t.id == taskId);
+    final app = _app;
+    if (app == null) return;
+    await app.deleteTask(id: id);
+    await refresh();
   }
 
   Task? getTask(String id) {
-    try {
-      return _tasks.firstWhere((t) => t.id == id);
-    } catch (_) {
-      return null;
+    for (final task in _tasks) {
+      if (task.id == id) return task;
     }
+    return null;
   }
 
   List<Task> getTasksByList(String listId) {
     return _tasks
         .where((t) => t.listId == listId && t.parentId == null)
-        .toList();
+        .toList(growable: false);
   }
 
   List<Task> getChildTasks(String parentId) {
-    return _tasks.where((t) => t.parentId == parentId).toList();
+    return _tasks.where((t) => t.parentId == parentId).toList(growable: false);
   }
 
   List<Task> getTodayTasks() {
@@ -182,21 +172,23 @@ class TodoService {
       if (t.dueDate == null) return false;
       final due = DateTime(t.dueDate!.year, t.dueDate!.month, t.dueDate!.day);
       return today == due;
-    }).toList();
+    }).toList(growable: false);
   }
 
   List<Task> getUpcomingTasks() {
+    final now = DateTime.now();
     return _tasks.where((t) {
       if (t.isCompleted || t.parentId != null) return false;
       if (t.dueDate == null) return false;
-      return t.dueDate!.isAfter(DateTime.now());
+      return t.dueDate!.isAfter(now);
     }).toList()
       ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
   }
 
   List<Task> getCompletedTasks() {
     return _tasks.where((t) => t.isCompleted && t.parentId == null).toList()
-      ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!));
+      ..sort((a, b) => (b.completedAt ?? b.updatedAt)
+          .compareTo(a.completedAt ?? a.updatedAt));
   }
 
   List<Task> getOverdueTasks() {
@@ -211,12 +203,33 @@ class TodoService {
       if (listId != null && t.listId != listId) return false;
       return t.title.toLowerCase().contains(lowerQuery) ||
           t.description.toLowerCase().contains(lowerQuery);
-    }).toList();
+    }).toList(growable: false);
   }
+
+  // ---------- 层级 ----------
+
+  int _getTaskDepth(String taskId) {
+    int depth = 0;
+    String? currentId = taskId;
+    while (currentId != null && depth < 10) {
+      final task = getTask(currentId);
+      if (task == null) break;
+      depth++;
+      currentId = task.parentId;
+    }
+    return depth;
+  }
+
+  /// 与 core 的判定一致：父任务深度达到 [maxTaskDepth] 后不再允许加子任务。
+  bool canCreateSubTask(String parentTaskId) {
+    return _getTaskDepth(parentTaskId) < maxTaskDepth;
+  }
+
+  // ---------- 树 ----------
 
   List<TaskTreeNode> buildTaskTree(String listId) {
     final rootTasks = getTasksByList(listId);
-    return rootTasks.map((t) => _buildNode(t, 0)).toList();
+    return rootTasks.map((t) => _buildNode(t, 0)).toList(growable: false);
   }
 
   TaskTreeNode _buildNode(Task task, int level) {
@@ -228,7 +241,61 @@ class TodoService {
     );
   }
 
-  String _generateId() {
-    return DateTime.now().millisecondsSinceEpoch.toString();
+  // ---------- DTO 映射 ----------
+
+  static DateTime _time(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
+
+  /// Dart 只有 none/low/medium/high 四档，core 多一个 Urgent。
+  /// 映射规则：medium ↔ Normal（语义都是「中」），Urgent 读出时并入 high。
+  static rust.PriorityDto _priorityToRust(Priority p) {
+    switch (p) {
+      case Priority.none:
+        return rust.PriorityDto.none;
+      case Priority.low:
+        return rust.PriorityDto.low;
+      case Priority.medium:
+        return rust.PriorityDto.normal;
+      case Priority.high:
+        return rust.PriorityDto.high;
+    }
   }
+
+  static Priority _priorityFromRust(rust.PriorityDto p) {
+    switch (p) {
+      case rust.PriorityDto.none:
+        return Priority.none;
+      case rust.PriorityDto.low:
+        return Priority.low;
+      case rust.PriorityDto.normal:
+        return Priority.medium;
+      case rust.PriorityDto.high:
+      case rust.PriorityDto.urgent:
+        return Priority.high;
+    }
+  }
+
+  static TaskList _toTaskList(rust.TaskListDto dto) => TaskList(
+        id: dto.id,
+        name: dto.name,
+        color: dto.color,
+        createdAt: _time(dto.createdAt),
+        sortOrder: dto.sortOrder,
+        isDefault: dto.isDefault,
+      );
+
+  static Task _toTask(rust.TaskDto dto) => Task(
+        id: dto.id,
+        listId: dto.listId,
+        parentId: dto.parentId,
+        title: dto.title,
+        description: dto.note,
+        dueDate: dto.dueAt == null ? null : _time(dto.dueAt!),
+        reminderTime: dto.reminderAt == null ? null : _time(dto.reminderAt!),
+        priority: _priorityFromRust(dto.priority),
+        isCompleted: dto.done,
+        completedAt: dto.completedAt == null ? null : _time(dto.completedAt!),
+        createdAt: _time(dto.createdAt),
+        updatedAt: _time(dto.updatedAt),
+        sortOrder: dto.sortOrder,
+      );
 }

@@ -22,6 +22,9 @@ pub struct NoteStore {
     pub notebooks: Vec<Notebook>,
     pub folders: Vec<Folder>,
     pub documents: Vec<Document>,
+    /// v1 数据没有这一层，`serde(default)` 保证旧文件仍能直接反序列化。
+    #[serde(default)]
+    pub task_lists: Vec<TaskList>,
     pub tasks: Vec<Task>,
     #[serde(default)]
     next_seq: u64,
@@ -34,14 +37,19 @@ impl Default for NoteStore {
             notebooks: Vec::new(),
             folders: Vec::new(),
             documents: Vec::new(),
+            task_lists: Vec::new(),
             tasks: Vec::new(),
             next_seq: 0,
         }
     }
 }
 
+/// 默认清单的固定 id，与旧的 Dart 实现（`TaskList(id: 'default')`）一致，
+/// 这样迁移过来的旧任务不需要改写 id 引用。
+pub const DEFAULT_TASK_LIST_ID: &str = "default";
+
 impl NoteStore {
-    /// 全新资料库：带一个「默认笔记本」，与旧版 Dart 行为一致。
+    /// 全新资料库：带一个「默认笔记本」和「默认列表」，与旧版 Dart 行为一致。
     pub fn bootstrap() -> Self {
         let mut store = Self::default();
         let now = now_ms();
@@ -55,7 +63,62 @@ impl NoteStore {
             created_at: now,
             updated_at: now,
         });
+        store.task_lists.push(TaskList {
+            id: DEFAULT_TASK_LIST_ID.to_string(),
+            name: "默认列表".to_string(),
+            color: "#4CAF50".to_string(),
+            sort_order: 0,
+            is_default: true,
+            created_at: now,
+            updated_at: now,
+        });
         store
+    }
+
+    /// 加载后的数据修复，保证 v1 文件平滑升级到 v2：
+    /// 1. 清单表为空时补一个默认清单；
+    /// 2. `list_id` 为空或指向不存在的清单的任务，一律归入默认清单；
+    /// 3. 修正 schema_version。
+    ///
+    /// 这个函数是幂等的，每次加载都可以无条件调用。
+    pub fn normalize(&mut self) {
+        if self.task_lists.is_empty() {
+            let now = now_ms();
+            self.task_lists.push(TaskList {
+                id: DEFAULT_TASK_LIST_ID.to_string(),
+                name: "默认列表".to_string(),
+                color: "#4CAF50".to_string(),
+                sort_order: 0,
+                is_default: true,
+                created_at: now,
+                updated_at: now,
+            });
+        }
+        // 保证恰好有一个默认清单，且 id 指向真实存在的清单。
+        if !self.task_lists.iter().any(|l| l.is_default) {
+            if let Some(first) = self.task_lists.first_mut() {
+                first.is_default = true;
+            }
+        }
+        let valid_ids: Vec<String> = self.task_lists.iter().map(|l| l.id.clone()).collect();
+        for task in &mut self.tasks {
+            if task.list_id.is_empty() || !valid_ids.iter().any(|id| id == &task.list_id) {
+                task.list_id = DEFAULT_TASK_LIST_ID.to_string();
+            }
+        }
+        if self.schema_version < SCHEMA_VERSION {
+            self.schema_version = SCHEMA_VERSION;
+        }
+    }
+
+    /// 确保默认清单存在并返回其 id。
+    pub fn default_task_list_id(&self) -> String {
+        self.task_lists
+            .iter()
+            .find(|l| l.is_default)
+            .or_else(|| self.task_lists.first())
+            .map(|l| l.id.clone())
+            .unwrap_or_else(|| DEFAULT_TASK_LIST_ID.to_string())
     }
 
     fn next_id(&mut self, prefix: &str) -> String {
@@ -379,33 +442,168 @@ impl NoteStore {
         list.into_iter().take(limit).collect()
     }
 
+    // ---------- 任务清单 ----------
+
+    pub fn create_task_list(&mut self, name: String, color: Option<String>) -> CoreResult<TaskList> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(CoreError::Invalid("清单名称不能为空".into()));
+        }
+        let now = now_ms();
+        let id = self.next_id("tl_");
+        let sort_order = self.task_lists.len() as i32;
+        let list = TaskList {
+            id,
+            name,
+            color: color.unwrap_or_else(|| "#4CAF50".to_string()),
+            sort_order,
+            is_default: self.task_lists.is_empty(),
+            created_at: now,
+            updated_at: now,
+        };
+        self.task_lists.push(list.clone());
+        Ok(list)
+    }
+
+    pub fn rename_task_list(&mut self, id: &str, name: String) -> CoreResult<TaskList> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(CoreError::Invalid("清单名称不能为空".into()));
+        }
+        let list = self
+            .task_lists
+            .iter_mut()
+            .find(|l| l.id == id)
+            .ok_or_else(|| CoreError::not_found("任务清单", id))?;
+        list.name = name;
+        list.updated_at = now_ms();
+        Ok(list.clone())
+    }
+
+    /// 删除清单：其下所有任务一并删除（含子任务）。
+    /// 若删的是默认清单，把默认标记转给剩下的第一个清单。
+    pub fn delete_task_list(&mut self, id: &str) -> CoreResult<()> {
+        let idx = self
+            .task_lists
+            .iter()
+            .position(|l| l.id == id)
+            .ok_or_else(|| CoreError::not_found("任务清单", id))?;
+        let was_default = self.task_lists[idx].is_default;
+        self.task_lists.remove(idx);
+        // 收集该清单下所有任务及其后代
+        let mut doomed: Vec<String> = self
+            .tasks
+            .iter()
+            .filter(|t| t.list_id == id)
+            .map(|t| t.id.clone())
+            .collect();
+        let mut i = 0;
+        while i < doomed.len() {
+            let current = doomed[i].clone();
+            for child in self
+                .tasks
+                .iter()
+                .filter(|t| t.parent_id.as_deref() == Some(current.as_str()))
+            {
+                doomed.push(child.id.clone());
+            }
+            i += 1;
+        }
+        self.tasks.retain(|t| !doomed.iter().any(|x| x == &t.id));
+
+        if was_default {
+            if let Some(first) = self.task_lists.first_mut() {
+                first.is_default = true;
+            }
+        }
+        // 清单被删空时，下次读写前重建默认清单，避免出现「无清单」状态。
+        if self.task_lists.is_empty() {
+            self.normalize();
+        }
+        Ok(())
+    }
+
+    pub fn task_list(&self, id: &str) -> Option<TaskList> {
+        self.task_lists.iter().find(|l| l.id == id).cloned()
+    }
+
+    pub fn task_lists_sorted(&self) -> Vec<TaskList> {
+        let mut list = self.task_lists.clone();
+        list.sort_by(|a, b| {
+            b.is_default
+                .cmp(&a.is_default)
+                .then(a.sort_order.cmp(&b.sort_order))
+                .then(a.created_at.cmp(&b.created_at))
+        });
+        list
+    }
+
+    /// 计算任务自身所在的层级（任务本身算 1 层）。找不到时返回 0。
+    pub fn task_depth(&self, task_id: &str) -> usize {
+        let mut depth = 0usize;
+        let mut current = Some(task_id.to_string());
+        while let Some(id) = current {
+            if depth > MAX_TASK_DEPTH + 1 {
+                break; // 防御脏数据里的环
+            }
+            match self.tasks.iter().find(|t| t.id == id) {
+                Some(t) => {
+                    depth += 1;
+                    current = t.parent_id.clone();
+                }
+                None => break,
+            }
+        }
+        depth
+    }
+
     // ---------- 待办 ----------
 
     #[allow(clippy::too_many_arguments)]
     pub fn create_task(
         &mut self,
+        list_id: Option<String>,
         title: String,
         note: String,
         priority: TaskPriority,
         due_at: Option<i64>,
+        reminder_at: Option<i64>,
         parent_id: Option<String>,
     ) -> CoreResult<Task> {
         let title = title.trim().to_string();
         if title.is_empty() {
             return Err(CoreError::Invalid("任务标题不能为空".into()));
         }
+        // 清单：未指定或指定的清单不存在时落到默认清单
+        let list_id = match list_id {
+            Some(id) if self.task_lists.iter().any(|l| l.id == id) => id,
+            Some(id) if !id.is_empty() => {
+                return Err(CoreError::not_found("任务清单", &id));
+            }
+            _ => self.default_task_list_id(),
+        };
+        // 父子关系与层级：与 Dart 侧 MAX_TASK_DEPTH 语义一致
         if let Some(pid) = parent_id.as_deref() {
             if !self.tasks.iter().any(|t| t.id == pid) {
                 return Err(CoreError::not_found("父任务", pid));
+            }
+            if self.task_depth(pid) >= MAX_TASK_DEPTH {
+                return Err(CoreError::Invalid(format!(
+                    "已达到最大层级限制（{}层）",
+                    MAX_TASK_DEPTH + 1
+                )));
             }
         }
         let now = now_ms();
         let id = self.next_id("tk_");
         let task = Task {
             id,
+            list_id,
             title,
             note,
             done: false,
+            completed_at: None,
+            reminder_at,
             priority,
             due_at,
             parent_id,
@@ -418,30 +616,71 @@ impl NoteStore {
     }
 
     pub fn set_task_done(&mut self, id: &str, done: bool) -> CoreResult<Task> {
-        let task = self
+        let now = now_ms();
+        let idx = self
             .tasks
-            .iter_mut()
-            .find(|t| t.id == id)
+            .iter()
+            .position(|t| t.id == id)
             .ok_or_else(|| CoreError::not_found("任务", id))?;
-        task.done = done;
-        task.updated_at = now_ms();
-        Ok(task.clone())
+        self.tasks[idx].done = done;
+        // 完成时记录完成时间；取消完成时清空，与 Dart 侧行为一致
+        self.tasks[idx].completed_at = if done { Some(now) } else { None };
+        self.tasks[idx].updated_at = now;
+        let result = self.tasks[idx].clone();
+
+        // 取消完成时，祖先链必须一并回到未完成：
+        // 子任务未完成而父任务仍显示已完成，会让 UI 的任务树状态自相矛盾。
+        if !done {
+            let mut parent = result.parent_id.clone();
+            let mut guard = 0usize;
+            while let Some(pid) = parent {
+                guard += 1;
+                if guard > MAX_TASK_DEPTH + 2 {
+                    break; // 防御脏数据里的环
+                }
+                match self.tasks.iter_mut().find(|t| t.id == pid) {
+                    Some(p) => {
+                        if p.done || p.completed_at.is_some() {
+                            p.done = false;
+                            p.completed_at = None;
+                            p.updated_at = now;
+                        }
+                        parent = p.parent_id.clone();
+                    }
+                    None => break,
+                }
+            }
+        }
+        Ok(result)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_task(
         &mut self,
         id: &str,
+        list_id: Option<String>,
         title: Option<String>,
         note: Option<String>,
         priority: Option<TaskPriority>,
         due_at: Option<i64>,
         clear_due: bool,
+        reminder_at: Option<i64>,
+        clear_reminder: bool,
     ) -> CoreResult<Task> {
+        // 清单存在性先校验，避免改到一半才发现非法
+        if let Some(lid) = list_id.as_ref() {
+            if !self.task_lists.iter().any(|l| &l.id == lid) {
+                return Err(CoreError::not_found("任务清单", lid));
+            }
+        }
         let task = self
             .tasks
             .iter_mut()
             .find(|t| t.id == id)
             .ok_or_else(|| CoreError::not_found("任务", id))?;
+        if let Some(lid) = list_id {
+            task.list_id = lid;
+        }
         if let Some(t) = title {
             let t = t.trim().to_string();
             if t.is_empty() {
@@ -459,6 +698,11 @@ impl NoteStore {
             task.due_at = None;
         } else if let Some(d) = due_at {
             task.due_at = Some(d);
+        }
+        if clear_reminder {
+            task.reminder_at = None;
+        } else if let Some(r) = reminder_at {
+            task.reminder_at = Some(r);
         }
         task.updated_at = now_ms();
         Ok(task.clone())
@@ -482,11 +726,22 @@ impl NoteStore {
         Ok(())
     }
 
+    /// 全部清单下、指定父级的任务（`parent_id = None` 即各清单的根任务）。
     pub fn tasks_for(&self, parent_id: Option<&str>) -> Vec<Task> {
+        self.filter_tasks(None, parent_id)
+    }
+
+    /// 指定清单下、指定父级的任务。UI 的清单视图走这里。
+    pub fn tasks_in_list(&self, list_id: &str, parent_id: Option<&str>) -> Vec<Task> {
+        self.filter_tasks(Some(list_id), parent_id)
+    }
+
+    fn filter_tasks(&self, list_id: Option<&str>, parent_id: Option<&str>) -> Vec<Task> {
         let mut list: Vec<Task> = self
             .tasks
             .iter()
             .filter(|t| t.parent_id.as_deref() == parent_id)
+            .filter(|t| list_id.is_none() || Some(t.list_id.as_str()) == list_id)
             .cloned()
             .collect();
         list.sort_by(|a, b| {
@@ -562,10 +817,11 @@ impl NoteStore {
 impl Task {
     fn priority_rank(&self) -> u8 {
         match self.priority {
-            TaskPriority::Urgent => 3,
-            TaskPriority::High => 2,
-            TaskPriority::Normal => 1,
-            TaskPriority::Low => 0,
+            TaskPriority::Urgent => 4,
+            TaskPriority::High => 3,
+            TaskPriority::Normal => 2,
+            TaskPriority::Low => 1,
+            TaskPriority::None => 0,
         }
     }
 }

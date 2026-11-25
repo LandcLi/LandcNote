@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -838762967;
+  int get rustContentHash => 1395565618;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -110,11 +110,19 @@ abstract class RustLibApi extends BaseApi {
 
   Future<TaskDto> crateApiNoteNoteAppCreateTask({
     required NoteApp that,
+    String? listId,
     required String title,
     required String note,
     required PriorityDto priority,
     PlatformInt64? dueAt,
+    PlatformInt64? reminderAt,
     String? parentId,
+  });
+
+  Future<TaskListDto> crateApiNoteNoteAppCreateTaskList({
+    required NoteApp that,
+    required String name,
+    String? color,
   });
 
   Future<void> crateApiNoteNoteAppDeleteDocument({
@@ -134,6 +142,11 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<void> crateApiNoteNoteAppDeleteTask({
+    required NoteApp that,
+    required String id,
+  });
+
+  Future<void> crateApiNoteNoteAppDeleteTaskList({
     required NoteApp that,
     required String id,
   });
@@ -198,6 +211,12 @@ abstract class RustLibApi extends BaseApi {
     required String name,
   });
 
+  Future<TaskListDto> crateApiNoteNoteAppRenameTaskList({
+    required NoteApp that,
+    required String id,
+    required String name,
+  });
+
   List<SearchHitDto> crateApiNoteNoteAppSearch({
     required NoteApp that,
     required String query,
@@ -214,8 +233,13 @@ abstract class RustLibApi extends BaseApi {
 
   Future<CoreStatsDto> crateApiNoteNoteAppStats({required NoteApp that});
 
+  Future<List<TaskListDto>> crateApiNoteNoteAppTaskLists({
+    required NoteApp that,
+  });
+
   Future<List<TaskDto>> crateApiNoteNoteAppTasks({
     required NoteApp that,
+    String? listId,
     String? parentId,
   });
 
@@ -233,11 +257,14 @@ abstract class RustLibApi extends BaseApi {
   Future<TaskDto> crateApiNoteNoteAppUpdateTask({
     required NoteApp that,
     required String id,
+    String? listId,
     String? title,
     String? note,
     PriorityDto? priority,
     PlatformInt64? dueAt,
     required bool clearDue,
+    PlatformInt64? reminderAt,
+    required bool clearReminder,
   });
 
   Future<void> crateApiNoteInitApp();
@@ -426,10 +453,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<TaskDto> crateApiNoteNoteAppCreateTask({
     required NoteApp that,
+    String? listId,
     required String title,
     required String note,
     required PriorityDto priority,
     PlatformInt64? dueAt,
+    PlatformInt64? reminderAt,
     String? parentId,
   }) {
     return handler.executeNormal(
@@ -440,10 +469,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
+          sse_encode_opt_String(listId, serializer);
           sse_encode_String(title, serializer);
           sse_encode_String(note, serializer);
           sse_encode_priority_dto(priority, serializer);
           sse_encode_opt_box_autoadd_i_64(dueAt, serializer);
+          sse_encode_opt_box_autoadd_i_64(reminderAt, serializer);
           sse_encode_opt_String(parentId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -457,7 +488,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiNoteNoteAppCreateTaskConstMeta,
-        argValues: [that, title, note, priority, dueAt, parentId],
+        argValues: [
+          that,
+          listId,
+          title,
+          note,
+          priority,
+          dueAt,
+          reminderAt,
+          parentId,
+        ],
         apiImpl: this,
       ),
     );
@@ -466,7 +506,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNoteNoteAppCreateTaskConstMeta =>
       const TaskConstMeta(
         debugName: "NoteApp_create_task",
-        argNames: ["that", "title", "note", "priority", "dueAt", "parentId"],
+        argNames: [
+          "that",
+          "listId",
+          "title",
+          "note",
+          "priority",
+          "dueAt",
+          "reminderAt",
+          "parentId",
+        ],
+      );
+
+  @override
+  Future<TaskListDto> crateApiNoteNoteAppCreateTaskList({
+    required NoteApp that,
+    required String name,
+    String? color,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNoteApp(
+            that,
+            serializer,
+          );
+          sse_encode_String(name, serializer);
+          sse_encode_opt_String(color, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_task_list_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNoteNoteAppCreateTaskListConstMeta,
+        argValues: [that, name, color],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNoteNoteAppCreateTaskListConstMeta =>
+      const TaskConstMeta(
+        debugName: "NoteApp_create_task_list",
+        argNames: ["that", "name", "color"],
       );
 
   @override
@@ -486,7 +575,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -526,7 +615,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -564,7 +653,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -602,7 +691,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 10,
             port: port_,
           );
         },
@@ -624,6 +713,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiNoteNoteAppDeleteTaskList({
+    required NoteApp that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNoteApp(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNoteNoteAppDeleteTaskListConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNoteNoteAppDeleteTaskListConstMeta =>
+      const TaskConstMeta(
+        debugName: "NoteApp_delete_task_list",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<DocumentDto?> crateApiNoteNoteAppDocument({
     required NoteApp that,
     required String id,
@@ -640,7 +767,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -680,7 +807,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -716,7 +843,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -751,7 +878,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -791,7 +918,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 16,
             port: port_,
           );
         },
@@ -829,7 +956,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 17,
             port: port_,
           );
         },
@@ -865,7 +992,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 18,
             port: port_,
           );
         },
@@ -893,7 +1020,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 19,
             port: port_,
           );
         },
@@ -929,7 +1056,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 20,
             port: port_,
           );
         },
@@ -969,7 +1096,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1009,7 +1136,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1049,7 +1176,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1071,6 +1198,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<TaskListDto> crateApiNoteNoteAppRenameTaskList({
+    required NoteApp that,
+    required String id,
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNoteApp(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_task_list_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNoteNoteAppRenameTaskListConstMeta,
+        argValues: [that, id, name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNoteNoteAppRenameTaskListConstMeta =>
+      const TaskConstMeta(
+        debugName: "NoteApp_rename_task_list",
+        argNames: ["that", "id", "name"],
+      );
+
+  @override
   List<SearchHitDto> crateApiNoteNoteAppSearch({
     required NoteApp that,
     required String query,
@@ -1086,7 +1253,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_String(query, serializer);
           sse_encode_opt_String(notebookId, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_search_hit_dto,
@@ -1123,7 +1290,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1157,7 +1324,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1188,7 +1355,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1207,8 +1374,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "NoteApp_stats", argNames: ["that"]);
 
   @override
+  Future<List<TaskListDto>> crateApiNoteNoteAppTaskLists({
+    required NoteApp that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNoteApp(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_task_list_dto,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNoteNoteAppTaskListsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNoteNoteAppTaskListsConstMeta =>
+      const TaskConstMeta(debugName: "NoteApp_task_lists", argNames: ["that"]);
+
+  @override
   Future<List<TaskDto>> crateApiNoteNoteAppTasks({
     required NoteApp that,
+    String? listId,
     String? parentId,
   }) {
     return handler.executeNormal(
@@ -1219,11 +1420,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
+          sse_encode_opt_String(listId, serializer);
           sse_encode_opt_String(parentId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1232,7 +1434,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiNoteNoteAppTasksConstMeta,
-        argValues: [that, parentId],
+        argValues: [that, listId, parentId],
         apiImpl: this,
       ),
     );
@@ -1240,7 +1442,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiNoteNoteAppTasksConstMeta => const TaskConstMeta(
     debugName: "NoteApp_tasks",
-    argNames: ["that", "parentId"],
+    argNames: ["that", "listId", "parentId"],
   );
 
   @override
@@ -1260,7 +1462,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1300,7 +1502,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1325,11 +1527,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<TaskDto> crateApiNoteNoteAppUpdateTask({
     required NoteApp that,
     required String id,
+    String? listId,
     String? title,
     String? note,
     PriorityDto? priority,
     PlatformInt64? dueAt,
     required bool clearDue,
+    PlatformInt64? reminderAt,
+    required bool clearReminder,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1340,15 +1545,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(id, serializer);
+          sse_encode_opt_String(listId, serializer);
           sse_encode_opt_String(title, serializer);
           sse_encode_opt_String(note, serializer);
           sse_encode_opt_box_autoadd_priority_dto(priority, serializer);
           sse_encode_opt_box_autoadd_i_64(dueAt, serializer);
           sse_encode_bool(clearDue, serializer);
+          sse_encode_opt_box_autoadd_i_64(reminderAt, serializer);
+          sse_encode_bool(clearReminder, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1357,7 +1565,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiNoteNoteAppUpdateTaskConstMeta,
-        argValues: [that, id, title, note, priority, dueAt, clearDue],
+        argValues: [
+          that,
+          id,
+          listId,
+          title,
+          note,
+          priority,
+          dueAt,
+          clearDue,
+          reminderAt,
+          clearReminder,
+        ],
         apiImpl: this,
       ),
     );
@@ -1369,11 +1588,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         argNames: [
           "that",
           "id",
+          "listId",
           "title",
           "note",
           "priority",
           "dueAt",
           "clearDue",
+          "reminderAt",
+          "clearReminder",
         ],
       );
 
@@ -1386,7 +1608,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1578,6 +1800,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<TaskListDto> dco_decode_list_task_list_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_task_list_dto).toList();
+  }
+
+  @protected
   NotebookDto dco_decode_notebook_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1656,13 +1884,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SnapshotDto dco_decode_snapshot_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return SnapshotDto(
       notebooks: dco_decode_list_notebook_dto(arr[0]),
       folders: dco_decode_list_folder_dto(arr[1]),
       documents: dco_decode_list_document_dto(arr[2]),
-      tasks: dco_decode_list_task_dto(arr[3]),
+      taskLists: dco_decode_list_task_list_dto(arr[3]),
+      tasks: dco_decode_list_task_dto(arr[4]),
     );
   }
 
@@ -1670,18 +1899,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskDto dco_decode_task_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return TaskDto(
       id: dco_decode_String(arr[0]),
-      title: dco_decode_String(arr[1]),
-      note: dco_decode_String(arr[2]),
-      done: dco_decode_bool(arr[3]),
-      priority: dco_decode_priority_dto(arr[4]),
-      dueAt: dco_decode_opt_box_autoadd_i_64(arr[5]),
-      parentId: dco_decode_opt_String(arr[6]),
-      createdAt: dco_decode_i_64(arr[7]),
-      updatedAt: dco_decode_i_64(arr[8]),
+      listId: dco_decode_String(arr[1]),
+      title: dco_decode_String(arr[2]),
+      note: dco_decode_String(arr[3]),
+      done: dco_decode_bool(arr[4]),
+      completedAt: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      reminderAt: dco_decode_opt_box_autoadd_i_64(arr[6]),
+      priority: dco_decode_priority_dto(arr[7]),
+      dueAt: dco_decode_opt_box_autoadd_i_64(arr[8]),
+      parentId: dco_decode_opt_String(arr[9]),
+      sortOrder: dco_decode_i_32(arr[10]),
+      createdAt: dco_decode_i_64(arr[11]),
+      updatedAt: dco_decode_i_64(arr[12]),
+    );
+  }
+
+  @protected
+  TaskListDto dco_decode_task_list_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return TaskListDto(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      color: dco_decode_String(arr[2]),
+      sortOrder: dco_decode_i_32(arr[3]),
+      isDefault: dco_decode_bool(arr[4]),
+      createdAt: dco_decode_i_64(arr[5]),
+      updatedAt: dco_decode_i_64(arr[6]),
     );
   }
 
@@ -1939,6 +2189,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<TaskListDto> sse_decode_list_task_list_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TaskListDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_task_list_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   NotebookDto sse_decode_notebook_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
@@ -2059,11 +2323,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_notebooks = sse_decode_list_notebook_dto(deserializer);
     var var_folders = sse_decode_list_folder_dto(deserializer);
     var var_documents = sse_decode_list_document_dto(deserializer);
+    var var_taskLists = sse_decode_list_task_list_dto(deserializer);
     var var_tasks = sse_decode_list_task_dto(deserializer);
     return SnapshotDto(
       notebooks: var_notebooks,
       folders: var_folders,
       documents: var_documents,
+      taskLists: var_taskLists,
       tasks: var_tasks,
     );
   }
@@ -2072,22 +2338,51 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskDto sse_decode_task_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
+    var var_listId = sse_decode_String(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_note = sse_decode_String(deserializer);
     var var_done = sse_decode_bool(deserializer);
+    var var_completedAt = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_reminderAt = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_priority = sse_decode_priority_dto(deserializer);
     var var_dueAt = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_parentId = sse_decode_opt_String(deserializer);
+    var var_sortOrder = sse_decode_i_32(deserializer);
     var var_createdAt = sse_decode_i_64(deserializer);
     var var_updatedAt = sse_decode_i_64(deserializer);
     return TaskDto(
       id: var_id,
+      listId: var_listId,
       title: var_title,
       note: var_note,
       done: var_done,
+      completedAt: var_completedAt,
+      reminderAt: var_reminderAt,
       priority: var_priority,
       dueAt: var_dueAt,
       parentId: var_parentId,
+      sortOrder: var_sortOrder,
+      createdAt: var_createdAt,
+      updatedAt: var_updatedAt,
+    );
+  }
+
+  @protected
+  TaskListDto sse_decode_task_list_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_color = sse_decode_String(deserializer);
+    var var_sortOrder = sse_decode_i_32(deserializer);
+    var var_isDefault = sse_decode_bool(deserializer);
+    var var_createdAt = sse_decode_i_64(deserializer);
+    var var_updatedAt = sse_decode_i_64(deserializer);
+    return TaskListDto(
+      id: var_id,
+      name: var_name,
+      color: var_color,
+      sortOrder: var_sortOrder,
+      isDefault: var_isDefault,
       createdAt: var_createdAt,
       updatedAt: var_updatedAt,
     );
@@ -2322,6 +2617,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_task_list_dto(
+    List<TaskListDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_task_list_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_notebook_dto(NotebookDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
@@ -2427,6 +2734,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_notebook_dto(self.notebooks, serializer);
     sse_encode_list_folder_dto(self.folders, serializer);
     sse_encode_list_document_dto(self.documents, serializer);
+    sse_encode_list_task_list_dto(self.taskLists, serializer);
     sse_encode_list_task_dto(self.tasks, serializer);
   }
 
@@ -2434,12 +2742,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_task_dto(TaskDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
+    sse_encode_String(self.listId, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_String(self.note, serializer);
     sse_encode_bool(self.done, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.completedAt, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.reminderAt, serializer);
     sse_encode_priority_dto(self.priority, serializer);
     sse_encode_opt_box_autoadd_i_64(self.dueAt, serializer);
     sse_encode_opt_String(self.parentId, serializer);
+    sse_encode_i_32(self.sortOrder, serializer);
+    sse_encode_i_64(self.createdAt, serializer);
+    sse_encode_i_64(self.updatedAt, serializer);
+  }
+
+  @protected
+  void sse_encode_task_list_dto(TaskListDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.color, serializer);
+    sse_encode_i_32(self.sortOrder, serializer);
+    sse_encode_bool(self.isDefault, serializer);
     sse_encode_i_64(self.createdAt, serializer);
     sse_encode_i_64(self.updatedAt, serializer);
   }
@@ -2528,19 +2852,30 @@ class NoteAppImpl extends RustOpaque implements NoteApp {
       );
 
   Future<TaskDto> createTask({
+    String? listId,
     required String title,
     required String note,
     required PriorityDto priority,
     PlatformInt64? dueAt,
+    PlatformInt64? reminderAt,
     String? parentId,
   }) => RustLib.instance.api.crateApiNoteNoteAppCreateTask(
     that: this,
+    listId: listId,
     title: title,
     note: note,
     priority: priority,
     dueAt: dueAt,
+    reminderAt: reminderAt,
     parentId: parentId,
   );
+
+  Future<TaskListDto> createTaskList({required String name, String? color}) =>
+      RustLib.instance.api.crateApiNoteNoteAppCreateTaskList(
+        that: this,
+        name: name,
+        color: color,
+      );
 
   Future<void> deleteDocument({required String id}) => RustLib.instance.api
       .crateApiNoteNoteAppDeleteDocument(that: this, id: id);
@@ -2557,6 +2892,9 @@ class NoteAppImpl extends RustOpaque implements NoteApp {
 
   Future<void> deleteTask({required String id}) =>
       RustLib.instance.api.crateApiNoteNoteAppDeleteTask(that: this, id: id);
+
+  Future<void> deleteTaskList({required String id}) => RustLib.instance.api
+      .crateApiNoteNoteAppDeleteTaskList(that: this, id: id);
 
   Future<DocumentDto?> document({required String id}) =>
       RustLib.instance.api.crateApiNoteNoteAppDocument(that: this, id: id);
@@ -2619,6 +2957,15 @@ class NoteAppImpl extends RustOpaque implements NoteApp {
     name: name,
   );
 
+  Future<TaskListDto> renameTaskList({
+    required String id,
+    required String name,
+  }) => RustLib.instance.api.crateApiNoteNoteAppRenameTaskList(
+    that: this,
+    id: id,
+    name: name,
+  );
+
   /// 同步返回：搜索是纯内存扫描，Dart 侧需要在 build 里直接过滤。
   List<SearchHitDto> search({required String query, String? notebookId}) =>
       RustLib.instance.api.crateApiNoteNoteAppSearch(
@@ -2641,8 +2988,13 @@ class NoteAppImpl extends RustOpaque implements NoteApp {
   Future<CoreStatsDto> stats() =>
       RustLib.instance.api.crateApiNoteNoteAppStats(that: this);
 
-  Future<List<TaskDto>> tasks({String? parentId}) => RustLib.instance.api
-      .crateApiNoteNoteAppTasks(that: this, parentId: parentId);
+  Future<List<TaskListDto>> taskLists() =>
+      RustLib.instance.api.crateApiNoteNoteAppTaskLists(that: this);
+
+  Future<List<TaskDto>> tasks({String? listId, String? parentId}) => RustLib
+      .instance
+      .api
+      .crateApiNoteNoteAppTasks(that: this, listId: listId, parentId: parentId);
 
   Future<DocumentDto> toggleFavorite({required String id}) => RustLib
       .instance
@@ -2660,18 +3012,24 @@ class NoteAppImpl extends RustOpaque implements NoteApp {
 
   Future<TaskDto> updateTask({
     required String id,
+    String? listId,
     String? title,
     String? note,
     PriorityDto? priority,
     PlatformInt64? dueAt,
     required bool clearDue,
+    PlatformInt64? reminderAt,
+    required bool clearReminder,
   }) => RustLib.instance.api.crateApiNoteNoteAppUpdateTask(
     that: this,
     id: id,
+    listId: listId,
     title: title,
     note: note,
     priority: priority,
     dueAt: dueAt,
     clearDue: clearDue,
+    reminderAt: reminderAt,
+    clearReminder: clearReminder,
   );
 }

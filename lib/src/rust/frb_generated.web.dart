@@ -97,6 +97,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TaskDto> dco_decode_list_task_dto(dynamic raw);
 
   @protected
+  List<TaskListDto> dco_decode_list_task_list_dto(dynamic raw);
+
+  @protected
   NotebookDto dco_decode_notebook_dto(dynamic raw);
 
   @protected
@@ -128,6 +131,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TaskDto dco_decode_task_dto(dynamic raw);
+
+  @protected
+  TaskListDto dco_decode_task_list_dto(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -213,6 +219,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TaskDto> sse_decode_list_task_dto(SseDeserializer deserializer);
 
   @protected
+  List<TaskListDto> sse_decode_list_task_list_dto(SseDeserializer deserializer);
+
+  @protected
   NotebookDto sse_decode_notebook_dto(SseDeserializer deserializer);
 
   @protected
@@ -250,6 +259,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TaskDto sse_decode_task_dto(SseDeserializer deserializer);
+
+  @protected
+  TaskListDto sse_decode_task_list_dto(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -363,6 +375,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_task_dto(List<TaskDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_task_list_dto(
+    List<TaskListDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_notebook_dto(NotebookDto self, SseSerializer serializer);
 
   @protected
@@ -406,6 +424,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_task_dto(TaskDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task_list_dto(TaskListDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

@@ -67,7 +67,7 @@ fn search_is_sync_and_filtered() {
     let app = NoteApp::open(temp_db("search")).unwrap();
     let nb = app.notebooks()[0].clone();
     app.create_document(nb.id.clone(), "周报".into(), "本周进度".into(), None).unwrap();
-    app.create_task("写周报".into(), String::new(), PriorityDto::High, None, None)
+    app.create_task(None, "写周报".into(), String::new(), PriorityDto::High, None, None, None)
         .unwrap();
 
     let all = app.search("周报".into(), None);

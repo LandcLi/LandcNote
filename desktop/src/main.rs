@@ -89,7 +89,8 @@ fn search(state: State<'_, AppState>, query: String) -> CmdResult<Vec<core_note:
 
 #[tauri::command]
 fn list_tasks(state: State<'_, AppState>) -> CmdResult<Vec<Task>> {
-    Ok(lock(&state)?.tasks(None))
+    // 桌面端暂不区分清单，传 None 表示「全部清单下的根任务」。
+    Ok(lock(&state)?.tasks(None, None))
 }
 
 #[tauri::command]
