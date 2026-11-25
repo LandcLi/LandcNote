@@ -161,6 +161,93 @@ fn save_roundtrip_via_persist_layer() {
     assert_eq!(loaded.notebooks.len(), 2);
 }
 
+// ---------- 数据不丢失：截断/缺失 时的恢复 ----------
+
+fn store_with_extra(name: &str) -> NoteStore {
+    let mut store = NoteStore::bootstrap();
+    store.create_notebook(name.into(), None).unwrap();
+    store
+}
+
+/// 与 persist 内部的 backup_path 保持一致的命名规则（`<文件名>.bak`）
+fn backup_of(path: &std::path::Path) -> std::path::PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".bak");
+    path.with_file_name(name)
+}
+
+#[test]
+fn empty_main_file_recovers_from_backup() {
+    let path = temp_path("empty_recover");
+    let store = store_with_extra("工作");
+    persist::save(&path, &store).unwrap();
+    persist::save(&path, &store).unwrap(); // 第二次落盘才产生 .bak
+
+    // 模拟写入中断：主文件被截成 0 字节
+    std::fs::write(&path, b"").unwrap();
+
+    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    assert_eq!(
+        loaded.notebooks.len(),
+        2,
+        "空主文件应从 .bak 恢复，绝不能返回空库"
+    );
+    assert!(
+        std::fs::metadata(&path).unwrap().len() > 0,
+        "恢复后主文件应被重新写出"
+    );
+}
+
+#[test]
+fn empty_main_file_without_backup_errors_instead_of_wiping() {
+    let path = temp_path("empty_nobak");
+    std::fs::write(&path, b"").unwrap();
+
+    let err = persist::load_or_bootstrap(&path).expect_err("空文件且无备份时应报错");
+    assert!(err.to_string().contains("为空"), "实际：{err}");
+
+    let corrupt = path.with_extension("corrupt");
+    assert!(corrupt.exists(), "空文件应另存为 .corrupt 供排查");
+    let _ = std::fs::remove_file(corrupt);
+}
+
+#[test]
+fn missing_main_file_recovers_from_backup() {
+    let path = temp_path("missing_main");
+    let store = store_with_extra("工作");
+    persist::save(&path, &store).unwrap();
+    persist::save(&path, &store).unwrap();
+
+    // 模拟「旧文件已改名成 .bak，新文件还没就位」时进程被杀
+    std::fs::remove_file(&path).unwrap();
+
+    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    assert_eq!(loaded.notebooks.len(), 2, "主文件缺失时应从 .bak 恢复");
+    assert!(path.exists(), "恢复后主文件应重新出现");
+}
+
+#[test]
+fn empty_main_file_does_not_poison_backup() {
+    let path = temp_path("poison");
+    let store = store_with_extra("工作");
+    persist::save(&path, &store).unwrap();
+    persist::save(&path, &store).unwrap();
+    let backup = backup_of(&path);
+    let valid_backup_len = std::fs::metadata(&backup).map(|m| m.len()).unwrap_or(0);
+
+    // 主文件被截空后仍有代码路径会调 save（例如用户强行新建）
+    std::fs::write(&path, b"").unwrap();
+    let fresh = NoteStore::bootstrap();
+    persist::save(&path, &fresh).unwrap();
+
+    let after = std::fs::metadata(&backup).map(|m| m.len()).unwrap_or(0);
+    assert_eq!(
+        after, valid_backup_len,
+        "空的主文件不能覆盖掉还有效的备份"
+    );
+    assert_eq!(persist::load_or_bootstrap(&backup).unwrap().notebooks.len(), 2);
+}
+
 // ---------- v2：任务清单 ----------
 
 #[test]

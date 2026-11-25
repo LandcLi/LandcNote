@@ -14,6 +14,15 @@ use crate::store::NoteStore;
 
 pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
     if !path.exists() {
+        // 主文件不在、备份还在：说明上次替换中途失败（改名成功但换入失败，或进程被杀），
+        // 这时必须从备份恢复。直接 bootstrap 会把用户数据变成空库。
+        let backup = backup_path(path);
+        if backup.exists() {
+            if let Ok(store) = read_store(&backup) {
+                let _ = fs::copy(&backup, path);
+                return Ok(store);
+            }
+        }
         return Ok(NoteStore::bootstrap());
     }
     match read_store(path) {
@@ -40,7 +49,10 @@ pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
 fn read_store(path: &Path) -> CoreResult<NoteStore> {
     let raw = fs::read_to_string(path)?;
     if raw.trim().is_empty() {
-        return Ok(NoteStore::bootstrap());
+        // 空文件不等于「新资料库」：新库压根不会有文件（文件不存在才走 bootstrap）。
+        // 文件存在却为空，只可能是截断、掉电或磁盘写满，必须按损坏处理并交给上层试备份。
+        // 早先这里直接返回空库，用户看到空库后随手新建一条，就会把唯一好备份也覆盖掉。
+        return Err(CoreError::Decode("文件内容为空（疑似写入中断）".into()));
     }
     let store: NoteStore = serde_json::from_str(&raw)?;
     Ok(store)
@@ -56,12 +68,21 @@ pub fn save(path: &Path, store: &NoteStore) -> CoreResult<()> {
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, json.as_bytes())?;
 
-    // 旧文件先留一份备份，替换成功后备份保留一份，供 load_or_bootstrap 兜底。
+    // 旧版先「复制」成备份再删主文件；改成「改名」有两个好处：
+    //   1. 不做全量复制，大库也快；
+    //   2. 主文件从不出现「已删但新文件还没就位」的空窗——任一步失败，
+    //      要么 path 是旧的、要么 .bak 是完整的旧的，load 都能救回来。
+    // 注意不能拿空文件去覆盖 .bak：那会把最后一份好数据毁掉。
     if path.exists() {
         let backup = backup_path(path);
-        let _ = fs::copy(path, &backup);
-        // Windows 上 rename 不能覆盖已存在文件，先删再换
-        fs::remove_file(path)?;
+        // 空的主文件说明它本身已损坏，不能拿它顶掉可能还有效的旧备份。
+        let healthy = fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
+        if healthy {
+            let _ = fs::remove_file(&backup);
+            fs::rename(path, &backup)?;
+        } else {
+            fs::remove_file(path)?;
+        }
     }
     fs::rename(&tmp, path)?;
     Ok(())
