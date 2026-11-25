@@ -184,6 +184,9 @@ rust/target/
 desktop/target/
 **/*.rs.bk
 
+# 构建脚本的产物目录（tooling/build-android.sh）
+dist/
+
 # flutter_rust_bridge 生成物需要提交，不要忽略：
 #   rust/src/frb_generated.rs
 #   lib/src/rust/**
