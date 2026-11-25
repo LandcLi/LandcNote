@@ -196,14 +196,25 @@ class TodoService {
       ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
   }
 
+  /// 搜索任务：**匹配规则交给 core**（先 trim 查询词、大小写不敏感、标题 + 备注），
+  /// 这里只把命中的 id 映射回缓存实体。
+  ///
+  /// 早先是 Dart 侧自己 `contains` 过滤，和桌面端/CLI 的搜索语义对不上
+  /// （不 trim、不带片段、排序也不同），属于「同一条查询三端结果不一样」的重复实现。
+  /// `listId` 只是视图范围，不是搜索规则，所以仍在本地按清单筛。
   List<Task> searchTasks(String query, {String? listId}) {
-    if (query.isEmpty) return [];
-    final lowerQuery = query.toLowerCase();
-    return _tasks.where((t) {
-      if (listId != null && t.listId != listId) return false;
-      return t.title.toLowerCase().contains(lowerQuery) ||
-          t.description.toLowerCase().contains(lowerQuery);
-    }).toList(growable: false);
+    if (query.trim().isEmpty) return const [];
+    final app = _app;
+    if (app == null) return const [];
+    final results = <Task>[];
+    for (final hit in app.search(query: query, notebookId: null)) {
+      if (hit.kind != rust.SearchKindDto.task) continue;
+      final task = getTask(hit.id);
+      if (task == null) continue;
+      if (listId != null && task.listId != listId) continue;
+      results.add(task);
+    }
+    return results;
   }
 
   // ---------- 层级 ----------

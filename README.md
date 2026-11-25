@@ -39,7 +39,7 @@
 ```
 rust/
 ├── Cargo.toml          # workspace（note_ffi + core-note + note-cli）
-├── core-note/          # ★ 领域核心：模型 / 存储 / 持久化 / 搜索，纯 std
+├── core-note/          # ★ 领域核心：模型 / 存储 / 持久化 / 三向合并 / 搜索，纯 std
 ├── src/                # note_ffi：flutter_rust_bridge 绑定层（只做 DTO 转换）
 ├── note-cli/           # 命令行壳：调试与跨宿主验证
 └── tests/ffi.rs        # FFI 层测试
@@ -51,6 +51,8 @@ desktop/                # Tauri 2 桌面壳（独立 Cargo 项目，不拖慢 co
 
 rust_builder/           # cargokit：Flutter 构建时自动编译 Rust
 tooling/gen-bindings.sh # 重新生成 frb 绑定
+tooling/build-android.sh # 本地盘出包 + 自动清理
+tooling/verify.sh       # 一条命令验收（测试 + 静态检查 + ABI）
 
 lib/
 ├── core/data/services/ # Dart 薄壳：DTO -> 实体、内存快照、调用 core
@@ -73,8 +75,12 @@ lib/
 # Dart 依赖
 flutter pub get
 
-# Rust 测试（core 13 个 + FFI 7 个）
-cd rust && cargo test
+# 一条命令验收：Rust 测试 + Flutter 静态检查 + APK 的 ABI 校验
+bash tooling/verify.sh          # 全量（analyze 在网络盘上约 6 分钟）
+bash tooling/verify.sh --fast   # 跳过 analyze，只跑 Rust 测试与 ABI 校验
+
+# Rust 测试（core-note 53 + FFI 7 + CLI 1）
+cd rust && cargo test --workspace
 
 # 命令行冒烟
 cd rust && cargo run -p note-cli -- --db /tmp/t.json add 测试笔记
@@ -83,11 +89,15 @@ cd rust && cargo run -p note-cli -- --db /tmp/t.json list
 # 重新生成跨语言绑定（改动 rust/src/api/** 后必须跑）
 bash tooling/gen-bindings.sh
 
-# 运行 / 打包
-flutter run -d <device>
-flutter build apk --debug --target-platform android-arm64
+# 出包（同步到本地盘 → 构建 → 出包 → 自动清理中间产物）
+bash tooling/build-android.sh debug           # 只出 arm64-v8a
+bash tooling/build-android.sh debug --abi all # arm64-v8a + x86_64（模拟器可用）
+bash tooling/build-android.sh release
 
-# 桌面端（需 MSVC）
+# 运行
+flutter run -d <device>
+
+# 桌面端（走 gnu 工具链，不需要 MSVC）
 cd desktop && cargo run
 ```
 

@@ -1,0 +1,46 @@
+name: CI
+
+# 这个仓库的核心约束是「领域规则只有一份实现，三端共用」。改坏这条约束的成本很低
+# （比如在 Dart 里随手写一段本地过滤），所以每次 push 都跑一遍 Rust 测试与静态检查。
+on:
+  push:
+    branches: [main, feat/rust-core]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust core 测试
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # core-note 是纯 Rust、无平台依赖，桌面端 / CLI / Flutter 都引它，所以这一层
+      # 在 Linux 上跑得通，跑得快，也最能守住「规则只有一份」。
+      - name: cargo test --workspace
+        run: cargo test --workspace --locked
+
+  flutter:
+    name: Flutter 静态检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # 仓库里有既有的 deprecated / const 提示（info 级），不作为失败条件；
+      # warning 与 error 仍会让这一步红。
+      - run: flutter analyze --no-fatal-infos
