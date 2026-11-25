@@ -62,8 +62,10 @@ lib/
 ## 开发环境
 
 - Flutter SDK >= 3.3.0（Dart 3.3+）
-- Rust 1.x（宿主 `x86_64-pc-windows-gnu` 即可，无需 MSVC 编译 core）
-- Android 构建需 NDK；Windows 桌面构建需 MSVC（Tauri 与 Flutter Windows 都要）
+- Rust 1.x（`x86_64-pc-windows-gnu` 即可，core 与 Tauri 桌面端都不需要 MSVC）
+- Android 构建需 NDK；Flutter 的 **Windows** 桌面构建才需要 MSVC + CMake
+
+> 当前进度、三宿主验证矩阵、已知缺口与设备回来后的复验步骤，见 [HANDOVER.md](HANDOVER.md)。
 
 ## 常用命令
 
