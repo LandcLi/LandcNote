@@ -20,6 +20,7 @@
 | `7bf3baa` | 修 `strip_html` 吞字：正文里的孤立 `<` 不再吃掉后面内容；新增 `tests/edge.rs` |
 | `541f818` | 修 G2：`ndk.abiFilters` 收敛 ABI 到 `arm64-v8a` + `x86_64`，`armeabi-v7a` 不再打包 |
 | `f1a745f` | 修 G3：并发写改成「文件锁 + 三向合并」，后写不再整份覆盖先写；补 `NoteCore::refresh()` |
+| `792354d` | 任务搜索并入 core（Dart 侧不再本地过滤）；新增 `tooling/verify.sh` 与 GitHub Actions |
 
 Rust 测试：**62 项**（core-note 53 + FFI 7 + CLI 1 + doctest 1）。`cargo test --workspace` 全绿。
 
@@ -101,7 +102,7 @@ CLI                    ──► 直接 use core_note                      ─�
 | 文件夹三层嵌套 + 第 4 层拒绝 | ✅ | ✅ | ⬜ | 🟡 |
 | 文档 CRUD / 自动标题 | ✅ | ✅ | ✅ | 🟡 |
 | 收藏 / 最近文档 | ✅ | ⬜ | ⬜ | 🟡 |
-| 搜索（笔记 + 任务，带上下文） | ✅ | ✅ | ✅ | 🟡 |
+| 搜索（笔记 + 任务，带上下文） | ✅ | ✅ | ✅ | 🟡（任务搜索也已并入 core，原先的 Dart 本地过滤已删） |
 | 任务清单 CRUD + 级联删任务 | ✅ | ✅ | ✅ | 🟡 |
 | 任务 CRUD / 子任务 | ✅ | ✅ | ✅ | 🟡 |
 | 任务树层级上限 3 层 | ✅ | ⬜ | ✅（第 4 层被拒，UI 显示核心原文错误） | 🟡 |
@@ -118,6 +119,21 @@ CLI                    ──► 直接 use core_note                      ─�
 | **32 位 ARM（armeabi-v7a）** | — | — | — | ✅ 已主动裁掉，不再打包（32 位设备不再支持） |
 
 「🟡」的含义：Dart 侧已改为调 core、`flutter analyze` 0 error、APK 能出包，但没有任何一次真实点击验证。**这类不能算通过。**
+
+### 自动化验收：`tooling/verify.sh` + CI
+
+一条命令给出三类证据，不用记流程：
+
+```bash
+bash tooling/verify.sh          # 全量：Rust 62 项 + flutter analyze + 最新 APK 的 ABI 校验
+bash tooling/verify.sh --fast   # 跳过 analyze（网络盘上它要 4～6 分钟）
+```
+
+- 第 3 项检查的是「APK 里每个 ABI 都带 `libnote_ffi.so`、且没有 `armeabi-v7a`」——
+  这是 G2 那个坑的回归守卫。
+- `.github/workflows/ci.yml` 在 push 时跑前两项（Linux 上很快）。**CI 本身未跑过**：
+  本机到 GitHub 的连接当时不通，等网络恢复首次 push 后才能确认。
+- 脚本不覆盖真机行为（G1），也不覆盖桌面端 UI —— 别把它当「改造完成」的判据。
 
 ### 桌面端点验记录（2026-11-25，实际点击）
 
@@ -241,6 +257,9 @@ cd desktop && cargo build                # 走 gnu，不需要 MSVC（见 deskto
    结论用于它内部的每个冲突字段。**不是**整条记录覆盖 —— 双方改的是不同字段时两个改动都保留。
 7. **桌面端只做「读前自查」，没有文件监听/后台轮询**：窗口一直不动时，别人写的改动要等下一次
    操作才出现。真要做实时刷新，下一步是每 N 秒调一次 `refresh()` 或加文件监听。
+8. **`searchTasks` 的 `listId` 仍在 Dart 侧筛**：core 的搜索只按「标题 + 备注」匹配，没有清单维度；
+   「当前清单内搜索」是视图范围而不是搜索规则，留在本地筛不算第二份实现。
+   若以后要支持「跨清单按清单分组搜」，再把它挪进 core。
 
 ---
 
