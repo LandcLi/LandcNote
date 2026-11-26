@@ -1,0 +1,15 @@
+== 首次启动后应用私有目录的真实内容（V03） ==
+命令：adb shell run-as forever.landc.landcnote ls -l files/
+输出：
+total 8
+-rw------- 1 u0_a177 u0_a177 24 2026-11-26 17:18 profileInstalled
+
+结论：首次冷启动后 files/ 下**没有** landc_note.json。
+因此「初始 JSON 快照」（json/00-before.json）在本轮不存在，无法提供；
+第一份快照只能是首次写操作之后的 json/after-V04.json。
+
+原因（只读核对，未改动）：
+  rust/core-note/src/persist.rs 的 load_or_bootstrap 在文件不存在时
+  只返回 NoteStore::bootstrap() 的内存态，**不落盘**；
+  真正的写文件发生在第一次写操作（create_document 等）之后。
+  → core 是「懒落盘」语义，不是「启动即建库」。

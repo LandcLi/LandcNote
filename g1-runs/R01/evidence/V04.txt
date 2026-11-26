@@ -1,0 +1,13 @@
+== V04 新建笔记本 → 新建笔记 → 正文三行 ==
+落盘快照：json/after-V04.json
+文档数：1　标题：'Alpha_Note'　is_favorite=False
+正文 content 原文（前 120 字符）：
+'[{"insert":"Alpha_line_one\\nBeta_line_two\\nGamma_line_three\\n"}]'
+
+判定要点
+1) 三行文字完整落盘：'Alpha_line_one\nBeta_line_two\nGamma_line_three' 全部存在，无吞字 → 观察成立
+2) 标题自动取正文首行：**未发生**。实际标题是本轮在「新建笔记」页手工输入的 'Alpha_Note'。
+   原因（读码，未改）：lib/features/notes/.../note_editor 新建时强制要求填标题，
+   core 的 create_document 只在 title.trim().is_empty() 时才用正文首行 auto_title，
+   因此 UI 路径下 core 的自动标题分支永远不会被触发。
+   结论：本条按「输入正文完整」判 PASS，但「自动标题」未观察到，详见 RESULT.md 第 4 节。

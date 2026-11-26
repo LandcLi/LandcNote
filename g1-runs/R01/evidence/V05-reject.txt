@@ -1,0 +1,14 @@
+== V05 第 4 层文件夹（下面是当时第 3 层分组「F3」菜单的原始语义树） ==
+(723, 609, 1017, 735)      android.widget.Button      '新建笔记'
+(723, 735, 1017, 861)      android.widget.Button      '重命名'
+(723, 861, 1017, 987)      android.widget.Button      '删除'
+(0, 0, 1080, 2337)         android.view.View          '关闭菜单'
+
+== 观察结论 ==
+1) 前 3 层建成了：F1 → F2（parent=F1）→ F3（parent=F2），见 json/after-V05.json
+2) 第 3 层分组 F3 的菜单只有「新建笔记 / 重命名 / 删除」，**没有「新建子分组」**。
+   也就是说客户端预判（notebook_detail_page.dart 的 _canCreateFolder）直接不给出入口，
+   core 根本不会被调用 → 没有弹出 core 的
+   「参数错误：已达到最大层级限制（3层）」原文。
+3) 因此「被拒绝」是观察到了，但「UI 显示 core 原文」这一硬要求没有观察到。
+   这正是 G1 判据 J2 形态 A 缺失的原因，按 FAIL 记，不计 PASS。

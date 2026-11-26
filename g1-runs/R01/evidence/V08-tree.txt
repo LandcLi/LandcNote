@@ -1,0 +1,26 @@
+== V08 清单 / 任务 / 子任务 ==
+操作：待办页右上「+」→ 新建任务 P_Task；P_Task 行「显示菜单」→「添加子任务」→ 新建 C_Sub
+
+落盘结果（json/after-V08.json）
+  '来自 CLI 的任务' id=tk_1795714489082_7  parent_id=None
+  'P_Task'          id=tk_1795714842257_8  parent_id=None
+  'C_Sub'           id=tk_1795714960767_9  parent_id=tk_1795714842257_8
+→ 清单、任务、子任务三个层级的数据都建成了，parent_id 关系正确，core 接受并落盘
+
+UI 呈现：**失败**。列表页只显示两行根任务（'来自 CLI 的任务'、'P_Task'），
+  - C_Sub 不显示
+  - P_Task 行既无展开箭头，也点不开
+  截图 evidence/V08.png；同一时刻的语义树里 P_Task 行只有 CheckBox + 「显示菜单」两个可点节点。
+
+根因（只读定位，未改动）
+  lib/core/data/services/todo_service.dart:39
+      final items = await app.tasks();          // 两个可选参数都没传
+  lib/src/rust/api/note.dart:110
+      Future<List<TaskDto>> tasks({String? listId, String? parentId});
+  rust/core-note/src/store.rs:735-741  filter_tasks(list_id, parent_id)
+      过滤条件是 t.parent_id.as_deref() == parent_id
+  ⇒ 不传 parent_id 等于「只要根任务」，子任务永远进不了 Dart 侧缓存 _tasks；
+    lib/features/todos/presentation/pages/todos_page.dart:231 的
+    hasChildren = getChildTasks(task.id).isNotEmpty 因此恒为 false，展开箭头不渲染。
+  一句话：FFI 的 tasks() 语义是「按父级取一层」，Dart 侧当成「取全量」用了。
+  对比：文件夹用 child_folders(notebook_id, parent_id) 逐层取，所以 V05 的三层文件夹能正常显示。

@@ -1,0 +1,12 @@
+== V07 搜索「Gamma」（只出现在 Alpha_Note 正文里的词） ==
+
+搜索框输入 Gamma 后，命中结果（uiautomator 语义树 + 截图 evidence/V07.png）：
+  标题行：Alpha_Note
+  副行  ：默认笔记本 · [{"insert":"Alpha_line_one\nBeta_line_…
+
+命中判定：成立（关键词 Gamma 未出现在标题、只出现在正文第三行，仍能命中该笔记）
+
+缺陷：上下文片段（snippet）没有剥离 Quill 的富文本 JSON，直接把
+  [{"insert":"Alpha_line_one\nBeta_line_…
+  这样的原始串显示给了用户。core 的 search 返回的 snippet 是原文切片，
+  显示前应由 UI 把 Delta JSON 解成纯文本，Dart 侧未做这一步。

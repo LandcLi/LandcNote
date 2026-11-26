@@ -1,0 +1,6 @@
+== V14 force-stop → 重启，数据是否还在 ==
+重启前 json/before-V14-restart.json：notebooks=1 folders=3 documents=1 task_lists=1 tasks=3
+重启后 json/after-V14.json     ：notebooks=1 folders=3 documents=1 task_lists=1 tasks=3
+两份 JSON 内容完全一致（深比较 True）
+tasks = ['来自 CLI 的任务', 'P_Task', 'C_Sub']
+→ 落盘成立，不是内存态

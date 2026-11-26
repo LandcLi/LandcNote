@@ -1,0 +1,17 @@
+== note-cli lists ==
+* 默认列表（顶层 1 项）
+
+== note-cli tasks ==
+默认列表（默认）
+  未完成 2 项
+  [ ] Task_A  !!紧急  截止 2026-11-01 08:00（已逾期）
+    [ ] Task_B
+
+== note-cli list (notebooks/docs) ==
+📓 默认笔记本
+  📁 F1
+  📄 Alpha_Note  [doc_1795713667480_1]
+
+== note-cli stats ==
+笔记本 1｜文件夹 3｜文档 1｜任务 2（未完成 2）
+资料库：g1-runs/R01/json/16-phone-written.json

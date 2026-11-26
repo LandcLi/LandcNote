@@ -1,0 +1,50 @@
+== 本轮实际装机运行的 APK（下列数据从设备上回读核对过，不是本地文件猜的）==
+device path : /data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk
+sha256      : 550bad6b5682b6505c953381b5dc1bff320764cb26bb65c8746be1a340e814ac
+size (bytes): 80130405  (约 76.4 MiB)
+校验方式    : adb root 后 `adb shell sha256sum <base.apk>`，与本机产物的 sha256 逐字相同
+安装时间    : 2026-11-26 17:17:59（设备时区 UTC）= 2026-11-27 01:17:59 +08:00
+
+== 包内 lib/*.so 全量清单 ==
+（命令：unzip -l base.apk | grep 'lib/.*\.so'，对从设备回读的那份包执行）
+    98080  lib/arm64-v8a/libdartjni.so
+  3112800  lib/arm64-v8a/libnote_ffi.so
+    57636  lib/armeabi-v7a/libdartjni.so
+  1647904  lib/armeabi-v7a/libnote_ffi.so
+   100336  lib/x86_64/libdartjni.so
+ 38358960  lib/x86_64/libflutter.so
+  3589432  lib/x86_64/libnote_ffi.so
+
+== ⚠ 必须让甲方知道的三点偏离（不是笔误，是构建环境所限）==
+
+1) 这份包只有 x86_64 带 Flutter 引擎。
+   lib/arm64-v8a 与 lib/armeabi-v7a 里只有 libnote_ffi.so + libdartjni.so，**没有 libflutter.so**。
+   也就是说：这份 APK 装到真机（arm64-v8a）上会在启动时因找不到 libflutter.so 而崩，
+   只能在本轮的 x86_64 模拟器上跑。
+   原因：docs 5.3 的 `flutter build apk --debug` 在本机走不通（详见 RESULT.md 第 5 节），
+   实际用的是限定单平台构建：
+     ./gradlew assembleDebug \
+        -Pandroid.builtInKotlin=true \
+        -Ptarget-platform=android-x64 \
+        -PlandcnoteAbis=x86_64
+   `-Ptarget-platform=android-x64` 让 Flutter 插件只拷 x86_64 的引擎 so，
+   而 cargokit 仍按 landcnoteAbis 编 Rust 库；两个参数不同步就出现了上面的半残目录
+   ——这正是 G1 文档 5.3 那条警告描述的坑，只是这次是反方向（引擎缺，Rust 有）。
+
+2) 与文档期望「无 lib/armeabi-v7a」不符：本包里 armeabi-v7a 有 libnote_ffi.so 与 libdartjni.so。
+   该 ABI 本轮既没装也没跑，属于无用体积，但不影响本轮结论。
+
+3) 构建产物目录里还有一份更晚生成的包（未装机、未验证，仅说明 fat 包可达）：
+   path   : build/app/outputs/flutter-apk/app-debug.apk
+   sha256 : 5e6fa2c210a3fe1832eda07019b8f669aafb4f1a6482624d5caaff08e7fc36c3
+   size   : 187304933 bytes (2026-11-27 01:23:17 生成)
+   lib/*.so：arm64-v8a / armeabi-v7a / x86_64 三套都同时有 libflutter.so 与 libnote_ffi.so
+   → 说明「三 ABI 完整包」在本机是能出的，只是本轮 V01–V17 全部基于上面那份 80MB 包跑完，
+     这份 187MB 包没有装过、没有验过，不能作为证据。（且它仍含 armeabi-v7a）
+
+== 本机为出包做的、不进仓库的临时改动 ==
+D:/LandC/pub-cache/hosted/pub.dev/ 下三个第三方插件的 android/build.gradle 被临时 patch
+（quill_native_bridge_android-0.0.1+2、jni-1.2.1、jni_flutter-1.1.0）：
+  注释掉 apply plugin: "kotlin-android"、compileSdk 改成 compileSdkVersion、删掉 kotlinOptions 块。
+原因是 AGP 9.3.1 + 内置 Kotlin 与这些插件的老写法不兼容。
+仓库内文件**一个都没改**（git status 只有 g1-runs/ 未跟踪）。

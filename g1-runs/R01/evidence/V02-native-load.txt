@@ -1,0 +1,291 @@
+== J1 硬证据：三个 .so 确实被映射进 App 进程 ==
+采集时点：测试包冷启动完成后（pid 9935）
+方法：adb root 后 `cat /proc/<pid>/maps`，再与 APK 内各 .so 在 zip 中的字节区间比对
+（APK 内 .so 均为 method=0 存储，fileoff 可直接定位到具体 .so）
+
+  进程内可执行段 fileoff   落在哪个 .so 的 zip 区间                     命中
+  0x007e4000           lib/x86_64/libdartjni.so   0x007e2556-0x007fad46   ✔
+  0x00800000           lib/x86_64/libflutter.so   0x007fc826-0x02c917d6   ✔
+  0x02d8f000           lib/x86_64/libnote_ffi.so  0x02c94fe7-0x0300151f   ✔ ← Rust 库已被加载
+
+原始 maps 行（r-xp 段，path 均为 base.apk 内的未压缩 so）：
+
+7eccc5903000-7eccc5b58000 r-xp 02d8f000 fe:22 81979                      /data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk
+7ecccec14000-7ecccec2c000 r-xp 007e4000 fe:22 81979                      /data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk
+7eccd3824000-7eccd5c2e000 r-xp 00800000 fe:22 81979                      /data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk
+
+== 判定 ==
+libnote_ffi.so 在进程里存在可执行映射，即 Rust 动态库加载成功（J1 的第一要素成立）。
+配合 evidence/V02-logcat-boot.txt 中 0 处 UnsatisfiedLinkError / Failed to load native library /
+cannot locate symbol / Rust panic / frb 异常，以及 V16/V17 里 core 能真实读写同一份 JSON，
+可以确认 frb 初始化与 core 调用链是通的。
+
+== 本次冷启动的完整 logcat（adbd 已 root） ==
+--------- beginning of main
+11-26 17:46:02.446  9766  9792 D EGL_emulation: app_time_stats: avg=501.25ms min=500.57ms max=501.94ms count=2
+--------- beginning of system
+11-26 17:46:02.462   525  1981 I ActivityManager: Force stopping forever.landc.landcnote appid=10177 user=0: from pid 9921
+11-26 17:46:02.466   525  1981 I ActivityManager: Killing 9766:forever.landc.landcnote/u0a177 (adj 0): stop forever.landc.landcnote due to from pid 9921
+11-26 17:46:02.470   525   557 I libprocessgroup: Successfully killed process cgroup uid 10177 pid 9766 in 0ms
+11-26 17:46:02.471   525  1981 W ActivityTaskManager: Force removing ActivityRecord{60c1eb8 u0 forever.landc.landcnote/.MainActivity} t427 f}}: app died, no saved state
+11-26 17:46:02.479   525  1981 W InputManager-JNI: Input channel object 'da09ba9 forever.landc.landcnote/forever.landc.landcnote.MainActivity (client)' was disposed without first being removed with the input manager!
+11-26 17:46:02.496   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c8230
+11-26 17:46:02.496   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c8230
+11-26 17:46:02.521  4083  4180 E OpenGLRenderer: Unable to match the desired swap behavior.
+--------- beginning of kernel
+11-26 17:46:02.521     0     0 I binder  : undelivered transaction 1072102, process died.
+11-26 17:46:02.532  1399  1941 I AiAiEcho: Predicting[0]: 
+11-26 17:46:02.532  1399  1941 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+11-26 17:46:02.533   525  1452 W AppSearchIcing: icing-search-engine.cc:217: Error: 5, Message: Document (com.google.android.googlequicksearchbox$OneSearchZeroStateGoogleSuggestions/default, zp) not found.
+11-26 17:46:02.533  1399  1941 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface lockscreen with targets# 0
+11-26 17:46:02.540   358   358 E BpTransactionCompletedListener: Failed to transact (-32)
+11-26 17:46:02.540   358   358 E BpTransactionCompletedListener: Failed to transact (-32)
+11-26 17:46:02.543  1399  1941 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface home with targets# 0
+11-26 17:46:02.544  1399  1941 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface media_data_manager with targets# 0
+11-26 17:46:02.547  1107  1528 E OpenGLRenderer: Unable to match the desired swap behavior.
+11-26 17:46:02.550   312   312 I Zygote  : Process 9766 exited due to signal 9 (Killed)
+11-26 17:46:02.569   525  1980 V ActivityManager: Got obituary of 9766:forever.landc.landcnote
+11-26 17:46:02.572   525   547 V WindowManager: Unknown focus tokens, dropping reportFocusChanged
+11-26 17:46:02.576  1457  1457 I GsaVoiceInteractionSrv: Handling ACTION_START_HOTWORD
+11-26 17:46:02.577  1457  1723 I GsaVoiceInteractionSrv: disregardVoiceMatch: false
+11-26 17:46:02.580   869   869 D CarrierSvcBindHelper: onHandleForceStop: [forever.landc.landcnote]
+11-26 17:46:02.581   869   869 D CarrierSvcBindHelper: No carrier app for: 0
+11-26 17:46:02.584   792  1007 D BtGatt.ScanManager: uid 10119 isForeground true scanMode -1
+11-26 17:46:02.585   792  1007 D BtGatt.ScanManager: uid 10119 isForeground true scanMode -1
+11-26 17:46:02.585   525   547 W ActivityManager: setHasOverlayUi called on unknown pid: 9766
+11-26 17:46:02.597  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.onFinishInputView():2241 
+11-26 17:46:02.600  1107  1608 D OneSearchSuggestProvider: Created the binder channel successfully for end point service =com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService , mChannel=Q0{delegate=L0{logId=37, target=directaddress:///AndroidComponentAddress%5BIntent%20%7B%20act=grpc.io.action.BIND%20cmp=com.google.android.googlequicksearchbox/com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService%20%7D%5D}} , mOneSearchConnection=y1.J@bf95022
+11-26 17:46:02.608   712   712 D SsMediaDataProvider: Forwarding Smartspace updates []
+11-26 17:46:02.609  4083  4083 I A       : Created gRPC endpoint to "search" for service class com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService
+11-26 17:46:02.597     0     0 I binder  : 1358:1358 transaction failed 29189/-22, size 104-0 line 3191
+11-26 17:46:02.621  1358  1358 I KeyboardWrapper: KeyboardWrapper.consumeEvent():275 Skip consuming an event as current keyboard is deactivated (state=0, keyboard existence=true)
+11-26 17:46:02.621  1358  1358 I VoiceInputManagerWrapper: VoiceInputManagerWrapper.shutdown():77 shutdown()
+11-26 17:46:02.623  1358  1358 I AndroidIME: AbstractIme.onDeactivate():207 LatinIme.onDeactivate()
+11-26 17:46:02.612     0     0 I binder  : 1358:1358 transaction failed 29189/-22, size 136-0 line 3191
+11-26 17:46:02.651  1358  2284 D EGL_emulation: app_time_stats: avg=9717.39ms min=2.67ms max=73990.52ms count=8
+11-26 17:46:02.651   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:02.676   712   979 D EGL_emulation: app_time_stats: avg=2646.23ms min=2646.23ms max=2646.23ms count=1
+11-26 17:46:02.687  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.onFinishInput():3227 
+11-26 17:46:02.688  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 0, unlocked = true
+11-26 17:46:02.689  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.google.android.apps.nexuslauncher fieldId=-1 fieldName=null extras=null}, false)
+11-26 17:46:02.689  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.shouldHideHeaderOnInitialState():4008 ShouldHideHeaderOnInitialState = false
+11-26 17:46:02.689  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 2, unlocked = true
+11-26 17:46:02.707   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c7bd0
+11-26 17:46:02.748  4083  4167 I A       : GMSCore Auth returned 0 accounts.
+11-26 17:46:02.748  4083  4167 I A       : GoogleOwnersProvider returned 0 accounts.
+11-26 17:46:02.760   712   979 D EGL_emulation: app_time_stats: avg=1857.69ms min=2.77ms max=75967.16ms count=41
+11-26 17:46:02.890   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c70f0
+11-26 17:46:03.257   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c9490
+11-26 17:46:03.290   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:03.290   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:03.423   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:03.765   712   979 D EGL_emulation: app_time_stats: avg=6.24ms min=1.85ms max=26.89ms count=59
+11-26 17:46:03.887   525  1990 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=forever.landc.landcnote/.MainActivity} from uid 0
+11-26 17:46:03.888   525  1990 D CompatibilityChangeReporter: Compat change id reported: 265464455; UID 10177; state: DISABLED
+11-26 17:46:03.888   525  1990 D CompatibilityChangeReporter: Compat change id reported: 265452344; UID 10177; state: DISABLED
+11-26 17:46:03.889   525  1990 D CompatibilityChangeReporter: Compat change id reported: 266124927; UID 10177; state: DISABLED
+11-26 17:46:03.889   525  1990 D CompatibilityChangeReporter: Compat change id reported: 265451093; UID 10177; state: DISABLED
+11-26 17:46:03.889   525  1990 D CompatibilityChangeReporter: Compat change id reported: 265456536; UID 10177; state: DISABLED
+11-26 17:46:03.889   525  1990 D CompatibilityChangeReporter: Compat change id reported: 255940284; UID 10177; state: DISABLED
+11-26 17:46:03.889   525  1990 D CompatibilityChangeReporter: Compat change id reported: 236283604; UID 10177; state: DISABLED
+11-26 17:46:03.890   525  1990 D CompatibilityChangeReporter: Compat change id reported: 263959004; UID 10177; state: DISABLED
+11-26 17:46:03.890   525  1990 D CompatibilityChangeReporter: Compat change id reported: 264304459; UID 10177; state: DISABLED
+11-26 17:46:03.890   525  1990 D CompatibilityChangeReporter: Compat change id reported: 264301586; UID 10177; state: DISABLED
+11-26 17:46:03.890   525  1990 D CompatibilityChangeReporter: Compat change id reported: 254631730; UID 10177; state: DISABLED
+11-26 17:46:03.891   525  1990 D CompatibilityChangeReporter: Compat change id reported: 273509367; UID 10177; state: DISABLED
+11-26 17:46:03.891   525  1990 D CompatibilityChangeReporter: Compat change id reported: 263259275; UID 10177; state: DISABLED
+11-26 17:46:03.891   525  1990 D CompatibilityChangeReporter: Compat change id reported: 194480991; UID 10177; state: ENABLED
+11-26 17:46:03.892   525  1990 D CompatibilityChangeReporter: Compat change id reported: 174042980; UID 10177; state: DISABLED
+11-26 17:46:03.894   525  1990 D CompatibilityChangeReporter: Compat change id reported: 184838306; UID 10177; state: DISABLED
+11-26 17:46:03.895   525  1990 D CompatibilityChangeReporter: Compat change id reported: 185004937; UID 10177; state: DISABLED
+11-26 17:46:03.895   525  1990 D CompatibilityChangeReporter: Compat change id reported: 181136395; UID 10177; state: DISABLED
+11-26 17:46:03.895   525  1990 D CompatibilityChangeReporter: Compat change id reported: 174042936; UID 10177; state: DISABLED
+11-26 17:46:03.896   525  1990 D CompatibilityChangeReporter: Compat change id reported: 197654537; UID 10177; state: ENABLED
+11-26 17:46:03.897   525  1990 D CompatibilityChangeReporter: Compat change id reported: 205907456; UID 10177; state: ENABLED
+11-26 17:46:03.907   712   979 W Parcel  : Expecting binder but got null!
+11-26 17:46:03.911   525   547 D CompatibilityChangeReporter: Compat change id reported: 135634846; UID 10177; state: DISABLED
+11-26 17:46:03.912   525   556 D CompatibilityChangeReporter: Compat change id reported: 143937733; UID 10177; state: ENABLED
+11-26 17:46:03.918   712   949 D SplashScreenView: Build android.window.SplashScreenView{230af5a V.E...... ......ID 0,0-0,0}
+11-26 17:46:03.918   712   949 D SplashScreenView: Icon: view: android.widget.ImageView{dc4458b V.ED..... ......I. 0,0-0,0 #10204dd android:id/splashscreen_icon_view} drawable: com.android.wm.shell.startingsurface.SplashscreenIconDrawableFactory$ImmobileIconDrawable@e442668 size: 420
+11-26 17:46:03.918   712   949 D SplashScreenView: Branding: view: android.view.View{3283a81 G.ED..... ......I. 0,0-0,0 #10204dc android:id/splashscreen_branding_view} drawable: null size w: 0 h: 0
+11-26 17:46:03.922   525  1990 D CompatibilityChangeReporter: Compat change id reported: 168419799; UID 10177; state: DISABLED
+11-26 17:46:03.922   525  1990 D CompatibilityChangeReporter: Compat change id reported: 273564678; UID 10177; state: DISABLED
+11-26 17:46:03.922   312   312 D Zygote  : Forked child process 9935
+11-26 17:46:03.927   525   556 I ActivityManager: Start proc 9935:forever.landc.landcnote/u0a177 for next-top-activity {forever.landc.landcnote/forever.landc.landcnote.MainActivity}
+11-26 17:46:03.933   525  1990 D CoreBackPreview: Window{c599ad4 u0 Splash Screen forever.landc.landcnote}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@9964fc3, mPriority=0}
+11-26 17:46:03.944  9935  9935 I landc.landcnote: Late-enabling -Xcheck:jni
+11-26 17:46:03.952  1107  1528 D EGL_emulation: app_time_stats: avg=162.15ms min=4.20ms max=1157.90ms count=8
+11-26 17:46:03.960   712   979 E OpenGLRenderer: Unable to match the desired swap behavior.
+11-26 17:46:04.001  9935  9935 I landc.landcnote: Using CollectorTypeCC GC.
+11-26 17:46:04.002  9935  9935 W landc.landcnote: Unexpected CPU variant for x86: x86_64.
+11-26 17:46:04.002  9935  9935 W landc.landcnote: Known variants: atom, sandybridge, silvermont, kabylake, default
+11-26 17:46:04.005  1457  1457 I GsaVoiceInteractionSrv: Handling ACTION_STOP_HOTWORD
+11-26 17:46:04.019  9067  9076 I adbd    : jdwp connection from 9935
+11-26 17:46:04.063  9935  9935 I ActivityThread: Relaunch all activities: onCoreSettingsChange
+11-26 17:46:04.064  9935  9935 D CompatibilityChangeReporter: Compat change id reported: 171979766; UID 10177; state: ENABLED
+11-26 17:46:04.077  9935  9935 D nativeloader: Configuring classloader-namespace for other apk /system_ext/framework/androidx.window.extensions.jar. target_sdk_version=36, uses_libraries=ALL, library_path=/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/lib/x86_64:/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/forever.landc.landcnote
+11-26 17:46:04.079  9935  9935 D nativeloader: Configuring classloader-namespace for other apk /system_ext/framework/androidx.window.sidecar.jar. target_sdk_version=36, uses_libraries=ALL, library_path=/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/lib/x86_64:/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/forever.landc.landcnote
+11-26 17:46:04.080  9935  9935 W ziparchive: Unable to open '/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.dm': No such file or directory
+11-26 17:46:04.080  9935  9935 W ziparchive: Unable to open '/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.dm': No such file or directory
+11-26 17:46:04.123   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:04.186  9935  9935 D nativeloader: Configuring classloader-namespace for other apk /data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/lib/x86_64:/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/forever.landc.landcnote
+11-26 17:46:04.197  9935  9935 V GraphicsEnvironment: ANGLE Developer option for 'forever.landc.landcnote' set to: 'default'
+11-26 17:46:04.198  9935  9935 V GraphicsEnvironment: ANGLE GameManagerService for forever.landc.landcnote: false
+11-26 17:46:04.198  9935  9935 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
+11-26 17:46:04.201  9935  9935 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+11-26 17:46:04.201  9935  9935 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+11-26 17:46:04.243  9935  9957 D libEGL  : loaded /vendor/lib64/egl/libEGL_emulation.so
+11-26 17:46:04.245  9935  9957 D libEGL  : loaded /vendor/lib64/egl/libGLESv1_CM_emulation.so
+11-26 17:46:04.247  9935  9957 D libEGL  : loaded /vendor/lib64/egl/libGLESv2_emulation.so
+11-26 17:46:04.286  9935  9960 I ResourceExtractor: Found extracted resources res_timestamp-1-1795713479255
+11-26 17:46:04.288  9935  9959 D FlutterJNI: Beginning load of flutter...
+11-26 17:46:04.298  9935  9959 D FlutterJNI: flutter (null) was loaded normally!
+11-26 17:46:04.334  9935  9935 W landc.landcnote: Accessing hidden method Landroid/window/BackEvent;->getTouchX()F (blocked, linking, denied)
+11-26 17:46:04.334  9935  9935 W landc.landcnote: Accessing hidden method Landroid/window/BackEvent;->getTouchY()F (blocked, linking, denied)
+11-26 17:46:04.334  9935  9935 W landc.landcnote: Accessing hidden method Landroid/window/BackEvent;->getProgress()F (blocked, linking, denied)
+11-26 17:46:04.334  9935  9935 W landc.landcnote: Accessing hidden method Landroid/window/BackEvent;->getSwipeEdge()I (blocked, linking, denied)
+11-26 17:46:04.334  9935  9935 W landc.landcnote: Accessing hidden method Landroid/window/BackEvent;->getProgress()F (blocked, linking, denied)
+11-26 17:46:04.334  9935  9935 W landc.landcnote: Accessing hidden method Landroid/window/BackEvent;->getSwipeEdge()I (blocked, linking, denied)
+11-26 17:46:04.350  9935  9935 W landc.landcnote: type=1400 audit(0.0:34): avc: denied { read } for name="max_map_count" dev="proc" ino=73080 scontext=u:r:untrusted_app:s0:c177,c256,c512,c768 tcontext=u:object_r:proc_max_map_count:s0 tclass=file permissive=0 app=forever.landc.landcnote
+11-26 17:46:04.385  9935  9962 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_native_sync_v3 ANDROID_EMU_native_sync_v4 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_YUV_Cache ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_sync_buffer_data ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_multi_configs GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_1 
+11-26 17:46:04.412  9935  9962 D EGL_emulation: eglCreateContext: 0x7ecdd89a9310: maj 3 min 1 rcv 4
+11-26 17:46:04.433  9935  9962 D EGL_emulation: eglCreateContext: 0x7ecdd89a7f90: maj 3 min 1 rcv 4
+11-26 17:46:04.446  9935  9962 D EGL_emulation: eglMakeCurrent: 0x7ecdd89a7f90: ver 3 1 (tinfo 0x7ecffac24080) (first time)
+11-26 17:46:04.459  9935  9962 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(104)] Using the Impeller rendering backend (OpenGLES).
+11-26 17:46:04.474  9935  9963 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_native_sync_v3 ANDROID_EMU_native_sync_v4 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_YUV_Cache ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_sync_buffer_data ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_multi_configs GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_1 
+11-26 17:46:04.482  9935  9963 D EGL_emulation: eglMakeCurrent: 0x7ecdd89a7f90: ver 3 1 (tinfo 0x7ecffac24100) (first time)
+11-26 17:46:04.569  9935  9969 I flutter : The Dart VM service is listening on http://127.0.0.1:43457/rYh45pj1zWE=/
+11-26 17:46:04.662  4083  4167 W A       : GetSuggestions failed
+11-26 17:46:04.662  4083  4167 W A       : com.google.common.util.concurrent.dv: Timed out: h@f553d69[status=PENDING, setFuture=[h@83753ee[status=PENDING, setFuture=[h@335708f[status=PENDING, info=[inputFuture=[h@3a6af1c[status=PENDING, info=[inputFuture=[kotlinx.coroutines.d.b@2fb4725[status=PENDING, delegate=[SettableFuture@48c0fa[status=PENDING]]]], function=[propagating=[com.google.android.apps.search.googleapp.search.suggest.sources.a.aj@52286ab]]]]], function=[propagating=[com.google.android.apps.search.googleapp.search.suggest.sources.a.be@7fda108]]]]]]]]
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: Unable to get suggestions from AGA
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: io.grpc.StatusRuntimeException: UNKNOWN
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at k2.c.o(Unknown Source:72)
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at io.grpc.internal.l.b(Unknown Source:32)
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at io.grpc.internal.l.a(Unknown Source:14)
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at io.grpc.internal.x.run(Unknown Source:6)
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at io.grpc.internal.H1.run(Unknown Source:16)
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)
+11-26 17:46:04.663  1107  9927 E OneSearchSuggestProvider: 	at java.lang.Thread.run(Thread.java:1012)
+11-26 17:46:04.780   712   979 D EGL_emulation: app_time_stats: avg=19.08ms min=2.11ms max=96.47ms count=39
+11-26 17:46:04.881  9935  9935 E landc.landcnote: Invalid ID 0x00000000.
+11-26 17:46:04.941  9935  9935 W landc.landcnote: Accessing hidden method Landroid/view/accessibility/AccessibilityNodeInfo;->getSourceNodeId()J (unsupported,test-api, reflection, allowed)
+11-26 17:46:04.941  9935  9935 W landc.landcnote: Accessing hidden method Landroid/view/accessibility/AccessibilityRecord;->getSourceNodeId()J (unsupported, reflection, allowed)
+11-26 17:46:04.941  9935  9935 W landc.landcnote: Accessing hidden field Landroid/view/accessibility/AccessibilityNodeInfo;->mChildNodeIds:Landroid/util/LongArray; (unsupported, reflection, allowed)
+11-26 17:46:04.941  9935  9935 W landc.landcnote: Accessing hidden method Landroid/util/LongArray;->get(I)J (unsupported, reflection, allowed)
+11-26 17:46:04.959  9935  9935 D FlutterRenderer: Width is zero. 0,0
+11-26 17:46:04.967  9935  9935 D CompatibilityChangeReporter: Compat change id reported: 237531167; UID 10177; state: DISABLED
+11-26 17:46:04.972  9935  9956 W Parcel  : Expecting binder but got null!
+11-26 17:46:04.976   525  1968 D CoreBackPreview: Window{900ca59 u0 forever.landc.landcnote/forever.landc.landcnote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@d3a9eff, mPriority=0}
+11-26 17:46:05.123   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:05.123   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:05.123   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:05.123   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:05.123   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:05.386  9935  9935 I Choreographer: Skipped 68 frames!  The application may be doing too much work on its main thread.
+11-26 17:46:05.497  9935  9935 D FlutterRenderer: Width is zero. 0,0
+11-26 17:46:05.503  9935  9935 D FlutterJNI: Sending viewport metrics to the engine.
+11-26 17:46:05.509  9935  9956 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_native_sync_v3 ANDROID_EMU_native_sync_v4 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_YUV_Cache ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_sync_buffer_data ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_multi_configs GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_1 
+11-26 17:46:05.509  9935  9956 W OpenGLRenderer: Failed to choose config with EGL_SWAP_BEHAVIOR_PRESERVED, retrying without...
+11-26 17:46:05.510  9935  9956 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+11-26 17:46:05.512   154   154 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+11-26 17:46:05.513  9935  9962 I Gralloc4: mapper 4.x is not supported
+11-26 17:46:05.544  9935  9956 D EGL_emulation: eglCreateContext: 0x7ecdd89a93d0: maj 3 min 1 rcv 4
+11-26 17:46:05.548  9935  9956 D EGL_emulation: eglMakeCurrent: 0x7ecdd89a93d0: ver 3 1 (tinfo 0x7ecffac24180) (first time)
+11-26 17:46:05.549   154   154 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.allocator@4.0::IAllocator/default in either framework or device VINTF manifest.
+11-26 17:46:05.550   150   150 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+11-26 17:46:05.551  9935  9962 W Gralloc4: allocator 4.x is not supported
+11-26 17:46:05.551   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c56b0
+11-26 17:46:05.551   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c9010
+11-26 17:46:05.574  9935  9962 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_native_sync_v3 ANDROID_EMU_native_sync_v4 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_YUV_Cache ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_sync_buffer_data ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_multi_configs GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_1 
+11-26 17:46:05.575  9935  9956 E OpenGLRenderer: Unable to match the desired swap behavior.
+11-26 17:46:05.583   712   979 D EGL_emulation: app_time_stats: avg=360.87ms min=10.40ms max=2756.24ms count=8
+11-26 17:46:05.781   712   979 D EGL_emulation: app_time_stats: avg=6.14ms min=1.32ms max=42.12ms count=57
+11-26 17:46:07.897  9935  9935 I Choreographer: Skipped 143 frames!  The application may be doing too much work on its main thread.
+11-26 17:46:07.943  9935  9951 I OpenGLRenderer: Davey! duration=2432ms; Flags=1, FrameTimelineVsyncId=3891018, IntendedVsync=10058310786536, Vsync=10060694119774, InputEventId=0, HandleInputStart=10060702942200, AnimationStart=10060703020900, PerformTraversalsStart=10060703084400, DrawStart=10060704295300, FrameDeadline=10058327453202, FrameInterval=10060702451600, FrameStartTime=16666666, SyncQueued=10060705791000, SyncStart=10060706837800, IssueDrawCommandsStart=10060706996900, SwapBuffers=10060716340200, FrameCompleted=10060744646100, DequeueBufferDuration=8502400, QueueBufferDuration=721400, GpuCompleted=10060744646100, SwapBuffersCompleted=10060740498400, DisplayPresentTime=0, CommandSubmissionCompleted=10060716340200, 
+11-26 17:46:07.959   525   544 W ziparchive: Unable to open '/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.dm': No such file or directory
+11-26 17:46:07.962   525   544 I ActivityTaskManager: Displayed forever.landc.landcnote/.MainActivity: +4s72ms
+11-26 17:46:07.962   525   544 I ActivityTaskManager: Fully drawn forever.landc.landcnote/.MainActivity: +4s72ms
+11-26 17:46:07.965   525   548 W ziparchive: Unable to open '/data/app/~~-V_bzEsLGaJAT3VW-GGKgA==/forever.landc.landcnote-soMtIBU6aEMSwqpjy4MZRA==/base.dm': No such file or directory
+11-26 17:46:08.002   525  1990 D CompatibilityChangeReporter: Compat change id reported: 214016041; UID 10177; state: ENABLED
+11-26 17:46:08.006  9935  9935 D FlutterJNI: Sending viewport metrics to the engine.
+11-26 17:46:08.010  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.onFinishInput():3227 
+11-26 17:46:08.015  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 0, unlocked = true
+11-26 17:46:08.015  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=forever.landc.landcnote fieldId=-1 fieldName=null extras=null}, false)
+11-26 17:46:08.015  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.shouldHideHeaderOnInitialState():4008 ShouldHideHeaderOnInitialState = false
+11-26 17:46:08.016  9935  9935 D FlutterJNI: Sending viewport metrics to the engine.
+11-26 17:46:08.016  1358  1358 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 2, unlocked = true
+11-26 17:46:08.035   712   979 D EGL_emulation: app_time_stats: avg=490.26ms min=15.35ms max=2365.95ms count=5
+11-26 17:46:08.037   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c84d0
+11-26 17:46:08.046  1107  1608 D OneSearchSuggestProvider: Shut down the binder channel
+11-26 17:46:08.049  1107  1484 I s.nexuslauncher: oneway function results for code 2 on binder at 0x7ecd689e3730 will be dropped but finished with status UNKNOWN_TRANSACTION
+11-26 17:46:08.056   792  1007 D BtGatt.ScanManager: uid 10119 isForeground true scanMode -1
+11-26 17:46:08.056   792  1007 D BtGatt.ScanManager: uid 10119 isForeground true scanMode -1
+11-26 17:46:08.352   525  4076 D CoreBackPreview: Window{c599ad4 u0 Splash Screen forever.landc.landcnote EXITING}: Setting back callback null
+11-26 17:46:08.353   525  1990 W InputManager-JNI: Input channel object 'c599ad4 Splash Screen forever.landc.landcnote (client)' was disposed without first being removed with the input manager!
+11-26 17:46:08.402   712   947 W FrameTracker: Missed App frame:JANK_APP_DEADLINE_MISSED, 3892093, 31358096, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.402   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892115, 0, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.402   712   947 W FrameTracker: Missing HWUI jank callback for vsyncId: 3892115, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed App frame:UNKNOWN: 72, 3892144, 51215764, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed App frame:UNKNOWN: 88, 3892166, 0, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 88, 3892166, 0, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missing HWUI jank callback for vsyncId: 3892166, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892195, 0, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missing HWUI jank callback for vsyncId: 3892195, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892226, 39479734, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892241, 38798068, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892256, 38280302, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892271, 41907836, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.403   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892279, 39388370, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892294, 39143104, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892309, 39382038, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892324, 38770672, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892339, 39132206, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892354, 38146440, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892369, 38480474, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892384, 38266008, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   947 W FrameTracker: Missed SF frame:UNKNOWN: 80, 3892399, 39217942, CUJ=J<SPLASHSCREEN_EXIT_ANIM>
+11-26 17:46:08.404   712   897 V PerfettoTrigger: Triggering /system/bin/trigger_perfetto com.android.telemetry.interaction-jank-monitor-39
+11-26 17:46:08.424   712   979 D EGL_emulation: app_time_stats: avg=134.38ms min=2.17ms max=2347.69ms count=18
+11-26 17:46:08.526   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c8e30
+11-26 17:46:08.526   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c8410
+11-26 17:46:08.526   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c8f50
+11-26 17:46:08.526   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c8f50
+11-26 17:46:08.526   358   460 W TransactionTracing: Could not find layer handle 0x7021bb7c8410
+11-26 17:46:08.619   783  9901 D NetworkMonitor/100: PROBE_HTTPS https://www.google.com/generate_204 Probe failed with exception java.net.SocketTimeoutException: failed to connect to www.google.com/2001::1 (port 443) from /fec0::5054:ff:fe12:3456 (port 41836) after 10000ms
+11-26 17:46:08.990   358   460 W TransactionTracing: Could not find layer id -1
+11-26 17:46:09.434   712   979 D EGL_emulation: app_time_stats: avg=7.14ms min=1.70ms max=33.32ms count=59
+11-26 17:46:11.370  9935  9984 D ProfileInstaller: Installing profile for forever.landc.landcnote
+11-26 17:46:11.669   783  9900 D NetworkMonitor/100: PROBE_FALLBACK http://play.googleapis.com/generate_204 Probe failed with exception java.net.SocketTimeoutException: failed to connect to play.googleapis.com/2001:4860:4846:400:: (port 80) from /fec0::5054:ff:fe12:3456 (port 52046) after 10000ms
+11-26 17:46:11.669   783  9900 D NetworkMonitor/100: isCaptivePortal: isSuccessful()=false isPortal()=false RedirectUrl=null isPartialConnectivity()=true Time=23122ms
+11-26 17:46:11.671   525   651 D ConnectivityService: [100 CELLULAR] validation failed
+11-26 17:46:12.060  4083  4167 W A       : v2 eligibility check failed
+11-26 17:46:12.060  4083  4167 W A       : com.google.android.libraries.search.q.a.b: com.google.frameworks.client.data.android.ab: Http networking stack error
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.android.libraries.search.q.a.j.apply(PG:3)
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.apps.tiktok.tracing.eo.apply(PG:2)
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.common.util.concurrent.a.e(PG:2)
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.common.util.concurrent.c.run(PG:12)
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.android.libraries.i.ae.run(PG:1)
+11-26 17:46:12.060  4083  4167 W A       : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)
+11-26 17:46:12.060  4083  4167 W A       : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.android.libraries.i.k.run(PG:2)
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.android.libraries.i.p.run(PG:4)
+11-26 17:46:12.060  4083  4167 W A       : 	at java.lang.Thread.run(Thread.java:1012)
+11-26 17:46:12.060  4083  4167 W A       : Caused by: com.google.frameworks.client.data.android.ab: Http networking stack error
+11-26 17:46:12.060  4083  4167 W A       : 	at com.google.frameworks.client.data.android.y.run(PG:7)
+11-26 17:46:12.060  4083  4167 W A       : 	... 6 more
+11-26 17:46:12.060  4083  4167 W A       : Caused by: iq: Exception in CronetUrlRequest: net::ERR_CONNECTION_TIMED_OUT, ErrorCode=6, InternalErrorCode=-118, Retryable=true
+11-26 17:46:12.060  4083  4167 W A       : 	at org.chromium.net.impl.CronetUrlRequest.onError(:com.google.android.gms.dynamite_cronetdynamite@231818047@23.18.18 (190800-0):5)
+11-26 17:46:16.167     0     0 I logd    : logdr: UID=0 GID=0 PID=9985 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+11-26 17:46:22.622  1358  2004 I VoiceInputManagerWrapper: VoiceInputManagerWrapper.shutdownVoiceInternal():95 shutdownVoiceInternal()
+11-26 17:46:23.220     0     0 I logd    : logdr: UID=0 GID=0 PID=9992 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+11-26 17:46:44.829  1619  5804 D TrafficStats: tagSocket(119) with statsTag=0x20004901, statsUid=10119
+11-26 17:47:00.014  1399  1941 I AiAiEcho: Predicting[0]: 
+11-26 17:47:00.016  1399  1941 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+11-26 17:47:00.017  1399  1941 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface lockscreen with targets# 0
+11-26 17:47:00.017  1399  1941 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface home with targets# 0
+11-26 17:47:00.018  1399  1941 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface media_data_manager with targets# 0
+11-26 17:47:00.028   712   712 D SsMediaDataProvider: Forwarding Smartspace updates []
+11-26 17:47:00.036   712   979 D EGL_emulation: app_time_stats: avg=3465.68ms min=12.75ms max=51342.13ms count=15
+11-26 17:47:03.698     0     0 I logd    : logdr: UID=0 GID=0 PID=10010 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+11-26 17:47:11.358     0     0 I logd    : logdr: UID=0 GID=0 PID=10015 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns

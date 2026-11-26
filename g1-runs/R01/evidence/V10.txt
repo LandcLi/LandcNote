@@ -1,0 +1,13 @@
+== V10 勾选 / 取消勾选（本轮的实际执行面） ==
+勾选后   json/after-V10-done.json ： Task_A done=True completed_at=1795714301623
+取消后   json/after-V10-undone.json： Task_A done=False completed_at=None
+→ 根任务自身的「完成/取消完成 → completed_at 置位/清空」行为正确
+
+未观察到的部分（硬缺口，不计 PASS）：
+文档要求的是「勾选**子任务** → 取消 → **父任务被一并拉回未完成**」。
+本轮列表页对含子任务的任务**不渲染展开箭头**，子任务行始终不可见（见 evidence/V08-tree.txt），
+因此无法点到子任务的复选框，祖先链联动这一步没有在 UI 上被观察到。
+
+core 侧该规则确实存在（只读核对，未改动）：
+  rust/core-note/src/store.rs:634-651
+  set_task_done(done=false) 时沿 parent_id 逐级上溯，把 done/completed_at 一并清空。

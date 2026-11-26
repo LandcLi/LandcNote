@@ -1,0 +1,9 @@
+== V12 优先级映射（core 5 档 → Dart 4 档） ==
+操作：把 JSON 里 Task_A 的 priority 改成字符串 "Urgent"（json/v-urgent.json），推回设备 → 重启 App
+推回前设备文件 priority = "Urgent"
+重启后 App 内：任务详情页显示「优先级 高」，列表行显示红旗
+App 再落盘的文件 json/after-V12.json 里 priority = 'High'
+→ Urgent 被 core 读出、Dart 映射为 high（高），并在回写时归一化成 High：映射规则成立
+
+补充：低/中/高 三档在新建任务页的「优先级」选择器里逐一可见并可选，
+但因 App 不渲染子任务（见 V08），本轮只在根任务上走了完整的三档设置。

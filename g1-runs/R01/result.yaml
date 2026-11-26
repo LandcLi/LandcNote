@@ -1,0 +1,45 @@
+round: R01
+commit: "96d91371020d937a5073795980324d4ba16f6079"
+apk_sha256: "550bad6b5682b6505c953381b5dc1bff320764cb26bb65c8746be1a340e814ac"
+built_at: "2026-11-27T01:17:45+08:00"
+
+device:
+  model: "sdk_gphone64_x86_64 (AVD Pixel_7_2)"
+  android: "13"
+  abi: "x86_64"
+  serial: "emulator-5554 / EMULATOR35X5X10X0"
+  fingerprint: "google/sdk_gphone64_x86_64/emu64x:13/TE1A.240213.009/12342917:userdebug/dev-keys"
+  is_emulator: true
+
+env:
+  flutter: "3.41.4"
+  dart: "3.11.1"
+  rustc: "1.94.0"
+  ndk: "28.2.13676358"
+
+cases:
+  V01: { status: PASS, evidence: "evidence/V01-install.txt", note: "adb install 输出 Success；pm list packages 出现 package:forever.landc.landcnote" }
+  V02: { status: PASS, evidence: "evidence/V02-logcat-boot.txt + evidence/V02-native-load.txt", note: "冷启动 30 秒内出首屏（实测约 5 秒）；logcat 309 行里 UnsatisfiedLinkError / Failed to load native library / cannot locate symbol / panic / frb 均为 0 处。另用 /proc/<pid>/maps 做正面证据：进程内三个 r-xp 段的 fileoff 0x7e4000/0x800000/0x2d8f000 分别落在 APK 内 libdartjni.so / libflutter.so / libnote_ffi.so 的 zip 区间，libnote_ffi.so 确有可执行映射 = Rust 库加载成功" }
+  V03: { status: FAIL, evidence: "evidence/V03-files.txt + json/00-before.NOT-EXIST.txt", note: "期望 files/ 下存在 landc_note.json（core 启动即建库）；实际首启只有 profileInstalled，文件在第一次写操作后才出现。原因：core 的 load_or_bootstrap 在文件缺失时只返回内存态、不落盘（rust/core-note/src/persist.rs）。因此 J1 的第三要素『建出数据文件』在首次启动时不成立，初始 JSON 快照也不存在" }
+  V04: { status: FAIL, evidence: "evidence/V04.txt + json/after-V04.json", note: "期望 标题自动取正文首行 + 正文完整；实际 正文三行 Alpha_line_one/Beta_line_two/Gamma_line_three 完整落盘无吞字（这一半成立），但标题是本轮手工输入的 Alpha_Note，core 的 auto_title 分支未被触发——新建笔记页强制要求填标题，title 永不为空" }
+  V05: { status: FAIL, evidence: "evidence/V05-reject.txt + evidence/V05.png + json/after-V05.json", note: "期望 建第 4 层被拒绝且 UI 显示 core 原文『参数错误：已达到最大层级限制（3层）』；实际 F1→F2→F3 三层建成（成立），但第 3 层分组的菜单里『新建子分组』项直接不出现（notebook_detail_page 的 _canCreateFolder 客户端预判），core 未被调用，故 core 原文未出现。J2 形态 A 因此缺失" }
+  V06: { status: FAIL, evidence: "evidence/V06.txt + json/after-V06.json", note: "期望 收藏生效 + 最近文档出现该笔记；实际 is_favorite 由 false 变 true 并落盘（成立），但 UI 无『最近文档』入口——Dart 侧 recentDocuments 无任何调用点，无法观察" }
+  V07: { status: PASS, evidence: "evidence/V07.txt + evidence/V07.png", note: "搜 Gamma 命中 Alpha_Note 并显示上下文片段（成立）。缺陷：片段未剥离 Quill Delta，直接把 insert 开头的原始 JSON 串显示给用户，详见 evidence/V07.txt" }
+  V08: { status: FAIL, evidence: "evidence/V08-tree.txt + evidence/V08.png + json/after-V08.json", note: "期望 清单/任务/子任务都建成且任务树显示层级；实际数据全部落盘且 parent_id 正确（C_Sub.parent_id=P_Task），但列表页不渲染子任务、含子任务的行没有展开箭头。根因：todo_service.dart:39 调用 app.tasks() 未传 parent_id，而 core 的 tasks(list_id,parent_id) 语义是『按父级取一层』，不传即只要根任务 → Dart 缓存里永远没有子任务 → hasChildren 恒 false" }
+  V09: { status: NOT_RUN, evidence: "evidence/V09.txt", note: "无法构造第 4 层：列表不渲染子任务（见 V08 缺陷），点不到子任务行的『显示菜单』，连第 3 层都建不出来。core 的 MAX_TASK_DEPTH 拒绝分支与原文『参数错误：已达到最大层级限制（4层）』本轮完全没有被 UI 触达" }
+  V10: { status: FAIL, evidence: "evidence/V10.txt + json/after-V10-done.json + json/after-V10-undone.json", note: "期望 勾选子任务→取消→父任务被一并拉回未完成；实际只能对根任务操作：Task_A 勾选后 done=true/completed_at=1795714301623，取消后 completed_at=null（这一半成立）。子任务复选框因 V08 缺陷不可达，祖先链联动未在 UI 观察到。core 侧规则确实存在（store.rs:634-651，set_task_done(done=false) 逐级上溯清空）" }
+  V11: { status: PASS, evidence: "evidence/V11.txt + json/after-V11.json", note: "删除含 Task_A/Task_B 的清单后，父任务与子任务同时消失（级联），CLI 写入的任务不受影响" }
+  V12: { status: PASS, evidence: "evidence/V12.txt + json/v-urgent.json + json/after-V12.json", note: "把 JSON 里 priority 改成 Urgent 推回并重启后，详情页显示『优先级 高』、列表显示红旗，回写时归一化为 High → core 5 档到 Dart 4 档的映射成立" }
+  V13: { status: PASS, evidence: "evidence/V13.txt + evidence/V13.png", note: "due_at=1793491200000 显示为『已过期 11/1』且标红，CLI 侧同值为『截止 2026-11-01 08:00（已逾期）』，东八区格式正确" }
+  V14: { status: PASS, evidence: "evidence/V14.txt + json/after-V14.json + json/before-V14-restart.json", note: "force-stop 后重启，重启前后 JSON 深比较完全一致（notebooks 1 / folders 3 / documents 1 / task_lists 1 / tasks 3：来自 CLI 的任务、P_Task、C_Sub）" }
+  V15: { status: NOT_RUN, evidence: "", note: "未构造 schema v1 输入。core 的 v1→v2 迁移结构在 model.rs 里只有注释级线索，无法在不改仓库文件的前提下确定 v1 的完整字段集；按文档要求标 NOT_RUN 而不猜" }
+  V16: { status: PASS, evidence: "evidence/V16-cli.txt + json/16-phone-written.json", note: "note-cli（独立进程，直接 use core_note）读出手机侧数据：『默认列表 未完成 2 项 / [ ] Task_A !!紧急 截止 2026-11-01 08:00（已逾期）/ [ ] Task_B』、『📓 默认笔记本 📁 F1 📄 Alpha_Note』、统计『笔记本 1｜文件夹 3｜文档 1｜任务 2』。J2 形态 B 成立" }
+  V17: { status: PASS, evidence: "evidence/V17-cliwrite.txt + evidence/V17.png + json/17-cli-written.json + json/18-pushed-back.json", note: "CLI 写入『来自 CLI 的任务』→ 推回设备 → force-stop + 重启 → App 列表出现该任务；回读 json/18-pushed-back.json 与推入内容一致。J3 双向互操作成立" }
+
+summary:
+  pass: 9
+  fail: 6
+  not_run: 2
+  blocked: 0
+
+self_verdict: G1_FAIL

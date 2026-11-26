@@ -1,0 +1,104 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795713489422,
+      "updated_at": 1795713489422
+    }
+  ],
+  "folders": [
+    {
+      "id": "fd_1795713734725_2",
+      "notebook_id": "default",
+      "name": "F1",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795713734725,
+      "updated_at": 1795713734725
+    },
+    {
+      "id": "fd_1795713771859_3",
+      "notebook_id": "default",
+      "name": "F2",
+      "parent_id": "fd_1795713734725_2",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795713771859,
+      "updated_at": 1795713771859
+    },
+    {
+      "id": "fd_1795713813178_4",
+      "notebook_id": "default",
+      "name": "F3",
+      "parent_id": "fd_1795713771859_3",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795713813178,
+      "updated_at": 1795713813178
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc_1795713667480_1",
+      "notebook_id": "default",
+      "folder_id": null,
+      "title": "Alpha_Note",
+      "content": "[{\"insert\":\"Alpha_line_one\\nBeta_line_two\\nGamma_line_three\\n\"}]",
+      "is_favorite": true,
+      "sort_order": 0,
+      "created_at": 1795713667480,
+      "updated_at": 1795713874351
+    }
+  ],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1795713489422,
+      "updated_at": 1795713489422
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_1795714003353_5",
+      "list_id": "default",
+      "title": "Task_A",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "High",
+      "due_at": 1793491200000,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1795714003353,
+      "updated_at": 1795714393827
+    },
+    {
+      "id": "tk_1795714165115_6",
+      "list_id": "default",
+      "title": "Task_B",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1795714003353_5",
+      "sort_order": 0,
+      "created_at": 1795714165115,
+      "updated_at": 1795714165115
+    }
+  ],
+  "next_seq": 6
+}
