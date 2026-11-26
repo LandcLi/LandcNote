@@ -68,6 +68,9 @@ lib/
 - Android 构建需 NDK；Flutter 的 **Windows** 桌面构建才需要 MSVC + CMake
 
 > 当前进度、三宿主验证矩阵、已知缺口与设备回来后的复验步骤，见 [HANDOVER.md](HANDOVER.md)。
+>
+> **移动端（G1）尚未在真实设备上跑过。** 负责真机验证的一方请从 [G1-VERIFICATION.md](G1-VERIFICATION.md) 开始——
+> 那里有完整的环境要求、V01–V17 测试用例、证据规范和甲乙双方的 git 交互协议。
 
 ## 常用命令
 
@@ -115,7 +118,7 @@ cd desktop && cargo run
 
 | 端 | 路径 |
 |---|---|
-| Android | `<app支持目录>/landc_note.json` |
+| Android | `/data/data/forever.landc.landcnote/files/landc_note.json`（`getApplicationSupportDirectory()`） |
 | Windows(Flutter) | `%APPDATA%\<app>\landc_note.json` |
 | Windows(Tauri) | `%APPDATA%\com.landc.note\note.json` |
 
