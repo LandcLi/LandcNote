@@ -1,0 +1,14 @@
+== adb devices -l ==
+List of devices attached
+emulator-5554          device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86_64 device:emu64x transport_id:2
+
+
+ro.product.model=sdk_gphone64_x86_64
+ro.product.manufacturer=Google
+ro.build.version.release=13
+ro.product.cpu.abi=x86_64
+ro.serialno=EMULATOR35X5X10X0
+ro.build.fingerprint=google/sdk_gphone64_x86_64/emu64x:13/TE1A.240213.009/12342917:userdebug/dev-keys
+ro.kernel.qemu=1
+ro.build.version.sdk=33
+ro.product.device=emu64x

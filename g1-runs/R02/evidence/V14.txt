@@ -1,0 +1,6 @@
+== V14 force-stop → 重启后的数据一致性 ==
+重启前 json/before-V14-restart.json，重启后 json/after-V14.json
+  notebooks 1→1  folders 3→3  documents 1→1  task_lists 1→1  tasks 1→1
+  两份 JSON 深比较完全相等：True
+  内容：folders=['F1', 'F2', 'F3']，documents=['Alpha_line_one']，tasks=['P14_Task']
+→ 落盘成立，PASS

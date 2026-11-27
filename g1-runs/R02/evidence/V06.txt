@@ -1,0 +1,5 @@
+== V06 收藏 → 最近文档（Q5） ==
+json/after-V06.json：documents[0].is_favorite = true（收藏前为 false）
+UI（evidence/V06.png）：笔记首页顶部出现「最近文档」区，第一条即 Alpha_line_one，
+  左侧为实心黄色星标，副标题是纯文本预览「Alpha_line_one Beta_line_two Gamma_line_...」
+→ 收藏生效 + 最近文档入口存在且正确显示，PASS

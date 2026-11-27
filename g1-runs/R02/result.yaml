@@ -1,0 +1,46 @@
+round: R02
+commit: "0922e24"
+worktree: "94c8aeafe375f13cc0789e22cd332b5946b98128"
+apk_sha256: "b5938ffb3557abe2c05d1aae5758e2784e503e9eeabf9ac57f67da95800a09ee"
+built_at: "2026-11-27T09:02:00+08:00"
+
+device:
+  model: "sdk_gphone64_x86_64 (AVD Pixel_7_2)"
+  android: "13"
+  abi: "x86_64"
+  serial: "emulator-5554 / EMULATOR35X5X10X0"
+  fingerprint: "google/sdk_gphone64_x86_64/emu64x:13/TE1A.240213.009/12342917:userdebug/dev-keys"
+  is_emulator: true
+
+env:
+  flutter: "3.41.4"
+  dart: "3.11.1"
+  rustc: "1.94.0"
+  ndk: "28.2.13676358"
+
+cases:
+  V01: { status: PASS, evidence: "evidence/V01-install.txt", note: "adb install -r 输出 Success；pm list packages 出现 package:forever.landc.landcnote。APK sha256 b5938ffb…，130,956,095 B" }
+  V02: { status: PASS, evidence: "evidence/V02-logcat-boot.txt + evidence/V02-native-load.txt", note: "am start -W 报 COLD / TotalTime 5606ms；logcat 205 行里 UnsatisfiedLinkError / Failed to load native library / cannot locate symbol / panic / AnyhowException / frb 均 0 处；/proc/<pid>/maps 三个 r-xp 段 fileoff 分别落在 lib/x86_64/libdartjni.so、libflutter.so、libnote_ffi.so 的 zip 区间" }
+  V03: { status: PASS, evidence: "evidence/V03-files.txt", note: "按 R02 新判据：安装后 files/ 只有 profileInstalled（惰性落盘属有意设计），首次写操作（新建并保存一篇笔记）后出现 landc_note.json 937 B 与 .bak" }
+  V04: { status: FAIL, evidence: "evidence/V04.txt + evidence/V04-save-disabled.txt + json/after-V04.json", note: "期望 新建笔记不填标题、只输三行正文即可保存且标题取正文首行。实际：core 侧已修好（标题空时 auto_title 生效，实测生成了 Alpha_line_one，正文三行完整），但 UI 侧 _hasChanges 只由标题框 onChanged 置位（note_detail_page.dart:123），只输正文时保存按钮 enabled=false、返回也因 canPop:!_hasChanges 直接退出不保存 —— 按文档步骤必然丢数据。本轮是靠「标题框先输一个字符再删掉」才触发保存，拿到了 core 的证据" }
+  V05: { status: PASS, evidence: "evidence/V05-reject.txt + evidence/V05.png", note: "F1→F2→F3 三层建成（同一时刻语义树里三层都在，见 V05-reject.txt；该状态的分组数据也在 json/after-V06.json 里，folders=F1/F2/F3）；第 3 层 F3 的菜单里出现「新建子分组」，创建 F4b 后被 core 拒绝，SnackBar 显示『参数错误：已达到最大层级限制（3层）』，与 core 原文逐字符相等 → J2 形态 A 取得" }
+  V06: { status: PASS, evidence: "evidence/V06.txt + evidence/V06.png + json/after-V06.json", note: "收藏后 is_favorite=true；笔记首页「最近文档」出现 Alpha_line_one，图标为实心黄色星标，副标题为纯文本预览" }
+  V07: { status: PASS, evidence: "evidence/V07.txt + evidence/V07.png", note: "搜 Gamma 命中 Alpha_line_one，片段显示『默认笔记本 · Alpha_line_one Beta_line_two Gamma_line_three』，不再出现 Quill Delta 原始 JSON（R01 的 D6 已修）" }
+  V08: { status: PASS, evidence: "evidence/V08.txt + evidence/V08.png + json/after-V08.json", note: "T1→T2→T3 三层落盘且 parent_id 正确；列表按缩进渲染三层、含子任务的行有展开箭头（▼/› 可切换），重启后箭头仍在（R01 的 D1 已修）" }
+  V09: { status: PASS, evidence: "evidence/V09-reject.txt + evidence/V09.png + json/after-V09.json", note: "在 T3（第3层）菜单里点「添加子任务」，输入 T4 保存后被 core 拒绝，SnackBar 显示『参数错误：已达到最大层级限制（4层）』，与 core 原文逐字符相等；T4 未落盘（tasks 仍只有 T1/T2/T3）→ J2 形态 A 取得" }
+  V10: { status: PASS, evidence: "evidence/V10.txt + json/after-V10-done.json + json/after-V10-undone.json", note: "逐层勾选 T1/T2/T3 后 done=true 且有 completed_at；取消勾选最底层 T3 后，T2 与 T1 的 done 与 completed_at 一并被清空 → core 的祖先链规则在 UI 上可观察" }
+  V11: { status: PASS, evidence: "evidence/V11.txt + json/after-V11.json", note: "删除第 1 层任务 T1（确认对话框『子任务也会被删除』）后 T2/T3 一并消失，tasks 清空。注意：本 build 里「删除整个清单」没有 UI 入口（todo_service.deleteTaskList 无调用点），文档 V11 的清单级删除动作不可达，本轮验的是父→子级联" }
+  V12: { status: PASS, evidence: "evidence/V12.txt + evidence/V12-detail.png + json/v-urgent.json + json/after-V12.json", note: "UI 依次设 低/中/高 均正确显示；手工写入 priority:\"Urgent\" 推回并重启后，详情页显示「优先级 高」、列表显示红旗，落盘仍保留 Urgent → 5 档到 4 档映射成立" }
+  V13: { status: PASS, evidence: "evidence/V13.txt + evidence/V13.png + json/after-V13.json", note: "截止日期 2026/11/1（设备当天 2026-11-27）→ 列表显示『已过期 11/1』且标红；due_at=1793491200000 即 2026-11-01 08:00 +08:00" }
+  V14: { status: PASS, evidence: "evidence/V14.txt + json/before-V14-restart.json + json/after-V14.json", note: "force-stop 后重启，前后 JSON 深比较完全相等（notebooks 1 / folders 3 / documents 1 / task_lists 1 / tasks 1）" }
+  V15: { status: PASS, evidence: "evidence/V15.txt + json/v1-input.json + json/v2-output.json", note: "推入 BASELINE 第 5 节的 v1 样本（顶层无 task_lists、任务无 list_id/completed_at/reminder_at），启动后正常显示旧数据；做一次写操作（新建并保存笔记）后 schema_version=2、出现 task_lists、旧任务补 list_id=default，旧笔记/旧分组/旧任务一条不丢；未出现 R01 的 invalid type: null → N1 回归通过" }
+  V16: { status: PASS, evidence: "evidence/V16-cli.txt + json/16-phone-written.json", note: "note-cli（按 0922e24 重新编译，独立进程直接 use core_note）读出手机数据：『默认列表 未完成 1 项 / [ ] 旧任务』『📓 默认笔记本 📁 旧分组 📄 V15_NEW』『笔记本 1｜文件夹 1｜文档 2｜任务 1』" }
+  V17: { status: PASS, evidence: "evidence/V17-cliwrite.txt + evidence/V17.png + json/17-cli-written.json + json/18-pushed-back.json", note: "CLI 写入『来自 CLI 的任务』→ 推回设备 → force-stop + 重启 → App 待办列表出现该任务（与『旧任务』并列）；回读 18-pushed-back.json 任务集合为 ['旧任务','来自 CLI 的任务']" }
+
+summary:
+  pass: 16
+  fail: 1
+  not_run: 0
+  blocked: 0
+
+self_verdict: G1_FAIL

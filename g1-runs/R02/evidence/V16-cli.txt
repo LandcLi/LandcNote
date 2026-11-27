@@ -1,0 +1,17 @@
+== note-cli lists ==
+* 默认列表（顶层 1 项）
+
+== note-cli tasks ==
+默认列表（默认）
+  未完成 1 项
+  [ ] 旧任务
+
+
+== note-cli list（笔记本/文档） ==
+📓 默认笔记本
+  📁 旧分组
+  📄 V15_NEW  [doc_1795744386268_3]
+
+== note-cli stats ==
+笔记本 1｜文件夹 1｜文档 2｜任务 1（未完成 1）
+资料库：g1-runs/R02/json/16-phone-written.json

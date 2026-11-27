@@ -1,0 +1,7 @@
+== V10 完成/取消完成的祖先链联动 ==
+① 逐层勾选 T1、T2、T3 后（json/after-V10-done.json）：
+   [('T1', True, 1795744003370), ('T2', True, 1795744021294), ('T3', True, 1795744022920)]
+② 取消勾选**最底层** T3（json/after-V10-undone.json）：
+   [('T1', False, None), ('T2', False, None), ('T3', False, None)]
+→ 取消子任务完成时，父 T2 与祖父 T1 的 done 与 completed_at **一并被清空**，
+  与 core 的 store.rs set_task_done(done=false) 祖先链规则一致，UI 上可观察，PASS
