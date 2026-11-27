@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:landc_note/core/domain/entities/document.dart';
 import 'package:landc_note/core/di/injection.dart';
+import 'package:landc_note/core/utils/core_error.dart';
 
 class NoteDetailPage extends StatefulWidget {
   final String? documentId;
@@ -77,6 +78,9 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
       onPopInvokedWithResult: (didPop, result) async {
         if (!didPop && _hasChanges) {
           await _saveDocument();
+          // 保存完再退：否则用户按了返回、内容存进去了、页面却还停着，
+          // 会以为没保存而再点一次。
+          if (mounted) Navigator.pop(context);
         }
       },
       child: Scaffold(
@@ -179,38 +183,55 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
 
   Future<void> _saveDocument() async {
     final title = _titleController.text.trim();
-    if (title.isEmpty) return;
 
     final contentJson = _quillController.document.toDelta().toJson();
     final content = jsonEncode(contentJson);
 
-    if (_isEditing && _document != null) {
-      _document = _document!.copyWith(
-        title: title,
-        content: content,
-        updatedAt: DateTime.now(),
-      );
-      await locator.noteService.updateDocument(_document!);
-    } else {
-      final notebookId =
-          widget.notebookId ?? locator.noteService.notebooks.firstOrNull?.id;
+    // 标题可以留空：此时由 core 按正文首行自动命名。
+    // 早先这里 `if (title.isEmpty) return;` 直接静默放弃保存，
+    // 用户写满三行正文、按返回，结果什么都没存进去，也收不到任何提示。
+    Document saved;
+    try {
+      if (_isEditing && _document != null) {
+        saved = await locator.noteService.saveDocumentWithContent(
+          id: _document!.id,
+          title: title,
+          content: content,
+        );
+      } else {
+        final notebookId =
+            widget.notebookId ?? locator.noteService.notebooks.firstOrNull?.id;
 
-      if (notebookId == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('请先创建笔记本')),
-          );
+        if (notebookId == null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('请先创建笔记本')),
+            );
+          }
+          return;
         }
-        return;
-      }
 
-      _document = await locator.noteService.createDocument(
-        notebookId: notebookId,
-        title: title,
-        content: content,
-        folderId: widget.folderId,
-      );
-      _isEditing = true;
+        saved = await locator.noteService.createDocument(
+          notebookId: notebookId,
+          title: title,
+          content: content,
+          folderId: widget.folderId,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(e))),
+        );
+      }
+      return;
+    }
+
+    _document = saved;
+    _isEditing = true;
+    // 标题可能是 core 自动补的，回填到输入框，否则用户不知道这篇被命名成了什么
+    if (_titleController.text.trim() != saved.title) {
+      _titleController.text = saved.title;
     }
 
     setState(() => _hasChanges = false);

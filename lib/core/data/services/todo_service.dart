@@ -32,13 +32,32 @@ class TodoService {
 
   /// 从 core 拉一次全量快照。`NoteService.init` 之后调用一次，
   /// 之后每次写操作内部会自动刷新。
+  ///
+  /// 注意 FFI 的语义：`tasks()` 的两个可选参数一传就是「按父级取一层」，
+  /// 不传 `parentId` 拿到的是**根任务**，不是全部任务。早先这里当「取全量」用，
+  /// 结果子任务永远进不了缓存，列表里也就永远渲染不出层级。
+  /// 这里照 `note-cli` 的 `print_task_tree` 递归展开，把整棵树都收进快照。
   Future<void> refresh() async {
     final app = _app;
     if (app == null) return;
     final lists = await app.taskLists();
-    final items = await app.tasks();
+    final roots = await app.tasks();
+
+    final collected = <rust.TaskDto>[];
+    final visited = <String>{};
+    Future<void> walk(List<rust.TaskDto> level) async {
+      for (final dto in level) {
+        if (!visited.add(dto.id)) continue;
+        collected.add(dto);
+        final children = await app.tasks(listId: dto.listId, parentId: dto.id);
+        if (children.isNotEmpty) await walk(children);
+      }
+    }
+
+    await walk(roots);
+
     _taskLists = lists.map(_toTaskList).toList(growable: false);
-    _tasks = items.map(_toTask).toList(growable: false);
+    _tasks = collected.map(_toTask).toList(growable: false);
   }
 
   // ---------- 清单 ----------
@@ -215,25 +234,6 @@ class TodoService {
       results.add(task);
     }
     return results;
-  }
-
-  // ---------- 层级 ----------
-
-  int _getTaskDepth(String taskId) {
-    int depth = 0;
-    String? currentId = taskId;
-    while (currentId != null && depth < 10) {
-      final task = getTask(currentId);
-      if (task == null) break;
-      depth++;
-      currentId = task.parentId;
-    }
-    return depth;
-  }
-
-  /// 与 core 的判定一致：父任务深度达到 [maxTaskDepth] 后不再允许加子任务。
-  bool canCreateSubTask(String parentTaskId) {
-    return _getTaskDepth(parentTaskId) < maxTaskDepth;
   }
 
   // ---------- 树 ----------

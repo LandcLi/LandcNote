@@ -90,6 +90,13 @@ class Document {
   final int sortOrder;
   final String? folderId;
 
+  /// core 算好的纯文本预览（已剥离 Delta/HTML 外壳）。
+  ///
+  /// 列表页直接用它，不要在前端再写一遍「怎么从富文本里取纯文字」——
+  /// 那是 core 的规则，三端必须一致。仅当该字段缺失（老快照、手工构造）时
+  /// 才回落到本地粗暴处理。
+  final String? preview;
+
   Document({
     required this.id,
     required this.notebookId,
@@ -100,6 +107,7 @@ class Document {
     this.isFavorite = false,
     this.sortOrder = 0,
     this.folderId,
+    this.preview,
   });
 
   Document copyWith({
@@ -112,6 +120,7 @@ class Document {
     bool? isFavorite,
     int? sortOrder,
     String? folderId,
+    String? preview,
   }) {
     return Document(
       id: id ?? this.id,
@@ -123,18 +132,17 @@ class Document {
       isFavorite: isFavorite ?? this.isFavorite,
       sortOrder: sortOrder ?? this.sortOrder,
       folderId: folderId ?? this.folderId,
+      preview: preview ?? this.preview,
     );
   }
 
   String getPreview([int maxLength = 100]) {
-    final cleanContent = content
-        .replaceAll(RegExp(r'<[^>]+>'), '')
-        .replaceAll('&nbsp;', ' ')
-        .trim();
-    if (cleanContent.length > maxLength) {
-      return '${cleanContent.substring(0, maxLength)}...';
+    // 优先用 core 算好的预览：富文本 → 纯文字的规则只在 Rust 里实现一次
+    final clean = (preview ?? content.replaceAll(RegExp(r'<[^>]+>'), '')).trim();
+    if (clean.length > maxLength) {
+      return '${clean.substring(0, maxLength)}...';
     }
-    return cleanContent;
+    return clean;
   }
 
   Map<String, dynamic> toJson() {

@@ -175,6 +175,35 @@ class NoteService {
     return _toDocument(dto);
   }
 
+  /// 正文与标题一起保存。
+  ///
+  /// 标题留空时**不在 Dart 侧算标题**，而是先把标题清空、再写一次正文，
+  /// 由 core 的 `auto_title` 去生成（它只在该文档标题为空时才动手）。
+  /// 这样「取正文首行作为标题」这条规则在整个产品里只有一份实现，
+  /// 桌面端、CLI、移动端不会各算各的。
+  Future<Document> saveDocumentWithContent({
+    required String id,
+    required String title,
+    required String content,
+  }) async {
+    if (title.trim().isEmpty) {
+      await _app!.renameDocument(id: id, title: '');
+      final dto = await _app!.updateDocumentContent(id: id, content: content);
+      await _refresh();
+      return _toDocument(dto);
+    }
+    await _app!.renameDocument(id: id, title: title);
+    final dto = await _app!.updateDocumentContent(id: id, content: content);
+    await _refresh();
+    return _toDocument(dto);
+  }
+
+  /// 最近编辑过的文档，排序规则由 core 决定。
+  Future<List<Document>> recentDocuments({int limit = 5}) async {
+    final dtos = await _app!.recentDocuments(limit: limit);
+    return dtos.map(_toDocument).toList(growable: false);
+  }
+
   Future<void> deleteDocument(String id) async {
     await _app!.deleteDocument(id: id);
     await _refresh();
@@ -278,5 +307,6 @@ class NoteService {
         isFavorite: dto.isFavorite,
         sortOrder: dto.sortOrder,
         folderId: dto.folderId,
+        preview: dto.preview,
       );
 }

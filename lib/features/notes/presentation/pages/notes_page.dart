@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:landc_note/core/domain/entities/document.dart';
 import 'package:landc_note/core/domain/entities/notebook.dart';
 import 'package:landc_note/core/di/injection.dart';
+import 'package:landc_note/features/notes/presentation/pages/note_detail_page.dart';
 import 'package:landc_note/features/notes/presentation/pages/notebook_detail_page.dart';
 
 class NotesPage extends StatefulWidget {
@@ -12,6 +14,7 @@ class NotesPage extends StatefulWidget {
 
 class _NotesPageState extends State<NotesPage> {
   List<Notebook> _notebooks = [];
+  List<Document> _recent = const [];
   bool _isSearching = false;
   final _searchController = TextEditingController();
   String _searchQuery = '';
@@ -28,9 +31,15 @@ class _NotesPageState extends State<NotesPage> {
     super.dispose();
   }
 
-  void _loadData() {
+  Future<void> _loadData() async {
     _notebooks = locator.noteService.notebooks;
-    setState(() {});
+    // 排序由 core 决定，Dart 侧不自己按 updatedAt 排一遍。
+    try {
+      _recent = await locator.noteService.recentDocuments(limit: 5);
+    } catch (_) {
+      _recent = const [];
+    }
+    if (mounted) setState(() {});
   }
 
   void _toggleSearch() {
@@ -132,42 +141,78 @@ class _NotesPageState extends State<NotesPage> {
       );
     }
 
-    return ListView.builder(
-      itemCount: _notebooks.length,
-      itemBuilder: (context, index) {
-        final notebook = _notebooks[index];
-        final docCount =
-            locator.noteService.getDocumentsByNotebook(notebook.id).length;
-        return ListTile(
-          leading: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: _parseColor(notebook.color),
-              borderRadius: BorderRadius.circular(8),
+    return ListView(
+      children: [
+        if (_recent.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Text(
+              '最近文档',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
-            child: const Icon(Icons.folder_outlined, color: Colors.white),
           ),
-          title: Text(notebook.name),
-          subtitle: Text('$docCount 篇笔记'),
-          trailing: PopupMenuButton<String>(
-            onSelected: (value) => _handleNotebookAction(notebook, value),
-            itemBuilder: (context) => [
-              const PopupMenuItem(value: 'rename', child: Text('重命名')),
-              const PopupMenuItem(value: 'delete', child: Text('删除')),
-            ],
-          ),
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) =>
-                    NotebookDetailPage(notebookId: notebook.id),
+          for (final doc in _recent)
+            ListTile(
+              dense: true,
+              leading: Icon(
+                doc.isFavorite ? Icons.star : Icons.history,
+                size: 20,
+                color: doc.isFavorite ? Colors.amber : Colors.grey,
               ),
-            ).then((_) => _loadData());
-          },
-        );
-      },
+              title: Text(
+                doc.title.isEmpty ? '未命名笔记' : doc.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                doc.getPreview(40),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => NoteDetailPage(documentId: doc.id),
+                  ),
+                ).then((_) => _loadData());
+              },
+            ),
+          const Divider(height: 16),
+        ],
+        for (final notebook in _notebooks)
+          ListTile(
+            leading: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: _parseColor(notebook.color),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.folder_outlined, color: Colors.white),
+            ),
+            title: Text(notebook.name),
+            subtitle: Text(
+              '${locator.noteService.getDocumentsByNotebook(notebook.id).length} 篇笔记',
+            ),
+            trailing: PopupMenuButton<String>(
+              onSelected: (value) => _handleNotebookAction(notebook, value),
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'rename', child: Text('重命名')),
+                const PopupMenuItem(value: 'delete', child: Text('删除')),
+              ],
+            ),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      NotebookDetailPage(notebookId: notebook.id),
+                ),
+              ).then((_) => _loadData());
+            },
+          ),
+      ],
     );
   }
 

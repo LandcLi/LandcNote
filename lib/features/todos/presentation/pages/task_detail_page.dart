@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:landc_note/core/domain/entities/task.dart';
 import 'package:landc_note/core/di/injection.dart';
+import 'package:landc_note/core/utils/core_error.dart';
 
 class TaskDetailPage extends StatefulWidget {
   final String? taskId;
@@ -319,9 +320,14 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         priority: _priority,
         updatedAt: DateTime.now(),
       );
-      await locator.todoService.updateTask(_task!);
+      try {
+        await locator.todoService.updateTask(_task!);
+      } catch (e) {
+        _showCoreError(e);
+        return;
+      }
     } else {
-      final listId = locator.todoService.defaultTaskList?.id;
+      final listId = widget.listId ?? locator.todoService.defaultTaskList?.id;
       if (listId == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -343,11 +349,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         );
         _isEditing = true;
       } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(e.toString())),
-          );
-        }
+        _showCoreError(e);
         return;
       }
     }
@@ -359,6 +361,17 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         const SnackBar(content: Text('已保存')),
       );
     }
+  }
+
+  /// 原样展示 core 的错误文案。
+  ///
+  /// 超层被拒时这里是唯一能让用户看见「参数错误：已达到最大层级限制（4层）」的出口，
+  /// 所以必须逐字呈现 core 的原文，不能改写成 Dart 自己的说法。
+  void _showCoreError(Object error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(coreErrorMessage(error))),
+    );
   }
 
   Future<void> _deleteTask() async {

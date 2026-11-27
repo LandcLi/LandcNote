@@ -338,6 +338,17 @@ impl NoteStore {
         }
         let now = now_ms();
         let id = self.next_id("doc_");
+        // 标题留空时按正文首行自动补，规则与 `update_document_content` 完全一致。
+        //
+        // 但只在正文已经非空时才补：新建一篇空白笔记应当保持空标题（列表里显示
+        // 「未命名笔记」），等用户真正写进正文再命名，不能一创建就变成「无标题」。
+        // 早先只有 update 路径会补标题，于是「先建空标题、再写正文」能自动命名，
+        // 而在新建时就把正文一起提交（UI 的做法）反而永远拿不到自动标题。
+        let title = if title.trim().is_empty() && !content.trim().is_empty() {
+            auto_title(&content)
+        } else {
+            title
+        };
         let doc = Document {
             id,
             notebook_id: notebook_id.to_string(),
@@ -828,7 +839,7 @@ impl Task {
 
 /// 取正文第一行有效文本作为标题。
 pub fn auto_title(content: &str) -> String {
-    let plain = strip_html(content);
+    let plain = crate::model::plain_text(content);
     let first = plain.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     if first.is_empty() {
         return "无标题".to_string();
@@ -837,7 +848,9 @@ pub fn auto_title(content: &str) -> String {
 }
 
 fn strip_tags(input: &str) -> String {
-    crate::model::strip_html(input)
+    // 走 plain_text 而不是直接用 strip_html：正文现在是 Delta JSON，
+    // 只剥 HTML 会把 `[{"insert":"…` 原样留给搜索片段。
+    crate::model::plain_text(input)
 }
 
 /// 截一段命中上下文，命中词前后各留 24 字。
