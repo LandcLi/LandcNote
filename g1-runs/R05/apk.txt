@@ -1,0 +1,38 @@
+== R05 APK（唯一一次出包，窗口内不再出包） ==
+
+命令：bash tooling/build-apk.sh
+（未手动拼参数；脚本内部固定 --target-platform android-arm64,android-x64 +
+  check-apk-abis.sh 校验，见 tooling/build-apk.sh）
+
+路径：build/app/outputs/flutter-apk/app-debug.apk
+大小：155,501,837 bytes
+mtime：2026-11-28 06:54:46 +0800
+sha256：96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93
+
+== ABI 校验（脚本第 3 步原样输出） ==
+  lib/arm64-v8a/libVkLayer_khronos_validation.so
+  lib/arm64-v8a/libdartjni.so
+  lib/arm64-v8a/libflutter.so
+  lib/x86_64/libdartjni.so
+  lib/x86_64/libflutter.so
+  lib/arm64-v8a/libnote_ffi.so
+  lib/x86_64/libnote_ffi.so
+  [ok]   lib/arm64-v8a/libflutter.so
+  [ok]   lib/arm64-v8a/libnote_ffi.so
+  [ok]   lib/x86_64/libflutter.so
+  [ok]   lib/x86_64/libnote_ffi.so
+  == 通过：arm64-v8a x86_64 两套 .so 齐全，无 armeabi-v7a
+
+== .so 是否本轮重新编译（cargokit 日志） ==
+INFO: Building note_ffi for aarch64-linux-android
+INFO: Building note_ffi for x86_64-linux-android
+INFO: Building note_ffi for i686-linux-android      ← 只编译、未打进包（ABI 校验已排除）
+
+== 与 R04 包的对比 ==
+R04：52373171…  155,501,837 B  （基线 23cb736，无 N7 修复）
+R05：96214e3d…  155,501,837 B  （基线 1032ecb，含 N7 修复）
+
+字节数相同、哈希不同：N7 的改动是 persist.rs 里一次 save() 调用（约 10 行），
+落在 libnote_ffi.so 里只是几十字节的指令变化；而 .so 在 APK 内按 16K 页对齐存放
+（见 R04 的 J1 maps 分析），段尾填充吸收了这个量级的差异，所以总大小不变。
+不能靠大小判断有没有修，所以本轮真机证据才是判据。

@@ -1,0 +1,44 @@
+== precheck：N7 修复的 CLI 端到端（窗口外，本机 x64） ==
+重建：cargo build -p note-cli --release（HEAD=1032ecb）
+
+$ ls -l C:\Users\20613\AppData\Local\Temp/tmp.EnpoS2kWTp/n7.json   # 跑之前
+ls: cannot access 'C:\Users\20613\AppData\Local\Temp/tmp.EnpoS2kWTp/n7.json': No such file or directory
+
+$ note-cli --db C:\Users\20613\AppData\Local\Temp/tmp.EnpoS2kWTp/n7.json lists
+* 默认列表（顶层 0 项）
+
+$ ls -l C:\Users\20613\AppData\Local\Temp/tmp.EnpoS2kWTp/n7.json   # 跑之后
+-rw-r--r-- 1 20613 197609 585 Nov 28 06:56 C:\Users\20613\AppData\Local\Temp/tmp.EnpoS2kWTp/n7.json
+
+== 文件头 14 行 ==
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795820192384,
+      "updated_at": 1795820192384
+    }
+  ],
+
+== 结构抽取（schema_version / 两个 default） ==
+schema_version = 2
+notebooks     = [('default', '默认笔记本', 0)]
+task_lists    = [('default', '默认列表', 0)]
+notes         = 0
+tasks         = 0
+
+== 对偶：文件已存在时再 open 一次，不得改写 ==
+before: mtime=1795820192 size=585 sha=\ea05e4f431ccacd954b912bbf90714bfecf4431817d49c011c04ac1cc280819d
+after : mtime=1795820192 size=585 sha=\ea05e4f431ccacd954b912bbf90714bfecf4431817d49c011c04ac1cc280819d
+[ok] mtime 未变
+[ok] 内容哈希未变
+
+== .bak 是否被这次 open 造出来 ==
+total 1
+-rw-r--r-- 1 20613 197609 585 Nov 28 06:56 n7.json

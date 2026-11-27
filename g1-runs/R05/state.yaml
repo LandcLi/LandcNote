@@ -1,0 +1,26 @@
+round: R05
+status: WAITING_WINDOW
+status_note: >-
+  窗口外部分全部完成（出包 + ABI 校验 + 单元测试 + CLI 端到端），
+  只差窗口内跑 V03 一条。等甲方宣布窗口，不在窗口外向甲方索取设备。
+next: "窗口内执行 g1-runs/R05/WINDOW-RUNBOOK.md，约 1 分钟"
+not_blocked: "BLOCKED 只用于窗口内验失败；这里是等窗口，不是故障"
+
+commit: "1032ecb"
+worktree: "1032ecb"
+baseline: "feat/rust-core @ ff31445（测试分支上为合并提交 291cb65）"
+
+apk_sha256: "96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93"
+apk_size: 155501837
+apk_built_at: "2026-11-28T06:54:46+08:00"
+build_cmd: "bash tooling/build-apk.sh"
+abi_check: "exit 0 —— arm64-v8a / x86_64 各有 libflutter.so + libnote_ffi.so，无 armeabi-v7a"
+
+offline_prechecks:
+  cargo_test: { status: PASS, detail: "72 passed / 0 failed", evidence: "evidence/precheck-cargo-test.txt" }
+  cli_e2e: { status: PASS, detail: "首开 585 B v2 库（schema_version=2 + 两个 default）；二开 mtime/sha 不变、无 .bak", evidence: "evidence/precheck-cli-e2e.txt + json/cli-first-open.json" }
+
+cases:
+  V03: { status: NOT_RUN, note: "等真机窗口；WINDOW-RUNBOOK.md 第 1–5 节" }
+
+install_note: "窗口内必须先 adb uninstall 再 install -r；卸载后用 run-as 确认 files/ 不存在并把报错存证，否则 R04 留下的 1206 B 文件会造成假 PASS"

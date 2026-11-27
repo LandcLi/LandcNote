@@ -1,0 +1,133 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+     Running unittests src\lib.rs (target\debug\deps\core_note-5e9df185400dc9dd.exe)
+
+running 2 tests
+test model::tests::preview_strips_quill_html ... ok
+test model::tests::preview_truncates_on_char_boundary ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\edge.rs (target\debug\deps\edge-7dd8ac5c3168ebb0.exe)
+
+running 20 tests
+test auto_title_takes_first_non_empty_line ... ok
+test auto_title_handles_emoji_and_zwj_sequences ... ok
+test html_only_content_becomes_untitled ... ok
+test auto_title_truncates_long_cjk_body ... ok
+test orphan_tasks_are_moved_to_default_list_on_load ... ok
+test cyclic_parent_chain_does_not_hang ... ok
+test create_document_with_body_fills_title ... ok
+test long_task_title_persists ... ok
+test strip_html_handles_malformed_markup ... ok
+test strip_html_keeps_stray_angle_brackets ... ok
+test search_and_preview_strip_quill_delta ... ok
+test search_ignores_blank_and_survives_regex_metachars ... ok
+test unknown_ids_return_errors_instead_of_panicking ... ok
+test empty_titles_are_rejected_but_empty_doc_title_gets_filled ... ok
+test search_snippet_does_not_split_multibyte ... ok
+test task_list_resolution_falls_back_or_errors ... ok
+test extreme_due_dates_do_not_overflow_sorting ... ok
+test folder_depth_limit_is_three ... ok
+test task_depth_limit_is_three_and_message_is_readable ... ok
+test huge_document_roundtrips_and_is_searchable ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests\merge.rs (target\debug\deps\merge-30f22a6e314e3147.exe)
+
+running 11 tests
+test local_delete_wins_over_remote_edit ... ok
+test field_level_merge_keeps_both_sides ... ok
+test both_sides_additions_survive ... ok
+test local_wins_when_local_is_newer ... ok
+test conflicting_field_takes_later_updated_at ... ok
+test remote_delete_wins_over_local_edit ... ok
+test lock_is_released_after_save ... ok
+test two_instances_do_not_overwrite_each_other ... ok
+test refresh_picks_up_external_write ... ok
+test stale_instance_does_not_resurrect_deleted_document ... ok
+test second_writer_times_out_instead_of_hanging ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.05s
+
+     Running tests\store.rs (target\debug\deps\store-6846927bf99ab02a.exe)
+
+running 27 tests
+test bootstrap_creates_default_task_list ... ok
+test bootstrap_creates_default_notebook ... ok
+test broken_file_does_not_silently_wipe ... ok
+test empty_main_file_without_backup_errors_instead_of_wiping ... ok
+test empty_main_file_recovers_from_backup ... ok
+test empty_parameter_is_rejected ... ok
+test data_survives_reopen ... ok
+test empty_main_file_does_not_poison_backup ... ok
+test legacy_v1_data_is_migrated ... ok
+test completing_task_records_timestamp ... ok
+test open_creates_file_on_first_launch ... ok
+test delete_task_list_cascades_tasks ... ok
+test delete_notebook_cascades ... ok
+test missing_main_file_recovers_from_backup ... ok
+test save_roundtrip_via_persist_layer ... ok
+test delete_folder_non_recursive_keeps_documents ... ok
+test open_existing_file_keeps_user_data ... ok
+test folder_depth_is_limited ... ok
+test folder_sort_order_is_scoped_to_sibling ... ok
+test task_without_list_falls_into_default ... ok
+test unknown_list_id_is_rejected ... ok
+test task_depth_is_limited ... ok
+test folder_sort_order_stays_unique_after_delete ... ok
+test search_hits_title_and_body ... ok
+test task_list_sort_order_stays_unique_after_delete ... ok
+test update_content_autofills_empty_title ... ok
+test uncompleting_child_clears_ancestors ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests\v1_upgrade.rs (target\debug\deps\v1_upgrade-536a14bd20c877af.exe)
+
+running 3 tests
+test v1_file_opens_and_migrates_in_memory ... ok
+test write_on_v1_file_succeeds_and_persists_v2 ... ok
+test migrated_file_reopens_and_writes_again ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src\main.rs (target\debug\deps\note_cli-cea447868e77d861.exe)
+
+running 1 test
+test tests::fmt_local_matches_utc8 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\note_ffi-5072bee3e12320eb.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\ffi.rs (target\debug\deps\ffi-be543a7245672d71.exe)
+
+running 7 tests
+test open_creates_default_notebook ... ok
+test snapshot_reflects_writes ... ok
+test data_persists_across_reopen ... ok
+test create_document_returns_dto_with_preview ... ok
+test search_is_sync_and_filtered ... ok
+test toggle_favorite_and_content_update ... ok
+test folder_depth_limit_propagates_to_ffi_error ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+   Doc-tests core_note
+
+running 1 test
+test core-note\src\lib.rs - (line 7) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+   Doc-tests note_ffi
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
