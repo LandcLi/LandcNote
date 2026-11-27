@@ -1,0 +1,16 @@
+== V04：新建笔记 → 正文输三行 → 标题是否自动取正文首行（真机）==
+
+步骤（全部 UI）：笔记首页右上角新建笔记本 NB1 → 进入 NB1 → 菜单「新建笔记」
+                → 正文输入三行：Note_alpha_line_one / Note_beta_line_two / Note_gamma_line_three
+                → 按返回（自动保存）
+
+落盘（json/q1/after-V04.json）：
+    title   = 'Note_alpha_line_one'
+    content = "[{\"insert\":\"Note_alpha_line_one\\nNote_beta_line_two\\nNote_gamma_line_three\\n\"}]"
+
+判定：
+  标题自动等于正文首行：是
+  三行正文完整、无吞字：是
+  截图：evidence/q1/V04-body-3lines.png（输入后）、V06-recent.png（列表里显示的标题）
+
+说明：这一条同时是 V03 的对照组 —— 正是这次写操作让 files/ 第一次出现 landc_note.json。

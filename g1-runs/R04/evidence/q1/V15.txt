@@ -1,0 +1,32 @@
+== V15：schema v1 的库能否启动并迁移到 v2（真机）==
+
+夹具 json/q1/v1-input.json（沿用 R02 那份）：
+    top keys = ['schema_version', 'notebooks', 'folders', 'documents', 'tasks', 'next_seq']
+    schema_version = 1，**顶层没有 task_lists 键**
+    notebooks=1 documents=1 tasks=1
+    旧任务的字段：['id', 'title', 'note', 'done', 'priority', 'due_at', 'parent_id', 'sort_order', 'created_at', 'updated_at']
+
+步骤：force-stop → run-as cp 推入 v1 文件 → 冷启动
+
+① 冷启动结果：正常进首屏，语义树出现
+     '旧笔记\n第一行 第二行' / '默认笔记本\n1 篇笔记' / '最近文档'
+   → 没有崩溃、没有 `invalid type: null`（R02 那个回归点没有再出现）。
+   截图：evidence/q1/V15-after-migrate.png
+
+② 紧接着读设备上的文件（此时还是 v1）：
+     schema_version = 1，无 task_lists，旧任务 list_id 为 None
+   → 说明迁移是「读入内存时就升级，写回时才落盘」，与 R02 观察一致。
+
+③ 做一次写操作（UI 新建任务 v15_probe），再读（json/q1/v2-output.json）：
+     schema_version = 2
+     task_lists     = ['默认列表']
+     旧任务         = [('旧任务', 'default')]
+     新任务         = [('v15_probe', 'default')]
+     documents      = ['旧笔记']
+
+判定：
+  能启动、不崩：是
+  迁移到 schema_version=2 并补出 task_lists：是
+  旧数据不丢（旧笔记、旧任务都在，旧任务补上 list_id='default'）：是
+
+PASS。

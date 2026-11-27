@@ -1,0 +1,26 @@
+== 补充：首写之后 landc_note.json 才出现（对照 V03）==
+
+触发动作：V04 新建笔记本 NB1 → 新建笔记 → 正文输入三行 → 返回（自动保存）
+
+命令：adb -s adb-91f3b85f-wo5M55._adb-tls-connect._tcp exec-out run-as forever.landc.landcnote ls -l files/
+    total 12
+    -rw------- 1 u0_a455 u0_a455 1206 2026-11-27 22:24 landc_note.json
+    -rw------- 1 u0_a455 u0_a455 1206 2026-11-27 22:24 landc_note.json.bak
+    -rw------- 1 u0_a455 u0_a455   24 2026-11-27 22:18 profileInstalled
+
+文件头（前 12 行）：
+    {
+      "schema_version": 2,
+      "notebooks": [
+        {
+          "id": "default",
+          "name": "默认笔记本",
+          "color": "#2196F3",
+          "parent_id": null,
+          "sort_order": 0,
+          "is_expanded": true,
+          "created_at": 1795789076837,
+          "updated_at": 1795789076837
+
+判定：落盘链路本身是通的 —— 一次写操作就建出主文件（还有 .bak 备份）。
+      所以 V03 的 FAIL 不是「写不进去」，而是「冷启动不主动建库」。

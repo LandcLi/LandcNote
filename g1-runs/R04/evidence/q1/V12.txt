@@ -1,0 +1,27 @@
+== V12：优先级 低/中/高 的显示，以及 JSON 里写 Urgent 时的映射（真机）==
+
+① UI 建三条任务，分别设 低 / 中 / 高（详情页「优先级」→ 选择）
+
+落盘（json/q1/after-V12-priorities.json）：
+    P_low  priority = 'Low'
+    P_med  priority = 'Normal'
+    P_high priority = 'High'
+
+列表里显示为行尾的小旗子，颜色从截图 evidence/q1/V12-priorities.png 逐像素采样：
+    P_high (225, 82, 65)   ← 红
+    P_med  (241, 157, 56)  ← 橙
+    P_low  (73, 148, 236)  ← 蓝
+  → 三档颜色互不相同，与 lib/features/todos/.../task_detail_page.dart 的映射一致（高=红/中=橙/低=蓝）。
+
+② 手工把 P_med 的 priority 改成字符串 "Urgent"，推回设备并冷启动
+   （夹具 json/q1/v12-urgent-input.json；推入方式 run-as cp，不需要 root）
+
+结果（截图 evidence/q1/V12-urgent.png，同一位置采样）：
+    P_med(Urgent) (225, 82, 65)   ← 与「高」同色
+    P_high        (225, 82, 65)
+    P_low         (73, 148, 236)
+
+  另外 CLI 读同一份数据时显示为 `!!紧急`（见 evidence/q1/V16-cli.txt），
+  说明 core 保留了 Urgent 这一档，只是 Dart 侧把它并入「高」显示。
+
+判定：低/中/高显示正常 + Urgent 显示为「高」 —— PASS。

@@ -27,7 +27,7 @@ env:
   ndk: "28.2.13676358"
 
 cases:
-  Q1: { status: NOT_RUN, evidence: "device.txt", note: "g1-runs/R04/DEVICE-READY.md 不存在；check-real-device.sh 退出码 1，判为模拟器。按 BASELINE 第 5 节未自己找设备、未用模拟器顶。" }
+  Q1: { status: FAIL, evidence: "DEVICE-READY.md + device.txt + evidence/q1/ + json/q1/", note: "真机已接入（REDMI K80 Pro / arm64-v8a / ro.kernel.qemu 为空，check-real-device.sh 退出码 0）。V01–V17 全量跑完：16 PASS / 1 FAIL。唯一 FAIL 是 V03 —— 冷启动后应用私有目录里没有 landc_note.json，core 的 load_or_bootstrap 在文件不存在时只返回内存态、首写才落盘。J1 的前两条（so 加载 / frb 初始化）成立，第三条（启动即建库）不成立。详见 q1_cases.V03 与 findings.N7。" }
 
   Q4a: { status: PASS, evidence: "evidence/Q4a-snackbar.txt + evidence/Q4a-snackbar.png", note: "T1→T2→T3（全部 UI）后，在 T3 行内菜单『添加子任务』输入 T4，点右上角保存。页面停留在『新建任务』，SnackBar 原文『参数错误：已达到最大层级限制（4层）』，18 码点逐字相等；T4 未落盘（同流程走到 Q4c 后读 after-Q4c.json，tasks 只有 T1/T2/T3）。" }
   Q4b: { status: PASS, evidence: "evidence/Q4b-dialog.txt + evidence/Q4b-dialog.png", note: "同一页面按系统返回键：弹对话框，标题『未能保存』，正文『参数错误：已达到最大层级限制（4层）\\n\\n放弃本次修改并退出吗？』，按钮『继续编辑』『放弃退出』。点『继续编辑』→ 仍停在新建任务页，标题框仍是 T4。" }
@@ -63,10 +63,50 @@ extra_checks:
     status: PASS
     note: "BASELINE 未要求的附验：_handlePop 的『存上了直接退』分支。编辑 V1→V1_x 后按返回，页面退出且 json/after-extra-pop-save.json 里 title=V1_x，说明先存后退成立。"
 
+q1_cases:
+  V01: { status: PASS, evidence: "evidence/q1/V01-install.txt", note: "adb install 返回 Success；pm list packages 出现 forever.landc.landcnote；dumpsys 显示 primaryCpuAbi=arm64-v8a（系统挑的是 arm64 那一份）。首次尝试被 HyperOS 拦成 INSTALL_FAILED_USER_RESTRICTED，打开开发者选项「USB 安装」后才装上。" }
+  V02: { status: PASS, evidence: "evidence/q1/V02-logcat-boot.txt + evidence/q1/J1-native-load.txt", note: "冷启动 Status ok / COLD / TotalTime 1207ms，首屏正常。logcat 3500 行里 UnsatisfiedLinkError / Failed to load native library / cannot locate symbol / panicked at / frb 异常 全部 0 命中。另外用 /proc/<pid>/maps 与 APK 内字节区间逐段比对，libnote_ffi.so 的 4 个 PT_LOAD 段（r-- / r-x / r-- / rw-，其中一段是 RELRO 转只读）全部已映射进进程。" }
+  V03: { status: FAIL, evidence: "evidence/q1/V03-files.txt + evidence/q1/V03-after-first-write.txt", note: "冷启动后 files/ 下只有 profileInstalled，find . -name '*.json' 一条都没有 —— 判据要求的 landc_note.json 不存在。原因在 core：persist.rs load_or_bootstrap 在文件不存在时直接 return NoteStore::bootstrap()，不落盘；第一次写操作才创建文件（V04 之后出现，且带 .bak）。不是真机特有问题，R01 在模拟器上已观察到同一现象。" }
+  V04: { status: PASS, evidence: "evidence/q1/V04.txt + evidence/q1/V04-body-3lines.png + json/q1/after-V04.json", note: "只输正文三行，标题自动取首行 Note_alpha_line_one；三行正文完整无吞字。" }
+  V05: { status: PASS, evidence: "evidence/q1/V05-reject.txt + evidence/q1/V05-reject.png + evidence/q1/V05-before-create.png + json/q1/after-V05.json", note: "默认笔记本下 G1→G2→G3 三层建成功后，在 G3 下建第 4 层被拒；SnackBar 原文『参数错误：已达到最大层级限制（3层）』逐 18 码点相等；G4 未落盘。" }
+  V06: { status: PASS, evidence: "evidence/q1/V06.txt + evidence/q1/V06-recent.png + json/q1/after-V06.json", note: "收藏后 is_favorite=true，笔记首页出现「最近文档」区并列出该笔记。" }
+  V07: { status: PASS, evidence: "evidence/q1/V07-search.txt + evidence/q1/V07-search.png", note: "搜 beta_line_two（只在正文第二行）命中该笔记，结果行含带关键词的正文片段。观察 O3：片段是从正文开头截的预览，不是以命中位置为中心的窗口。" }
+  V08: { status: PASS, evidence: "evidence/q1/V08.txt + evidence/q1/V08-tree.png + json/q1/after-V08.json", note: "UI 建清单 L8 → 任务 T8 → 子任务 T8a；T8.list_id=L8、T8a.parent_id=T8 且同清单，列表缩进一级。按文档字面走通，不是夹具。" }
+  V09: { status: PASS, evidence: "evidence/q1/V09-reject.txt + evidence/q1/V09-reject.png", note: "T8→T8a→T8b 三层后建第 4 层，点保存被拒；SnackBar 原文『参数错误：已达到最大层级限制（4层）』逐 18 码点相等。随后按返回弹「未能保存」对话框，点「放弃退出」页面真的退出（真机上也复验了 N4 的修法）。" }
+  V10: { status: PASS, evidence: "evidence/q1/V10.txt + json/q1/after-V10-done.json + json/q1/after-V10-undone.json", note: "勾选子任务 T8a 不会把父任务 T8 标成完成（core 的联动是单向的，store.rs:648 只改自己，只有 !done 分支才沿祖先链回滚）；再把 T8 也勾上，然后取消 T8a —— 父任务 T8 被一并拉回未完成、completed_at 清空。" }
+  V11: { status: PASS, evidence: "evidence/q1/V11.txt + evidence/q1/V11-confirm.png + evidence/q1/V11-after.png + json/q1/after-V11.json", note: "确认框原文『该清单下的 3 个任务（含子任务）会一并删除』（3 = T8+T8a+T8b，子任务被计数）；删后任务清零、其余清单不受影响、视图回到所有清单。" }
+  V12: { status: PASS, evidence: "evidence/q1/V12.txt + evidence/q1/V12-priorities.png + evidence/q1/V12-urgent.png + json/q1/after-V12-priorities.json + json/q1/v12-urgent-input.json", note: "低/中/高三档在列表里显示为三种颜色的旗子（逐像素采样：低(73,148,236)蓝 / 中(241,157,56)橙 / 高(225,82,65)红）。把 JSON 里 P_med 的 priority 改成 'Urgent' 推回并重启后，旗子与「高」同色（225,82,65），CLI 侧显示为「!!紧急」。" }
+  V13: { status: PASS, evidence: "evidence/q1/V13.txt + evidence/q1/V13-due.png + evidence/q1/V13-detail.png + json/q1/v13-due-input.json + json/q1/v13-tz-input.json", note: "过去时间显示『已过期 11/20』且文字为红色 (225,82,65)，未来时间『12/5』为灰色。跨日时区验证：due_at=2026-11-20T23:30Z 显示为 11/21（东八区 +8 正确），CLI 显示 07:30。观察 O4：UI 只显示到日，不显示时分。" }
+  V14: { status: PASS, evidence: "evidence/q1/V14.txt + json/q1/after-V14.json", note: "force-stop 后重启（TotalTime 834ms），笔记 NB1/Note_alpha_line_one、分组 F1/F2/F3、清单与三条任务（含优先级、截止时间）全部还在。" }
+  V15: { status: PASS, evidence: "evidence/q1/V15.txt + evidence/q1/V15-after-migrate.png + json/q1/v1-input.json + json/q1/v2-output.json", note: "推入顶层无 task_lists 的 v1 样本后能正常启动、无 invalid type: null；做一次写操作后落盘变 schema_version=2、补出 task_lists、旧任务补 list_id=default，旧笔记与旧任务内容不丢。迁移是读入时升级、写回时落盘。" }
+  V16: { status: PASS, evidence: "evidence/q1/V16.txt + json/q1/16-phone-written.json", note: "run-as 取出手机上的库，note-cli（独立进程，直接 use core_note）lists/tasks 原样读出：默认列表 顶层 3 项、P_med !!紧急、P_high !高 截止 2026-11-21 07:30（已逾期）、P_low ·低 截止 2026-11-20 10:00（已逾期）。J2 形态 B 成立。" }
+  V17: { status: PASS, evidence: "evidence/q1/V17.txt + evidence/q1/V17-cli-task.png + json/q1/17-cli-written.json", note: "CLI 写入「来自 CLI 的任务」→ run-as cp 推回 → 冷启动后待办页出现该任务。与 V16 合起来即 J3 双向互操作。" }
+
+q1_findings:
+  N7:
+    level: "P1"
+    title: "冷启动不建库：core 在文件不存在时只返回内存态，首写才落盘"
+    detail: "persist.rs:35 load_or_bootstrap 在 !path.exists() 时 return Ok(NoteStore::bootstrap())，不写文件。J1 要求『APK 装上、冷启动后 core 在应用私有目录建出数据文件』，实测冷启动后 files/ 下只有 profileInstalled。装完就退出、或首启即崩溃的用户，会看不到任何持久化痕迹。修法很轻：bootstrap 分支里顺手 save 一次（带锁），或在 App 首帧后调一次 core 的 flush。"
+    evidence: "evidence/q1/V03-files.txt、evidence/q1/V03-after-first-write.txt"
+    impact: "V03 因此 FAIL；J1 前两条（加载/初始化）成立，第三条不成立。其余 16 条用例不受影响。"
+  O3:
+    level: "P3"
+    title: "搜索结果片段不是以命中位置为中心"
+    detail: "getPreview(40) 从正文开头截取；搜正文靠后的词时，片段里看不到关键词。"
+    evidence: "evidence/q1/V07-search.txt"
+  O4:
+    level: "P3"
+    title: "截止时间在 UI 上只显示到日"
+    detail: "列表显示 12/5、详情显示 2026/11/20，core 里存的是毫秒时间戳、CLI 能显示 07:30。若要精确到分钟，UI 侧格式化要补。"
+    evidence: "evidence/q1/V13.txt"
+
 summary:
   pass: 13
   fail: 0
-  not_run: 1
+  not_run: 0
   blocked: 0
+  q1: { pass: 16, fail: 1, total: 17 }
 
-self_verdict: "G1_NOT_CLOSED（唯一原因：Q1 未跑，等 g1-runs/R04/DEVICE-READY.md）"
+self_verdict: "G1_NOT_CLOSED"
+verdict_note: "R04 第一段（Q4/Q5/Q6 + V08/V09/V11，模拟器）13 条全 PASS。Q1 真机全量 V01–V17 已跑：16 PASS / 1 FAIL，唯一 FAIL 是 V03（冷启动不建库，finding N7）。因此 J1 的第三条不成立，J2/J3 均成立。是否接受『首写落盘』代替『启动即建库』，请甲方裁决；未裁决前不写 G1_PASS。"
+device_note: "真机 = REDMI K80 Pro（24122RKC7C / miro / Android 17 / arm64-v8a / ro.kernel.qemu 空），无线调试接入，全部 adb 命令带 -s。模拟器 emulator-5554 全程在线但不参与 Q1。"

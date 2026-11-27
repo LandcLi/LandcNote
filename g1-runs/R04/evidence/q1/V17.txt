@@ -1,0 +1,19 @@
+== V17：CLI 往库里加一条任务 → 推回手机 → App 界面上出现 ==
+
+CLI 写入（在 16-phone-written.json 的副本上）：
+    ./rust/target/release/note-cli.exe --db json/q1/17-cli-written.json task "来自 CLI 的任务"
+    → 已创建任务：tk_1795790727846_13  来自 CLI 的任务
+
+推回设备（run-as cp，不需要 root）：
+    adb push json/q1/17-cli-written.json /data/local/tmp/_landc_payload.json
+    adb -s adb-91f3b85f-wo5M55._adb-tls-connect._tcp shell run-as forever.landc.landcnote cp /data/local/tmp/_landc_payload.json files/landc_note.json
+    → 设备上文件大小 3477 字节
+
+强制重启后 App 的待办页语义树（截图 evidence/q1/V17-cli-task.png）：
+    'P_med' / 'P_high\n已过期 11/21' / '来自 CLI 的任务' / 'P_low\n已过期 11/20'
+
+落盘（json/q1/17-cli-written.json）里该任务：
+    title='来自 CLI 的任务' list_id='default' parent_id=None
+
+判定：CLI 写的任务在手机 UI 里可见 —— PASS。
+  与 V16 合起来，就是 J3 的双向互操作：手机 → CLI（读得出）、CLI → 手机（看得见）。

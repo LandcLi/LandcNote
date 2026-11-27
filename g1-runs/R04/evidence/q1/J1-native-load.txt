@@ -1,0 +1,45 @@
+== J1：libnote_ffi.so 是否真的被加载进 App 进程（真机，无需 root） ==
+
+设备 pid = 25790，系统页大小 = 4096 字节
+取 maps 的命令：adb exec-out run-as forever.landc.landcnote cat /proc/25790/maps
+（真机是 user 版、没有 su；debug 包 debuggable，run-as 即可读，不需要 root）
+
+-- lib/arm64-v8a/libnote_ffi.so
+   APK 内：本地头 @0x5cf8fb0，本地 extra 长度 0x3016，数据起点 0x5cfc000（前 4 字节 b'\x7fELF'）
+   大小 3123856 字节，存储方式 stored(不压缩)
+
+   PT_LOAD 段          期望的 base.apk 偏移   实测 maps 行
+   p_offset=0x0        r-- 0x5cfc000         796c2d7000-796c3c7000 r--p  (0x5cfc000) OK
+   p_offset=0xef50c    r-x 0x5deb000         796c3ca000-796c5c5000 r-xp  (0x5deb000) OK
+   p_offset=0x2e9b20   rw- 0x5fe5000         796c5c8000-796c5d9000 r--p  (0x5fe5000) OK(RELRO)
+   p_offset=0x2f9568   rw- 0x5ff5000         796c5dc000-796c5de000 rw-p  (0x5ff5000) OK
+
+-- lib/arm64-v8a/libflutter.so
+   APK 内：本地头 @0x11d7f20，本地 extra 长度 0xa7，数据起点 0x11d8000（前 4 字节 b'\x7fELF'）
+   大小 37163328 字节，存储方式 stored(不压缩)
+
+   PT_LOAD 段          期望的 base.apk 偏移   实测 maps 行
+   p_offset=0x0        r-x 0x11d8000         7996a22000-7998d06000 r-xp  (0x11d8000) OK
+   p_offset=0x22e3910  rw- 0x34bb000         7998d15000-7998d9f000 r--p  (0x34bb000) OK(RELRO)
+   p_offset=0x236c5c0  rw- 0x3544000         7998dae000-7998db3000 rw-p  (0x3544000) OK
+
+注：标 OK(RELRO) 的段是 ELF 的数据段（p_flags=RW），加载后经 mprotect 把 RELRO 区域改成只读，所以 maps 里显示 r--p 而不是 rw-p —— 这是正常的加固行为，不是缺段。
+
+结论：libnote_ffi.so 的 4 个段全部命中（r-- 只读 / r-x 代码 / r-- 只读 / rw- 数据），该动态库确实已映射进 App 进程 —— J1 的「动态库加载成功」成立。
+
+对照：同一份 maps 里 base.apk 的全部映射（证明匹配不是碰巧）：
+   0x11c0000    r-xp 00797549e000-0079754b5000  base.apk
+   0x11d6000    r--p 0079754b8000-0079754b9000  base.apk
+   0x11d6000    rw-p 0079754bc000-0079754be000  base.apk
+   0x11d8000    r-xp 007996a22000-007998d06000  base.apk
+   0x34bb000    r--p 007998d15000-007998d9f000  base.apk
+   0x3544000    rw-p 007998dae000-007998db3000  base.apk
+   0x5cfc000    r--p 00796c2d7000-00796c3c7000  base.apk
+   0x5deb000    r-xp 00796c3ca000-00796c5c5000  base.apk
+   0x5fe5000    r--p 00796c5c8000-00796c5d9000  base.apk
+   0x5ff5000    rw-p 00796c5dc000-00796c5de000  base.apk
+   0x6084000    r--s 00794dacb000-00794db5d000  base.apk
+   0x7caf000    r--s 007cea13d000-007cea13f000  base.apk
+   0x7cb9000    r--s 007cfd393000-007cfd3a7000  base.apk
+   0x9449000    r--s 007cfd6f7000-007cfd6fb000  base.apk
+   0x9449000    r--s 007cfd7bb000-007cfd7bf000  base.apk

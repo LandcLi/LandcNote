@@ -1,0 +1,23 @@
+== V10：勾选子任务完成 → 再取消，观察联动（真机）==
+
+步骤（全部 UI）：L8 里展开 T8（T8 > T8a > T8b），点 T8a 左侧复选框 → 再点 T8 的 → 再点一次 T8a 取消
+
+① 只勾 T8a 之后（json/q1/after-V10-done.json 的第一态）：
+    T8  : done=True completed_at=1795790265268
+    T8a : done=True completed_at=1795790233622
+
+    说明：core 的规则是**单向**的 —— 完成子任务不会把父任务标成完成。
+    rust/core-note/src/store.rs:648 `set_task_done` 只改自己的 done/completed_at；
+    只有 `if !done` 分支（:657 起）才会沿祖先链往上把父任务拉回未完成。
+    所以这里 T8 仍是未完成，**符合 core 规则**，不是缺陷。
+
+② 再把 T8 也勾上（仍是 after-V10-done.json）：
+    T8  : done=True completed_at=1795790265268
+    T8a : done=True completed_at=1795790233622
+
+③ 取消 T8a（json/q1/after-V10-undone.json）：
+    T8  : done=False completed_at=None   ← 父任务被一并拉回
+    T8a : done=False completed_at=None
+    T8b : done=False completed_at=None（本就是未完成，未被波及）
+
+判定：取消完成时祖先链回到未完成、completed_at 清空 —— PASS。

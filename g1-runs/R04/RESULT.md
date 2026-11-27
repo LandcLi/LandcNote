@@ -181,3 +181,128 @@ N4 的修法把返回键拆成「存上了直接退 / 存不上弹对话框」�
 ## 9. 自评
 
 **G1_NOT_CLOSED**。13 条判据全部 PASS，0 FAIL；未闭环的唯一原因是 Q1 缺 arm64 真机。按 BASELINE 第 8 节，不写 G1_FAIL —— 失败的是设备到位情况，不是被测代码。
+
+---
+
+# R04 第二段：Q1 真机全量（V01–V17）
+
+- 设备：**REDMI K80 Pro**（`24122RKC7C` / `miro` / Android 17 / API 37 / **arm64-v8a** / `ro.kernel.qemu` **空**）
+- 接入方式：**无线调试**（`adb pair` + mDNS 自动连接），serial = `adb-91f3b85f-wo5M55._adb-tls-connect._tcp`
+- 放行记录：`g1-runs/R04/DEVICE-READY.md`
+- 结果：**16 PASS / 1 FAIL**，唯一 FAIL 是 **V03**
+
+## 1. 先解决两个真机才有的问题
+
+**① 装不上包。** 第一次 `adb install` 报 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user` —— 这不是 USB 的问题，是 HyperOS 的限制：无线调试下 `adb install` 一样被拦，要在开发者选项里打开 **「USB 安装」**。打开后一次装上。
+
+**② 没有 root 怎么取落盘文件。** 模拟器上我用的是 `adb root` + `su 0 cat`，真机是 `user` 版，这条路不存在。改用 **`run-as`**（debug 包 debuggable）：`adb exec-out run-as forever.landc.landcnote cat files/landc_note.json`。已在模拟器上预演过，真机沿用。V15/V17 的夹具推入同理：`adb push` 到 `/data/local/tmp` 再 `run-as cp`（实测 `run-as sh -c 'cat > file'` 在 HyperOS 上静默失败，不落盘）。
+
+## 2. V01–V03 · 启动链路
+
+- **V01 PASS**：`Success`；`primaryCpuAbi=arm64-v8a`（系统挑的就是 arm64 那一份 .so）。
+- **V02 PASS**：冷启动 `COLD / TotalTime 1207ms`；logcat 3500 行里 `UnsatisfiedLinkError`、`Failed to load native library`、`cannot locate symbol`、`panicked at`、frb 异常 **全部 0 命中**。
+- **V03 FAIL** —— 这是本轮唯一的失败，也是需要甲方裁决的点。
+
+### J1 的正面证据：so 真的加载了
+
+不靠日志、不靠猜。本 APK 的 native 库是**不压缩、直接从 APK 里 mmap** 的（`extractNativeLibs=false`），所以 `/proc/<pid>/maps` 里没有 `/data/app/.../lib/arm64/libnote_ffi.so`，而是若干条指向 `base.apk`、offset 落在该 .so 字节区间内的映射。
+
+做法：从 zip 本地文件头算出 `.so` 数据在 APK 里的真实起点（`0x5cfc000`，注意本地 extra 有 0x3016 字节对齐填充，用中央目录的 extra 长度会算错 0x3000），再把 4 个 `PT_LOAD` 段换算成 APK 内页对齐偏移，逐条去 maps 里找：
+
+```
+p_offset=0x0        r-- 0x5cfc000   796c2d7000-796c3c7000 r--p  OK
+p_offset=0xef50c    r-x 0x5deb000   796c3ca000-796c5c5000 r-xp  OK
+p_offset=0x2e9b20   rw- 0x5fe5000   796c5c8000-796c5d9000 r--p  OK(RELRO)
+p_offset=0x2f9568   rw- 0x5ff5000   796c5dc000-796c5de000 rw-p  OK
+```
+
+四段全中（第三段是数据段，加载后被 mprotect 把 RELRO 区域改成只读，所以显示 `r--p` 而不是 `rw-p`，属正常加固）。`libflutter.so` 同样四段齐全，作为对照组。见 `evidence/q1/J1-native-load.txt`。
+
+### V03 FAIL 的细节
+
+冷启动后：
+
+```
+files/
+  profileInstalled    24 B
+find . -name '*.json'  → 空
+```
+
+**`landc_note.json` 不存在。** 原因在 core：
+
+```rust
+// rust/core-note/src/persist.rs:35
+pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
+    if !path.exists() {
+        ...
+        return Ok(NoteStore::bootstrap());   // 只返回内存态，不落盘
+    }
+```
+
+第一次写操作之后同一个目录里就出现了 `landc_note.json`（1206 B，带 `.bak`），说明落盘链路本身没问题，缺的只是「启动即建库」。这不是真机特有：R01 在模拟器上就已观察到同一现象。
+
+**对 J1 的影响**：前两条（动态库加载、frb 初始化）成立；第三条（core 在私有目录建出数据文件）在冷启动时不成立。已记为 **N7（P1）**，修法很轻（bootstrap 分支里 save 一次，或首帧后 flush 一次）。
+
+## 3. V04–V07 · 笔记域
+
+| 用例 | 结果 | 关键事实 |
+|---|---|---|
+| V04 | PASS | 只输正文三行 → `title = Note_alpha_line_one`（自动取首行），三行完整 |
+| V05 | PASS | G1→G2→G3 建成功；第 4 层被拒，`参数错误：已达到最大层级限制（3层）` **18 码点逐字相等**，G4 未落盘 |
+| V06 | PASS | 收藏后 `is_favorite=true`，首页出现「最近文档」并列出该笔记 |
+| V07 | PASS | 搜 `beta_line_two`（只在正文第二行）命中，结果行含带关键词的片段 |
+
+V05 的片段是现场重跑的（第一次跑在 `NB1` 里，后来 V15 用 v1 夹具换掉了整个库，为了证据自包含又在新库的默认笔记本里重跑了一遍 G1/G2/G3），因此 `V05-reject.txt` 里的码点分解是当次实测，不是复述。
+
+## 4. V08–V13 · 任务域
+
+| 用例 | 结果 | 关键事实 |
+|---|---|---|
+| V08 | PASS | UI 建清单 L8 → 任务 T8 → 子任务 T8a；`T8.list_id=L8`、`T8a.parent_id=T8` 且同清单 |
+| V09 | PASS | T8→T8a→T8b 后建第 4 层被拒，`（4层）` **18 码点逐字相等**；随后按返回弹「未能保存」、点「放弃退出」页面真的退出（真机上复验了 N4） |
+| V10 | PASS | 勾子任务不会把父任务标完成（core 的联动是**单向**的）；把父也勾上再取消子任务 → 父被一并拉回、`completed_at` 清空 |
+| V11 | PASS | 确认框「该清单下的 **3 个任务（含子任务）**会一并删除」，删后任务清零、其余清单不受影响 |
+| V12 | PASS | 低/中/高 = 蓝/橙/红三色旗（逐像素：`(73,148,236)` / `(241,157,56)` / `(225,82,65)`）；JSON 写 `Urgent` 推回后与「高」同色，CLI 显示 `!!紧急` |
+| V13 | PASS | 过去时间显示「已过期 11/20」且文字为红色；跨日时区测试 `2026-11-20T23:30Z` 显示为 **11/21**（+8 正确），CLI 显示 `07:30` |
+
+**V10 有个容易误判的点**：文档写「完成时：祖先链按 core 规则联动」。实测勾选子任务后父任务**不会**变成完成 —— 这不是 bug。`store.rs:648` 的 `set_task_done` 只改自己；只有 `if !done` 分支（`:657` 起）才沿祖先链把父任务拉回未完成。所以「完成」不向上传、「取消完成」向上回滚，是设计如此。
+
+## 5. V14–V15 · 持久化与迁移
+
+- **V14 PASS**：force-stop 再启动（`TotalTime 834ms`），笔记、分组 F1/F2/F3、清单与三条任务（含优先级、截止时间）全部还在。
+- **V15 PASS**：推入顶层无 `task_lists` 的 v1 样本后能启动、无 `invalid type: null`；做一次写操作后落盘变 `schema_version=2`、补出 `task_lists`、旧任务补 `list_id=default`，旧笔记与旧任务内容不丢。
+  - 补充：**读入时就升级、写回时才落盘** —— 推入 v1 后立刻读文件仍是 `schema_version=1`，写一次才变 2。
+
+## 6. V16–V17 · J2 形态 B / J3 双向互操作
+
+`run-as` 取出手机上的库，用 **`note-cli`（独立进程，直接 `use core_note`，完全不经过 Flutter）** 读：
+
+```
+* 默认列表（顶层 3 项）
+
+默认列表（默认）
+  未完成 3 项
+  [ ] P_med  !!紧急
+  [ ] P_high  !高  截止 2026-11-21 07:30（已逾期）
+  [ ] P_low  ·低  截止 2026-11-20 10:00（已逾期）
+```
+
+与手机 UI 完全一致 —— **J2 形态 B 成立**。
+
+反向：CLI 写「来自 CLI 的任务」→ 推回 → 冷启动后待办页出现该任务 —— **J3 成立**。
+
+## 7. 本轮新增观察（都不影响判据）
+
+- **N7（P1）** 冷启动不建库（V03 FAIL 的根因，见上）
+- **O3（P3）** 搜索片段是从正文开头截的预览（`getPreview(40)`），不是以命中位置为中心；搜正文靠后的词时片段里看不到关键词
+- **O4（P3）** 截止时间在 UI 上只显示到日（`12/5` / `2026/11/20`），core 存的是毫秒、CLI 能显示 `07:30`
+
+## 8. 自评
+
+`self_verdict: G1_NOT_CLOSED`（按 BASELINE 第 8 节，不写 G1_FAIL）。
+
+- R04 第一段 13 条（Q4/Q5/Q6 + V08/V09/V11，模拟器）全 PASS
+- Q1 真机 V01–V17：**16 PASS / 1 FAIL**
+- **J2（形态 A + 形态 B）、J3 均成立；J1 只有「启动即建库」这一条不成立**
+
+是否接受「首写落盘」代替「启动即建库」作为 J1 的等价满足，请甲方裁决。未裁决前不写 G1_PASS。

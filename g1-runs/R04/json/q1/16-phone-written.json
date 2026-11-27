@@ -1,0 +1,129 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789076837,
+      "updated_at": 1795789076837
+    },
+    {
+      "id": "nb_1795789391541_1",
+      "name": "NB1",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 1,
+      "is_expanded": true,
+      "created_at": 1795789391541,
+      "updated_at": 1795789391541
+    }
+  ],
+  "folders": [
+    {
+      "id": "fd_1795789534824_3",
+      "notebook_id": "nb_1795789391541_1",
+      "name": "F1",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789534824,
+      "updated_at": 1795789534824
+    },
+    {
+      "id": "fd_1795789575723_4",
+      "notebook_id": "nb_1795789391541_1",
+      "name": "F2",
+      "parent_id": "fd_1795789534824_3",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789575723,
+      "updated_at": 1795789575723
+    },
+    {
+      "id": "fd_1795789640399_5",
+      "notebook_id": "nb_1795789391541_1",
+      "name": "F3",
+      "parent_id": "fd_1795789575723_4",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789640399,
+      "updated_at": 1795789640399
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc_1795789486290_2",
+      "notebook_id": "nb_1795789391541_1",
+      "folder_id": null,
+      "title": "Note_alpha_line_one",
+      "content": "[{\"insert\":\"Note_alpha_line_one\\nNote_beta_line_two\\nNote_gamma_line_three\\n\"}]",
+      "is_favorite": true,
+      "sort_order": 0,
+      "created_at": 1795789486290,
+      "updated_at": 1795789773259
+    }
+  ],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1795789076837,
+      "updated_at": 1795789076837
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_1795790371551_10",
+      "list_id": "default",
+      "title": "P_low",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "Low",
+      "due_at": 1795140000000,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1795790371551,
+      "updated_at": 1795790371551
+    },
+    {
+      "id": "tk_1795790422647_11",
+      "list_id": "default",
+      "title": "P_med",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "Urgent",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1795790422647,
+      "updated_at": 1795790422647
+    },
+    {
+      "id": "tk_1795790445280_12",
+      "list_id": "default",
+      "title": "P_high",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "High",
+      "due_at": 1795217400000,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1795790445280,
+      "updated_at": 1795790445280
+    }
+  ],
+  "next_seq": 12
+}

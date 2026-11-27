@@ -1,0 +1,21 @@
+== V16：手机写的数据，用 CLI（另一个进程，直接 use core_note）读出来 ==
+
+取库（不需要 root）：
+    adb -s adb-91f3b85f-wo5M55._adb-tls-connect._tcp exec-out run-as forever.landc.landcnote cat files/landc_note.json > json/q1/16-phone-written.json
+
+CLI 读（完全不经过 Flutter）：
+    ./rust/target/release/note-cli.exe --db g1-runs/R04/json/q1/16-phone-written.json lists
+    ./rust/target/release/note-cli.exe --db g1-runs/R04/json/q1/16-phone-written.json tasks
+
+输出（原样）：
+    * 默认列表（顶层 3 项）
+
+    默认列表（默认）
+      未完成 3 项
+      [ ] P_med  !!紧急
+      [ ] P_high  !高  截止 2026-11-21 07:30（已逾期）
+      [ ] P_low  ·低  截止 2026-11-20 10:00（已逾期）
+
+判定：CLI 原样读出手机上建的清单与任务，含优先级（紧急/高/低）与截止时间 —— PASS。
+  这也是 J2 形态 B：写的是 Flutter 进程（经 frb 调 core），读的是另一个进程（直接链接 core），
+  两边对同一份 JSON 的理解完全一致。

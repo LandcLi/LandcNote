@@ -1,0 +1,14 @@
+== V14：force-stop 再启动，数据是否还在（真机）==
+
+命令：adb -s adb-91f3b85f-wo5M55._adb-tls-connect._tcp shell am force-stop forever.landc.landcnote
+      adb -s adb-91f3b85f-wo5M55._adb-tls-connect._tcp shell am start -W -n forever.landc.landcnote/.MainActivity
+      → Status: ok / TotalTime: 834ms
+
+重启后落盘（json/q1/after-V14.json）：
+    notebooks  = ['默认笔记本', 'NB1']
+    documents  = ['Note_alpha_line_one']
+    folders    = ['F1', 'F2', 'F3']
+    task_lists = ['默认列表']
+    tasks      = [('P_low', 'Low', None, 1795140000000), ('P_med', 'Urgent', None, None), ('P_high', 'High', None, 1795217400000)]
+
+判定：笔记（NB1 / Note_alpha_line_one）、分组（F1/F2/F3）、清单与任务（含优先级、截止时间）全部还在 —— PASS。

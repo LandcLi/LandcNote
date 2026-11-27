@@ -1,0 +1,138 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789076837,
+      "updated_at": 1795789076837
+    },
+    {
+      "id": "nb_1795789391541_1",
+      "name": "NB1",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 1,
+      "is_expanded": true,
+      "created_at": 1795789391541,
+      "updated_at": 1795789391541
+    }
+  ],
+  "folders": [
+    {
+      "id": "fd_1795789534824_3",
+      "notebook_id": "nb_1795789391541_1",
+      "name": "F1",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789534824,
+      "updated_at": 1795789534824
+    },
+    {
+      "id": "fd_1795789575723_4",
+      "notebook_id": "nb_1795789391541_1",
+      "name": "F2",
+      "parent_id": "fd_1795789534824_3",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789575723,
+      "updated_at": 1795789575723
+    },
+    {
+      "id": "fd_1795789640399_5",
+      "notebook_id": "nb_1795789391541_1",
+      "name": "F3",
+      "parent_id": "fd_1795789575723_4",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795789640399,
+      "updated_at": 1795789640399
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc_1795789486290_2",
+      "notebook_id": "nb_1795789391541_1",
+      "folder_id": null,
+      "title": "Note_alpha_line_one",
+      "content": "[{\"insert\":\"Note_alpha_line_one\\nNote_beta_line_two\\nNote_gamma_line_three\\n\"}]",
+      "is_favorite": true,
+      "sort_order": 0,
+      "created_at": 1795789486290,
+      "updated_at": 1795789773259
+    }
+  ],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1795789076837,
+      "updated_at": 1795789076837
+    },
+    {
+      "id": "tl_1795789893117_6",
+      "name": "L8",
+      "color": "#4CAF50",
+      "sort_order": 1,
+      "is_default": false,
+      "created_at": 1795789893117,
+      "updated_at": 1795789893117
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_1795789936249_7",
+      "list_id": "tl_1795789893117_6",
+      "title": "T8",
+      "note": "",
+      "done": true,
+      "completed_at": 1795790265268,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1795789936249,
+      "updated_at": 1795790265268
+    },
+    {
+      "id": "tk_1795789984891_8",
+      "list_id": "tl_1795789893117_6",
+      "title": "T8a",
+      "note": "",
+      "done": true,
+      "completed_at": 1795790233622,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1795789936249_7",
+      "sort_order": 0,
+      "created_at": 1795789984891,
+      "updated_at": 1795790233622
+    },
+    {
+      "id": "tk_1795790101627_9",
+      "list_id": "tl_1795789893117_6",
+      "title": "T8b",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1795789984891_8",
+      "sort_order": 0,
+      "created_at": 1795790101627,
+      "updated_at": 1795790101627
+    }
+  ],
+  "next_seq": 9
+}

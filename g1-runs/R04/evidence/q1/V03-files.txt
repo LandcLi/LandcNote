@@ -1,0 +1,50 @@
+== V03：冷启动后应用私有目录是否建出 landc_note.json（真机）==
+
+命令：adb -s adb-91f3b85f-wo5M55._adb-tls-connect._tcp exec-out run-as forever.landc.landcnote ls -l files/
+      adb -s ... exec-out run-as forever.landc.landcnote find . -name 'landc_note.json'
+
+输出（原样）：
+    total 4
+    -rw------- 1 u0_a455 u0_a455 24 2026-11-27 22:18 profileInstalled
+
+find 全盘 *.json 的结果（为空 = 一个都没有）：
+
+数据目录：
+    total 71
+    drwx------   6 u0_a455 u0_a455        3452 2026-11-27 22:17 .
+    drwxrwx--x 537 system  system        57344 2026-11-27 22:17 ..
+    drwxrwx--x   3 u0_a455 u0_a455        3452 2026-11-27 22:17 app_flutter
+    drwxrws--x   2 u0_a455 u0_a455_cache  3452 2026-11-27 22:17 cache
+    drwxrws--x   3 u0_a455 u0_a455_cache  3452 2026-11-27 22:17 code_cache
+    drwxrwx--x   2 u0_a455 u0_a455        3452 2026-11-27 22:18 files
+
+判定：**FAIL（按 V03 的字面判据）**
+
+  判据要求：`files/` 下存在 `landc_note.json`（core 在应用私有目录建的库）。
+  实测：冷启动后 `files/` 里只有 Flutter 自己的 `profileInstalled`（24 字节），
+        整个数据目录 `find . -name '*.json'` **一条都没有**。
+
+原因（源码，只读）：
+
+    rust/core-note/src/persist.rs:35
+        pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
+            if !path.exists() {
+                ...
+                return Ok(NoteStore::bootstrap());     // ← 只返回内存态，不落盘
+            }
+
+  core 的启动路径是「懒落盘」：文件不存在时直接返回 bootstrap 出来的内存库，
+  第一次写操作（save）才真正创建文件。所以「装完就冷启动、什么都不操作」这个状态下，
+  私有目录里不会有 landc_note.json。
+
+这不是真机特有的问题：R01 在模拟器上就已经观察到同一现象（当时记为 J1 的缺口），
+本轮在 arm64 真机上再次复现，行为一致。
+
+补充证据（首写之后）：
+  见本目录 V03-after-first-write.txt —— 做完 V04（新建笔记）后同一个 files/ 目录
+  出现了 landc_note.json，说明落盘链路本身是通的，缺的只是「启动即建库」。
+
+对 J1 的影响：
+  - 「Rust 动态库加载成功」→ 成立（evidence/q1/J1-native-load.txt，4 个段全中）
+  - 「frb 初始化成功」→ 成立（首屏能显示 core 的默认笔记本，且后续所有写操作都过 core）
+  - 「core 在私有目录建出数据文件」→ **冷启动时不成立**，首写之后才成立

@@ -1,0 +1,14 @@
+== V06：收藏一篇笔记 → 查看「最近文档」（真机）==
+
+步骤（全部 UI）：NB1 里笔记行的菜单 → 「收藏」→ 返回笔记首页
+    → 语义树出现 `最近文档` 区，其下是该笔记（副标题是正文预览）
+      'Note_alpha_line_one\nNote_alpha_line_one Note_beta_line_two N...'
+
+落盘（json/q1/after-V06.json）：
+    title       = 'Note_alpha_line_one'
+    is_favorite = True
+    updated_at  = 1795789773259
+
+判定：
+  收藏状态落盘（is_favorite == true）：是
+  最近文档列表出现该笔记：是（截图 evidence/q1/V06-recent.png）
