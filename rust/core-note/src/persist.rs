@@ -38,7 +38,18 @@ pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
                 return Ok(store);
             }
         }
-        return Ok(NoteStore::bootstrap());
+        // 全新资料库：bootstrap 完必须立刻落盘。
+        //
+        // 早先这里只返回内存里的空库、不写文件，于是「已初始化」只存在于内存中：
+        // 文件系统上看这个 App 从没建过库。任何以「文件存在与否」判断库是否可用的
+        // 调用方（CLI 首次只读、备份、迁移、安装后的自检）都会把它当成未初始化。
+        // 首次写操作确实会把文件补出来，但那是「写入契约」，不是「初始化契约」——
+        // 真机上表现为装完 App 打开一次、什么都没做，私有目录里空空如也。
+        //
+        // 写失败就往上抛：连初始化都写不了盘，后续第一次写操作只会以更难懂的方式失败。
+        let store = NoteStore::bootstrap();
+        save(path, &store)?;
+        return Ok(store);
     }
     match read_store(path) {
         Ok(store) => Ok(store),
