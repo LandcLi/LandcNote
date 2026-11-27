@@ -194,7 +194,13 @@ fn merge_object(
     for key in union_keys(base, local, disk) {
         let b = base.get(&key).unwrap_or(&null);
         let l = local.get(&key).unwrap_or(&null);
-        let d = disk.get(&key).unwrap_or(&null);
+        // 磁盘上是**旧格式**、整个键都不存在时，语义是「磁盘没改过这个字段」，
+        // 用基准值顶上，而不是当成「值为 null」。
+        //
+        // 直接用 `unwrap_or(&null)` 会让输出变成 `"task_lists": null` 这类非法值：
+        // `#[serde(default)]` 只对「键缺失」生效，对「键存在但值为 null」不生效，
+        // 合并结果再反序列化就整份失败（v1 库升级后第一次写入即丢数据）。
+        let d = disk.get(&key).unwrap_or(b);
         // 时间戳不是「内容」：双方都动过时按语义取（updated_at 取晚、created_at 取早），
         // 否则每次合并都会因为时间戳不同而多记一条无意义冲突。
         let v = if key == "updated_at" || key == "created_at" {

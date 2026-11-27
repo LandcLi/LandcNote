@@ -57,9 +57,9 @@ pub struct Document {
 }
 
 impl Document {
-    /// 纯文本预览：剥掉 flutter_quill 的 HTML 标签与 `&nbsp;`，段落压成单行。
+    /// 纯文本预览：剥离富文本外壳，段落压成单行。
     pub fn preview(&self, max_chars: usize) -> String {
-        let clean = strip_html(&self.content).replace('\n', " ");
+        let clean = plain_text(&self.content).replace('\n', " ");
         if clean.chars().count() > max_chars {
             let mut out: String = clean.chars().take(max_chars).collect();
             out.push_str("...");
@@ -153,11 +153,65 @@ pub struct CoreStats {
     pub storage_path: String,
 }
 
+/// 把正文转成纯文本。正文在历史上有两种形态，必须都能处理：
+///
+/// 1. **当前版本**：flutter_quill 的 Delta JSON，形如 `[{"insert":"第一行\n"}]`；
+/// 2. **更早的版本**：HTML 片段（`<p>…</p>`）。
+///
+/// 早先只做了 HTML 剥离，Delta 会原样漏进标题、列表摘要和搜索片段，
+/// 用户看到的是 `[{"insert":"…` 这种原始 JSON 而不是内容本身。
+/// 自动标题、预览、搜索片段都必须走这里，保证三处口径一致。
+pub fn plain_text(content: &str) -> String {
+    match delta_to_plain(content) {
+        Some(text) => text,
+        None => strip_html(content),
+    }
+}
+
+/// 尝试按 flutter_quill 的 Delta JSON 解析；不像 Delta 就返回 `None`。
+///
+/// 判据是「能解析成数组，且至少有一项带 `insert` 字段」——只看是不是以 `[` 开头太松，
+/// 正文里本来就可能有以方括号开头的纯文本。
+fn delta_to_plain(content: &str) -> Option<String> {
+    let trimmed = content.trim();
+    if !trimmed.starts_with('[') {
+        return None;
+    }
+    let ops: Vec<serde_json::Value> = serde_json::from_str(trimmed).ok()?;
+    if ops.is_empty() {
+        // 空数组确实是「空文档」，但更可能是历史遗留的空壳，交给 HTML 分支处理更好
+        return None;
+    }
+    let mut out = String::new();
+    let mut saw_insert = false;
+    for op in &ops {
+        match op.get("insert") {
+            Some(serde_json::Value::String(s)) => {
+                saw_insert = true;
+                out.push_str(s);
+            }
+            // 内嵌对象（图片、视频等）用替换符占位，避免两段文字直接粘在一起
+            Some(serde_json::Value::Object(_)) => {
+                saw_insert = true;
+                out.push('\u{fffc}');
+            }
+            _ => {}
+        }
+    }
+    if saw_insert {
+        Some(out)
+    } else {
+        None
+    }
+}
+
 /// 把 flutter_quill 的 HTML 片段转成纯文本：块级标签断行，实体还原，空白折叠。
 ///
 /// 只有「看起来像标签」的尖括号才当标签剥掉：`<` 后紧跟字母或 `/字母`，且能找到
 /// 闭合的 `>`。这样 `3 < 5`、`<3 你好`、未闭合的 `<p` 都会原样保留 —— 否则正文里
 /// 出现一个孤立的小于号，后面的内容会被静默吞掉（标题、摘要、搜索都用这个函数）。
+///
+/// 注意：新代码请用 [`plain_text`]，它会先尝试 Delta 再回落到这里。
 pub fn strip_html(input: &str) -> String {
     let chars: Vec<char> = input.chars().collect();
     let mut out = String::with_capacity(input.len());

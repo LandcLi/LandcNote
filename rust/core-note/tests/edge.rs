@@ -340,3 +340,58 @@ fn orphan_tasks_are_moved_to_default_list_on_load() {
     assert_eq!(tasks.len(), 1, "孤儿任务不能丢");
     assert_eq!(tasks[0].list_id, "default", "应归入默认清单");
 }
+
+// ---------- Delta 正文（当前版本的存储形态） ----------
+
+/// 新建时就把正文一起提交（UI 的实际做法），标题留空必须自动取正文首行。
+///
+/// 早先 `create_document` 完全没有自动标题逻辑，只有 `update_document_content` 有，
+/// 于是「先建空笔记再写正文」能命名、「新建页里一次写完」反而永远没标题。
+#[test]
+fn create_document_with_body_fills_title() {
+    let mut core = new_core("create_doc_auto_title");
+    let nb = default_notebook(&core);
+
+    let doc = core
+        .create_document(
+            &nb,
+            String::new(),
+            r#"[{"insert":"第一行正文\n第二行正文\n"}]"#.into(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(doc.title, "第一行正文", "标题应取正文首行，且已剥掉 Delta 外壳");
+}
+
+/// 搜索片段与预览不能把 Quill 的 Delta JSON 原样漏给用户。
+#[test]
+fn search_and_preview_strip_quill_delta() {
+    let mut core = new_core("delta_snippet");
+    let nb = default_notebook(&core);
+
+    core.create_document(
+        &nb,
+        "有一篇笔记".into(),
+        r#"[{"insert":"前面一段话，里面有 Gamma 这个词，后面还有内容。"}]"#.into(),
+        None,
+    )
+    .unwrap();
+
+    let hits = core.search("Gamma".into(), None);
+    let hit = hits.first().expect("应能搜到 Gamma");
+    assert!(
+        hit.snippet.contains("Gamma"),
+        "片段里必须保留命中词，实际：{}",
+        hit.snippet
+    );
+    assert!(
+        !hit.snippet.contains("insert"),
+        "片段不能漏出 Delta 的原始 JSON，实际：{}",
+        hit.snippet
+    );
+
+    let doc = core.store().documents.first().unwrap();
+    let preview = doc.preview(120);
+    assert!(preview.contains("Gamma"));
+    assert!(!preview.contains("insert"), "预览同样不能漏原始 JSON");
+}

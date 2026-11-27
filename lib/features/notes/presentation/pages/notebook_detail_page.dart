@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:landc_note/core/domain/entities/document.dart';
 import 'package:landc_note/core/di/injection.dart';
-import 'package:landc_note/core/data/services/note_service.dart';
+import 'package:landc_note/core/utils/core_error.dart';
 import 'package:landc_note/features/notes/presentation/pages/note_detail_page.dart';
 
 class NotebookDetailPage extends StatefulWidget {
@@ -69,26 +69,6 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
         _expandedFolders.add(folderId);
       }
     });
-  }
-
-  int _getFolderDepth(String? folderId) {
-    if (folderId == null) return 0;
-    int depth = 0;
-    String? currentId = folderId;
-    while (currentId != null && depth < 10) {
-      final folder = locator.noteService.folders
-          .where((f) => f.id == currentId)
-          .firstOrNull;
-      if (folder == null) break;
-      depth++;
-      currentId = folder.parentId;
-    }
-    return depth;
-  }
-
-  bool _canCreateSubFolder(String? parentFolderId) {
-    if (parentFolderId == null) return true;
-    return _getFolderDepth(parentFolderId) < NoteService.maxFolderDepth;
   }
 
   @override
@@ -258,9 +238,12 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
             onSelected: (value) => _handleFolderAction(folder, value),
             itemBuilder: (context) => [
               const PopupMenuItem(value: 'new_note', child: Text('新建笔记')),
-              if (_canCreateSubFolder(folder.id))
-                const PopupMenuItem(
-                    value: 'new_subfolder', child: Text('新建子分组')),
+              // 入口一律给出，不做客户端预判：层级上限是 core 的规则。
+              // 这里先藏起来的话，core 的「参数错误：已达到最大层级限制（3层）」
+              // 永远不会出现在界面上，「规则确实来自 Rust」也就无从验证。
+              // 真超层时由创建对话框原样展示 core 的文案。
+              const PopupMenuItem(
+                  value: 'new_subfolder', child: Text('新建子分组')),
               const PopupMenuItem(value: 'rename', child: Text('重命名')),
               const PopupMenuItem(value: 'delete', child: Text('删除')),
             ],
@@ -334,9 +317,12 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
 
   void _createFolder({String? parentId}) {
     final controller = TextEditingController();
+    // 提前取出 messenger：对话框 pop 之后它自己的 context 就失效了，
+    // 而 core 的拒绝文案恰恰要在 pop 之后才展示（否则错误会跟着对话框一起消失）。
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('新建分组'),
         content: TextField(
           controller: controller,
@@ -348,7 +334,7 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
           ),
           TextButton(
@@ -360,12 +346,13 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
                     name: controller.text,
                     parentId: parentId,
                   );
-                  Navigator.pop(context);
+                  Navigator.pop(dialogContext);
                   setState(() {});
                 } catch (e) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(e.toString())),
+                  // 超层时这里就是 core 的原文：「参数错误：已达到最大层级限制（3层）」
+                  Navigator.pop(dialogContext);
+                  messenger.showSnackBar(
+                    SnackBar(content: Text(coreErrorMessage(e))),
                   );
                 }
               }

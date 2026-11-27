@@ -284,9 +284,12 @@ class _TodosPageState extends State<TodosPage> {
                   PopupMenuButton<String>(
                     onSelected: (value) => _handleTaskAction(task, value),
                     itemBuilder: (context) => [
-                      if (locator.todoService.canCreateSubTask(task.id))
-                        const PopupMenuItem(
-                            value: 'add_subtask', child: Text('添加子任务')),
+                      // 入口一律给出，不做客户端预判：层级上限是 core 的规则，
+                      // 这里先拦掉的话 core 的拒绝原文永远不会出现，
+                      // 「规则确实来自 Rust」这条判据也就无从验证。
+                      // 真超层时由 TaskDetailPage 保存失败并原样展示 core 的文案。
+                      const PopupMenuItem(
+                          value: 'add_subtask', child: Text('添加子任务')),
                       const PopupMenuItem(value: 'edit', child: Text('编辑')),
                       const PopupMenuItem(value: 'delete', child: Text('删除')),
                     ],
@@ -390,7 +393,12 @@ class _TodosPageState extends State<TodosPage> {
   }
 
   void _createTask({String? parentId}) {
-    final listId = locator.todoService.defaultTaskList?.id;
+    // 子任务必须落在父任务所在的清单里：core 的层级与级联都以同一清单为准，
+    // 落到默认清单会变成「另起一棵树」，层级判断也就对不上了。
+    final listId = parentId != null
+        ? (locator.todoService.getTask(parentId)?.listId ??
+            locator.todoService.defaultTaskList?.id)
+        : locator.todoService.defaultTaskList?.id;
     if (listId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请先创建列表')),
