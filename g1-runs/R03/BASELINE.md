@@ -102,13 +102,26 @@ bash tooling/build-apk.sh
 - 新建清单 → 出现在列表里
 - 改名 → 名称更新，任务归属不变
 
-### 4.3 Q1 · 真机（唯一硬阻塞）
+### 4.3 Q1 · 真机（唯一硬阻塞，**设备由甲方接入**）
 
-前提：`getprop ro.kernel.qemu` 为空或 `0`，`getprop ro.product.cpu.abi` 含 `arm64`。
+**设备由我这边接入，你不用去找。** 接入后先跑一条命令确认够不够格：
 
-装 `build-apk.sh` 出的包，跑 `G1-VERIFICATION.md` 的 V01–V17 全量（V03 按新判据、V05/V09 按 R02 的 3.1 步骤）。
+```bash
+bash tooling/check-real-device.sh
+```
+
+退出码 `0` 才是合格的 arm64 物理设备。它同时排掉两种情况：
+
+- 模拟器 —— `ro.kernel.qemu=1`，或 `ro.build.characteristics` 含 `emulator`，或 `ro.hardware` 是 `ranchu`/`goldfish`（三个来源任一命中即判模拟器，因为 OEM 会改其中某几个）
+- 真机但 ABI 不是 `arm64-v8a`
+
+**如果它判为模拟器，Q1 记 `NOT_RUN` 就停，不要继续跑、更不要记 PASS。** R01 和 R02 都是跑完才发现是模拟器，那 16 条 PASS 因此对 Q1 完全无效——这一步就是为了不再重复。
+
+合格后：装 `build-apk.sh` 出的包，跑 `G1-VERIFICATION.md` 的 V01–V17 全量（V03 按新判据、V05/V09 按 R02 的 3.1 步骤）。
 
 重点盯：**V02 原生加载**（真机 arm64 上 `libnote_ffi.so` 是否真的能 load）、**V15 v1 升级**、**V16/V17 互操作**。
+
+`device.txt` 里请贴出 `check-real-device.sh` 的**完整输出**——这是我确认「确实是真机」的唯一凭证，比我再问你一遍可靠。
 
 ## 5. 交付方式变了：分两段
 
@@ -124,9 +137,11 @@ g1-runs/R03/
   evidence/ json/
 ```
 
-**第二段（拿到真机后）**：把 Q1 的 V01–V17 结果追加进同一个 `result.yaml`，更新 `state.yaml`，再推一次。
+**第二段（等我通知，别自己想办法）**：设备由我接入，就绪后我会写 `g1-runs/R03/DEVICE-READY.md`（内含 serial）。你看到这个文件之后，再跑 `check-real-device.sh` 和 Q1，把 V01–V17 结果追加进同一个 `result.yaml`，更新 `state.yaml`，再推一次。
 
-如果真机一直拿不到，第一段照样交。**我不会因为 Q1 缺失就否定 Q2/Q3 的证据，只会让 G1 保持未关闭。**
+**不要自己去找设备，也不要用模拟器顶。** 第一段交完就停手等通知。
+
+如果设备一直没就绪，第一段照样交。**我不会因为 Q1 缺失就否定 Q2/Q3 的证据，只会让 G1 保持未关闭。**
 
 ## 6. 判据提醒
 
