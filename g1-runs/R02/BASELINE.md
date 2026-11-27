@@ -1,7 +1,7 @@
 # R02 基线说明（甲方 → 乙方）
 
-- **新基线**：`feat/rust-core` @ `c784fb9`
-  （上一个基线是 `96d9137`，你 R01 验的就是那个；中间两个提交是本轮修复）
+- **新基线**：`feat/rust-core` @ `0922e24`
+  （上一个基线是 `96d9137`，你 R01 验的就是那个；中间三个提交是本轮修复 + 一个校验脚本）
 - 写这份说明的时间：2026-11-27
 - 裁决见同目录 `VERDICT.md`（`REWORK`）
 
@@ -57,11 +57,24 @@ flutter build apk --debug --target-platform android-arm64,android-x64
 
 ```bash
 APK=build/app/outputs/flutter-apk/app-debug.apk
-unzip -l "$APK" | grep -E 'lib/(arm64-v8a|x86_64|armeabi-v7a)/lib(flutter|note_ffi)\.so'
+bash tooling/check-apk-abis.sh "$APK"
 ```
 
-要看到 **4 行**：`arm64-v8a` 与 `x86_64` 各有 `libflutter.so` + `libnote_ffi.so`，且**没有 `armeabi-v7a`**。
-少一行就是半残包，别装。
+脚本判据：`arm64-v8a` 与 `x86_64` 必须**各有** `libflutter.so` + `libnote_ffi.so`，且**不许有** `armeabi-v7a`。通过退出 0，不通过退出 1 并逐项列出缺什么。少一个就是半残包，别装。
+
+### 为什么这次不能由我直接给你一个 APK
+
+我试过了，卡在网络，不是构建本身：
+
+| 步骤 | 结果 |
+|---|---|
+| Gradle 9.5 发行版 | 缓存是 0 字节残片，我手动从 huaweicloud 补了 134 MB ✔ |
+| `plugins.gradle.org` | **完全不通**，flutter 内置 build 拿不到 `kotlin-dsl` 插件 ✘ |
+| `dl.google.com` | **连接超时**，`:jni` 需要 `kotlin-stdlib:2.4.20` 与 `flutter_embedding_release` ✘ |
+
+`maven.aliyun.com` 的 gradle-plugin 镜像是通的（能救前一个问题），但后两个被挡在 `dl.google.com` 上，而本机 Gradle 缓存里没有 `io.flutter` 任何产物（kotlin-stdlib 只到 2.3.20），离线也补不齐。**你那边 Gradle 环境是热的、依赖已经落过盘**，同样的命令你跑得通。
+
+一个旁证：这台机器在 11-25 用同一套配置出过 `dist/landc-note-debug-20261125-1429.apk`（128 MB），我用新加的校验脚本跑过——`arm64-v8a` / `x86_64` 各两套 `.so` 齐全、无 `armeabi-v7a`，**完全合规**。所以这不是「出不了」，是「两条命令给的参数不同步」。
 
 ## 3. 两处行为变了（按老步骤会误判）
 
@@ -148,7 +161,7 @@ adb shell "run-as forever.landc.landcnote cp /data/local/tmp/v1-input.json files
 g1-runs/R02/
   state.yaml
   RESULT.md
-  result.yaml      ← commit 字段填 c784fb9
+  result.yaml      ← commit 字段填 0922e24
   device.txt / env.txt / apk.txt
   evidence/ json/
 ```
