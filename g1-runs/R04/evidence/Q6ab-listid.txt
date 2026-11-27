@@ -1,0 +1,28 @@
+== Q6a / Q6b：新建任务落在「当前清单」，子任务跟父任务清单 ==
+
+步骤（全部 UI，未写任何落盘 JSON）：
+  1. 待办页「任务清单」面板 → 新建清单 B
+  2. 点 B 那一行本身 → 面板关闭，AppBar 标题从「待办」变为「B」
+     （截图 evidence/Q6a-switched-to-B.png）
+  3. 右上角新建任务 → 输入 T4 → 保存
+  4. T4 行内菜单「添加子任务」→ 输入 T4b → 保存
+
+清单 B 的 id = tl_1795762951018_12（sort_order=5）
+
+Q6a（json/after-Q6a.json）：
+    T4.id      = tk_1795762987978_13
+    T4.list_id = tl_1795762951018_12
+    T4.parent_id = None
+    list_id == B 的 id ：True
+    list_id != 'default'：True
+
+Q6b（json/after-Q6b.json）：
+    T4b.id       = tk_1795763023090_14
+    T4b.parent_id= tk_1795762987978_13
+    T4b.list_id  = tl_1795762951018_12
+    parent 是 T4 ：True
+    list_id == B 的 id（跟父任务，不跟「当前清单」以外的任何东西）：True
+
+判定：Q6a → PASS；Q6b → PASS
+
+（同一时刻其他任务仍在默认清单：[('T1', 'default'), ('T2', 'default'), ('T3', 'default')]）

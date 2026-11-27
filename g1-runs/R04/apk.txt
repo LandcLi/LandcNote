@@ -1,0 +1,19 @@
+== R04 出包 ==
+命令: bash tooling/build-apk.sh
+内部: 清 build/ 下 armeabi-v7a → flutter build apk --debug --target-platform android-arm64,android-x64 → check-apk-abis.sh
+退出码: 0
+APK: build/app/outputs/flutter-apk/app-debug.apk
+大小: 155501837 bytes
+sha256: 52373171d1857b145cce2a4b88a5e18f77dbf11eb9b51370c98636831b159f75
+built_at: 2026-11-27T15:12:59+08:00
+
+== ABI 校验（check-apk-abis.sh 原样输出） ==
+  [ok]   lib/arm64-v8a/libflutter.so
+  [ok]   lib/arm64-v8a/libnote_ffi.so
+  [ok]   lib/x86_64/libflutter.so
+  [ok]   lib/x86_64/libnote_ffi.so
+== 通过：arm64-v8a x86_64 两套 .so 齐全，无 armeabi-v7a
+
+== 安装前动作 ==
+adb shell pm clear forever.landc.landcnote  →  Success（从干净数据开始，不复用 R03 的库）
+adb install -r app-debug.apk             →  Success

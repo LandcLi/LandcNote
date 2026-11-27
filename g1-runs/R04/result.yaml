@@ -1,0 +1,72 @@
+round: R04
+segment: "第一段（Q4 + Q5 + Q6 + V08/V09/V11 重验），Q1 待设备"
+commit: "af07246"
+worktree: "23cb736"
+baseline: "feat/rust-core @ af07246（测试分支上为同一内容的合并提交 448fdb9）"
+
+apk_sha256: "52373171d1857b145cce2a4b88a5e18f77dbf11eb9b51370c98636831b159f75"
+apk_size: 155501837
+apk_built_at: "2026-11-27T14:49:00+08:00"
+build_cmd: "bash tooling/build-apk.sh"
+abi_check: "exit 0 —— arm64-v8a / x86_64 各有 libflutter.so + libnote_ffi.so，无 armeabi-v7a"
+install_note: "安装前执行 adb shell pm clear（从空库开始，未复用 R03 的落盘数据）"
+
+device:
+  model: "sdk_gphone64_x86_64 (AVD Pixel_7_2)"
+  android: "13"
+  abi: "x86_64"
+  serial: "emulator-5554"
+  fingerprint: "google/sdk_gphone64_x86_64/emu64x:13/TE1A.240213.009/12342917:userdebug/dev-keys"
+  is_emulator: true
+  real_device_check: "tooling/check-real-device.sh 退出码 1（ro.kernel.qemu=1 / characteristics=emulator / hardware=ranchu）"
+
+env:
+  flutter: "3.41.4"
+  dart: "3.11.1"
+  rustc: "1.94.0"
+  ndk: "28.2.13676358"
+
+cases:
+  Q1: { status: NOT_RUN, evidence: "device.txt", note: "g1-runs/R04/DEVICE-READY.md 不存在；check-real-device.sh 退出码 1，判为模拟器。按 BASELINE 第 5 节未自己找设备、未用模拟器顶。" }
+
+  Q4a: { status: PASS, evidence: "evidence/Q4a-snackbar.txt + evidence/Q4a-snackbar.png", note: "T1→T2→T3（全部 UI）后，在 T3 行内菜单『添加子任务』输入 T4，点右上角保存。页面停留在『新建任务』，SnackBar 原文『参数错误：已达到最大层级限制（4层）』，18 码点逐字相等；T4 未落盘（同流程走到 Q4c 后读 after-Q4c.json，tasks 只有 T1/T2/T3）。" }
+  Q4b: { status: PASS, evidence: "evidence/Q4b-dialog.txt + evidence/Q4b-dialog.png", note: "同一页面按系统返回键：弹对话框，标题『未能保存』，正文『参数错误：已达到最大层级限制（4层）\\n\\n放弃本次修改并退出吗？』，按钮『继续编辑』『放弃退出』。点『继续编辑』→ 仍停在新建任务页，标题框仍是 T4。" }
+  Q4c: { status: PASS, evidence: "evidence/Q4c-deadend-after.txt + evidence/Q4c-after-exit.png + json/after-Q4c.json", note: "再按返回 → 对话框 → 点『放弃退出』→ **页面真的退出**，回到待办列表（T1/T2/T3 可见，无『新建任务』）；落盘无 T4。核心判据达成，R03 的退不出去已消失。" }
+  Q4d: { status: PASS, evidence: "evidence/Q4d-title-empty.txt + evidence/Q4d-dialog.png + json/after-Q4d.json", note: "新建任务、标题空、描述填 only_description → 按返回弹『未能保存 / 请先填写任务标题 / 放弃本次修改并退出吗？』；点『放弃退出』→ 退出列表，落盘仍只有 3 条任务，无空标题任务。" }
+
+  Q5a: { status: PASS, evidence: "evidence/Q5a-sort-order.txt + evidence/Q5a-lists.png + json/Q5a-before-delete.json + json/after-Q5a.json", note: "建 A/B/C（0/1/2/3）→ 删 B → 建 D，落盘为 default=0、A=1、C=3、D=4，全部互不相同，D>C。D 拿到 4 而非『剩余数量 3』，符合 max(sort_order)+1。" }
+  Q5b: { status: PASS, evidence: "evidence/Q5b-folder-sort-order.txt + evidence/Q5b-folders.png + json/Q5b-before-delete.json + json/after-Q5b.json", note: "同层 F1/F2/F3（0/1/2）→ 删 F2 → 建 F4，落盘同层为 F1=0、F3=2、F4=3，互不相同且 F4>F3。" }
+
+  Q6a: { status: PASS, evidence: "evidence/Q6ab-listid.txt + evidence/Q6a-switched-to-B.png + json/after-Q6a.json", note: "清单管理新建 B → 点 B 行切换（AppBar 标题变 'B'）→ 新建 T4。T4.list_id = tl_1795762951018_12（= B 的 id），不是 default。" }
+  Q6b: { status: PASS, evidence: "evidence/Q6ab-listid.txt + json/after-Q6b.json", note: "T4 下加子任务 T4b：T4b.parent_id = T4.id，T4b.list_id 同样 = B 的 id（子任务跟父任务清单，不另起一棵树）。" }
+  Q6c: { status: PASS, evidence: "evidence/Q6c-scope.txt + evidence/Q6c-all-lists.png + evidence/Q6c-only-B.png + evidence/Q6c-B-with-subtask.png", note: "『所有清单』时语义树同时出现 T1（默认清单）与 T4（清单 B）；切到 B 后只剩 T4 + T4b，T1/T2/T3 不再出现。" }
+  Q6d: { status: PASS, evidence: "evidence/Q6d-fallback.txt + evidence/Q6d-v11-after-delete-B.png + json/after-Q6d-V11.json", note: "在 B 视图里直接删掉 B：标题回到『待办』（= 所有清单），列表回到全量（T1/T2/T3），不是空白页。" }
+
+  V08: { status: PASS, evidence: "evidence/V08-tree.txt + evidence/V08-tree.png + json/after-V08.json", note: "按文档字面用 UI 重跑：清单 V8 → 任务 V1 → 子任务 V2。V1.list_id=V8.id、parent_id=null；V2.parent_id=V1.id、list_id 同为 V8.id；列表缩进一级正确。上一轮这条走不通的原因是 N6（新建任务永远落默认清单）。" }
+  V09: { status: PASS, evidence: "evidence/Q4a-snackbar.txt + evidence/Q4a-snackbar.png", note: "本轮甲方改了错误展示路径（_showCoreError(Object) → _showMessage(String)），故重取实测证据，未沿用 R03 结果。SnackBar 原文『参数错误：已达到最大层级限制（4层）』，逐 18 码点相等（U+FF1A 全角冒号 / U+FF08 U+FF09 全角括号 / U+0034 半角数字）。与 Q4a 是同一次操作，判据只认 SnackBar 这一处。" }
+  V11: { status: PASS, evidence: "evidence/V11-cascade.txt + evidence/V11-confirm-dialog.png + json/after-Q6d-V11.json", note: "本轮**不用夹具**：清单 B、任务 T4、子任务 T4b 全部 UI 建出，再 UI 删 B。确认框原文『该清单下的 2 个任务（含子任务）会一并删除』（2 = T4+T4b，子任务被计数）；删后 T4/T4b 消失，默认列表的 T1/T2/T3 与 A/C/D 均不受影响。" }
+
+findings:
+  O1:
+    level: P3
+    title: "保存失败对话框点『继续编辑』后，输入法重新抢焦点，下一次按返回键先收键盘"
+    detail: "Q4b→Q4c、Q4d 三处都复现：点『继续编辑』留在页面后，再按一次系统返回键只收起软键盘，第二次才进 PopScope 弹对话框。属于 Android 输入法默认行为，不算缺陷，但会让人误以为『返回键第一次没反应』。若要改，可在对话框关闭后主动 unfocus。"
+    evidence: "evidence/Q4b-dialog.txt、evidence/Q4c-deadend-after.txt"
+  O2:
+    level: P3
+    title: "返回键保存成功时会先弹『已保存』再立即退出页面"
+    detail: "_handlePop 在 error==null 时调用 Navigator.pop，而 _saveTask 内部已经 showSnackBar('已保存')。SnackBar 挂在即将被弹出的页面上，用户大概率看不见，或只闪一下。行为无害，只是这条提示实际上被吞掉了。附验 evidence/extra-pop-save.txt 走通了这条成功分支。"
+    evidence: "evidence/extra-pop-save.txt"
+
+extra_checks:
+  - id: "extra-pop-save"
+    status: PASS
+    note: "BASELINE 未要求的附验：_handlePop 的『存上了直接退』分支。编辑 V1→V1_x 后按返回，页面退出且 json/after-extra-pop-save.json 里 title=V1_x，说明先存后退成立。"
+
+summary:
+  pass: 13
+  fail: 0
+  not_run: 1
+  blocked: 0
+
+self_verdict: "G1_NOT_CLOSED（唯一原因：Q1 未跑，等 g1-runs/R04/DEVICE-READY.md）"

@@ -1,0 +1,33 @@
+== Q5a：建清单 A → B → C，删掉 B，再建 D ==
+
+步骤（全部 UI）：待办页右上角「任务清单」→ 面板内「新建清单」依次建 A、B、C
+                 → B 行右侧「删除」→ 确认框「删除」→ 再「新建清单」建 D
+
+建完 A/B/C、尚未删除 B 时（json/Q5a-before-delete.json）：
+
+    id             name      sort_order
+    default        默认列表     0
+    tl_1795762652109_4 A        1
+    tl_1795762671554_5 B        2
+    tl_1795762682959_6 C        3
+
+    sort_order 序列 = [0, 1, 2, 3]（互不相同：True）
+
+删掉 B、又建 D 之后（json/after-Q5a.json）：
+
+    id             name      sort_order
+    default        默认列表     0
+    tl_1795762652109_4 A        1
+    tl_1795762682959_6 C        3
+    tl_1795762721730_7 D        4
+
+    sort_order 序列 = [0, 1, 3, 4]（互不相同：True）
+    C = [3]，D = [4]，D > C：True
+
+判定：所有 sort_order 互不相同 → PASS；D 的序号大于 C → PASS
+
+说明：B 被删掉后序号 2 空出来，D 拿到的是 4（= 当时最大序号 3 + 1），
+而不是「剩余数量」3 —— 这正是 N5 的修法（max(sort_order)+1）。
+
+
+由 json/after-Q5a.json 的序列化字段直接读出，未做人工改写。

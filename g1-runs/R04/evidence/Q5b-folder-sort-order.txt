@@ -1,0 +1,30 @@
+== Q5b：笔记分组建 一/二/三 → 删「二」→ 建「四」==
+
+步骤（全部 UI）：笔记 → 默认笔记本 → 右上角菜单「新建分组」依次建 F1、F2、F3（同层）
+                 → F2 行内菜单「删除」→ 确认框「删除」→ 菜单「新建分组」建 F4
+
+删除前（json/Q5b-before-delete.json，只列同层即 parent_id 为空的）：
+
+    F1     sort_order=0
+    F2     sort_order=1
+    F3     sort_order=2
+
+    → [0, 1, 2]（互不相同：True）
+
+删除 F2、又建 F4 之后（json/after-Q5b.json）：
+
+    F1     sort_order=0
+    F3     sort_order=2
+    F4     sort_order=3
+
+    → [0, 2, 3]（互不相同：True）
+    F3 = [2]，F4 = [3]，F4 > F3：True
+
+判定：同层 sort_order 互不相同 → PASS；四的序号大于三 → PASS
+
+说明：F2 删掉后序号 1 空出来，F4 拿到 3（= 最大序号 2 + 1），不是「剩余数量」2。
+      文件夹侧这一处是甲方在 R03 裁决里顺带指出的同品类问题（store.rs create_folder），
+      本轮一并验到。
+
+
+由 json/after-Q5b.json 的序列化字段直接读出，未做人工改写。

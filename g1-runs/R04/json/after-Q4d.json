@@ -1,0 +1,76 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795762176312,
+      "updated_at": 1795762176312
+    }
+  ],
+  "folders": [],
+  "documents": [],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1795762176312,
+      "updated_at": 1795762176312
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_1795762244767_1",
+      "list_id": "default",
+      "title": "T1",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1795762244767,
+      "updated_at": 1795762244767
+    },
+    {
+      "id": "tk_1795762292716_2",
+      "list_id": "default",
+      "title": "T2",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1795762244767_1",
+      "sort_order": 0,
+      "created_at": 1795762292716,
+      "updated_at": 1795762292716
+    },
+    {
+      "id": "tk_1795762346420_3",
+      "list_id": "default",
+      "title": "T3",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1795762292716_2",
+      "sort_order": 0,
+      "created_at": 1795762346420,
+      "updated_at": 1795762346420
+    }
+  ],
+  "next_seq": 3
+}
