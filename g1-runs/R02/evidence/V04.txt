@@ -1,0 +1,20 @@
+== V04 新建笔记不填标题、只输三行正文（Q4） ==
+落盘快照 json/after-V04.json：
+  title   = 'Alpha_line_one'
+  content = '[{"insert":"Alpha_line_one\\nBeta_line_two\\nGamma_line_three\\n"}]'
+
+① core 的自动标题规则：**成立**。标题为空时，core 用正文首行命名 → 'Alpha_line_one'。
+   正文三行 Alpha_line_one / Beta_line_two / Gamma_line_three 完整落盘，无吞字。
+
+② UI 侧有一个**新缺陷**，使这条用例按文档步骤走不通：
+   笔记编辑页的「保存」按钮由 `_hasChanges` 控制，而 `_hasChanges` 只由**标题输入框**的
+   onChanged 置位（note_detail_page.dart:123），正文（Quill）的改动从来不置位。
+   - 只输正文时，右上角保存按钮 uiautomator 读到 enabled=false clickable=false（无法点击）
+   - 按返回也走 PopScope 的 `canPop: !_hasChanges` → 直接退出，**不保存**
+   ⇒ 一个正常用户「只填正文、不填标题」写完就退出，数据必然丢失。
+
+  本轮为了拿到 core 的自动标题证据，采取的办法：先在标题框输入一个字符再删掉（触发
+  一次 onChanged 把 _hasChanges 置 true），保存按钮才变可用，保存后标题被 core 补成
+  Alpha_line_one（该值不是本轮输入的，是 core 写回的）。
+
+证据：evidence/V04-save-disabled.txt（保存按钮 enabled=false 的原始属性）

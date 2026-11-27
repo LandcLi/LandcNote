@@ -1,0 +1,32 @@
+== 构建命令 ==
+flutter build apk --debug --target-platform android-arm64,android-x64
+
+== 产物 ==
+path   : build/app/outputs/flutter-apk/app-debug.apk
+sha256 : b5938ffb3557abe2c05d1aae5758e2784e503e9eeabf9ac57f67da95800a09ee
+size   : 130956095 bytes
+
+== tooling/check-apk-abis.sh ==
+== build/app/outputs/flutter-apk/app-debug.apk
+   lib/arm64-v8a/libVkLayer_khronos_validation.so
+   lib/arm64-v8a/libdartjni.so
+   lib/arm64-v8a/libflutter.so
+   lib/arm64-v8a/libnote_ffi.so
+   lib/x86_64/libdartjni.so
+   lib/x86_64/libflutter.so
+   lib/x86_64/libnote_ffi.so
+  [ok]   lib/arm64-v8a/libflutter.so
+  [ok]   lib/arm64-v8a/libnote_ffi.so
+  [ok]   lib/x86_64/libflutter.so
+  [ok]   lib/x86_64/libnote_ffi.so
+== 通过：arm64-v8a x86_64 两套 .so 齐全，无 armeabi-v7a
+退出码: 0
+
+== unzip -l 中的 lib/*.so ==
+ 15254624  1981-01-01 01:01   lib/arm64-v8a/libVkLayer_khronos_validation.so
+    98080  1981-01-01 01:01   lib/arm64-v8a/libdartjni.so
+ 37163328  1981-01-01 01:01   lib/arm64-v8a/libflutter.so
+  3119760  1981-01-01 01:01   lib/arm64-v8a/libnote_ffi.so
+   100336  1981-01-01 01:01   lib/x86_64/libdartjni.so
+ 38358960  1981-01-01 01:01   lib/x86_64/libflutter.so
+  3598064  1981-01-01 01:01   lib/x86_64/libnote_ffi.so

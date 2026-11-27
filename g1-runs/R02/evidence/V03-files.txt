@@ -1,0 +1,16 @@
+== V03 首次写操作后 core 在私有目录建出数据文件（R02 新判据，BASELINE 3.2） ==
+
+① 安装后、任何写操作之前：
+$ adb shell run-as forever.landc.landcnote ls -l files/
+total 8
+-rw------- 1 u0_a179 u0_a179 24 2026-11-27 01:32 profileInstalled
+（没有 landc_note.json —— 与 VERDICT 3.2 的说明一致：bootstrap 是惰性落盘，这是有意设计）
+
+② 新建一篇笔记并保存（第一次写操作）之后：
+$ adb shell run-as forever.landc.landcnote ls -l files/
+total 24
+-rw------- 1 u0_a179 u0_a179 937 2026-11-27 01:36 landc_note.json
+-rw------- 1 u0_a179 u0_a179 937 2026-11-27 01:36 landc_note.json.bak
+-rw------- 1 u0_a179 u0_a179  24 2026-11-27 01:32 profileInstalled
+
+→ 首次写操作后文件出现，且带 .bak 原子写备份。按新判据 PASS。

@@ -1,0 +1,11 @@
+== V15 v1 → v2 迁移（Q2，含 N1 回归） ==
+输入 json/v1-input.json：schema_version=1，顶层键=['schema_version', 'notebooks', 'folders', 'documents', 'tasks', 'next_seq']（**无 task_lists**），
+  任务字段=['id', 'title', 'note', 'done', 'priority', 'due_at', 'parent_id', 'sort_order', 'created_at', 'updated_at']（无 list_id / completed_at / reminder_at）
+步骤：push 到 files/landc_note.json → force-stop → 启动（UI 正常显示「旧笔记/旧分组/旧任务」）
+      → 在 App 内新建一篇笔记并保存（一次写操作）→ 拉回
+输出 json/v2-output.json：schema_version=2，顶层键=['schema_version', 'notebooks', 'folders', 'documents', 'task_lists', 'tasks', 'next_seq']
+  task_lists = [('默认列表', 'default', True)]
+  tasks      = [('旧任务', 'default')]
+  notebooks=['默认笔记本']  folders=['旧分组']  documents=['旧笔记', 'V15_NEW']
+→ schema_version 升到 2、出现 task_lists、旧任务补上 list_id="default"、旧数据一条不丢；
+  写操作没有出现 R01 的 `invalid type: null, expected a sequence`，N1 回归通过，PASS

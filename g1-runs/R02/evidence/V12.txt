@@ -1,0 +1,8 @@
+== V12 优先级 5 档 → 4 档映射 ==
+① UI 依次设置 低 / 中 / 高，任务详情页分别显示「优先级 低」「优先级 中」「优先级 高」✔
+② 手工把 JSON 里 T1 的 priority 改成字符串 "Urgent"（json/v-urgent.json），推回设备 → 重启：
+   设备文件 priority = "Urgent"（App 未回写）
+   App 任务详情页显示「优先级 高」（evidence/V12-detail.png），列表行显示红旗（evidence/V12-list.png）
+③ App 之后落盘（json/after-V12.json）仍是 [('T1', 'Urgent'), ('T2', 'None'), ('T3', 'None')]
+   → 说明只是读取时映射，未强行改写
+→ Urgent 读出并入 high，PASS

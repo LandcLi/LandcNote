@@ -1,0 +1,18 @@
+== V04 附带证据：只输入正文时「保存」按钮是禁用的 ==
+复现：笔记本 → 菜单 →「新建笔记」→ 只在正文输入 OnlyBody（标题框保持空）
+同一时刻 uiautomator 读到的顶部栏两个按钮属性：
+
+  (828,147)-(954,273)   clickable=true   enabled=true    ← 收藏（星标）
+  (954,147)-(1080,273)  clickable=false  enabled=false   ← 保存（save 图标）
+
+源码对照（只读）：
+  note_detail_page.dart:103   onPressed: _hasChanges ? _saveDocument : null
+  note_detail_page.dart:123   onChanged: (_) => setState(() => _hasChanges = true)   ← 只有标题框
+  note_detail_page.dart:30    bool _hasChanges = false;
+  note_detail_page.dart:77    canPop: !_hasChanges                                  ← 返回也不保存
+
+结论：正文（Quill）的编辑不会把 _hasChanges 置 true，因此
+  · 保存按钮不可用
+  · 返回时 canPop 为 true，直接退出，不触发 _saveDocument
+「只填正文、不填标题」的用户路径必然丢数据。core 侧的 auto_title 已修好，
+但 UI 的改动追踪没跟上，Q4 按文档步骤走不通。

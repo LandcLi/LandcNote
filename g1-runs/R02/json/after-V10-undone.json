@@ -1,0 +1,119 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795743129778,
+      "updated_at": 1795743129778
+    }
+  ],
+  "folders": [
+    {
+      "id": "fd_1795743434195_2",
+      "notebook_id": "default",
+      "name": "F1",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795743434195,
+      "updated_at": 1795743434195
+    },
+    {
+      "id": "fd_1795743486711_3",
+      "notebook_id": "default",
+      "name": "F2",
+      "parent_id": "fd_1795743434195_2",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795743486711,
+      "updated_at": 1795743486711
+    },
+    {
+      "id": "fd_1795743576389_4",
+      "notebook_id": "default",
+      "name": "F3",
+      "parent_id": "fd_1795743486711_3",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1795743576389,
+      "updated_at": 1795743576389
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc_1795743360458_1",
+      "notebook_id": "default",
+      "folder_id": null,
+      "title": "Alpha_line_one",
+      "content": "[{\"insert\":\"Alpha_line_one\\nBeta_line_two\\nGamma_line_three\\n\"}]",
+      "is_favorite": false,
+      "sort_order": 0,
+      "created_at": 1795743360458,
+      "updated_at": 1795743360458
+    }
+  ],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1795743129778,
+      "updated_at": 1795743129778
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_1795743683664_5",
+      "list_id": "default",
+      "title": "T1",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1795743683664,
+      "updated_at": 1795744029888
+    },
+    {
+      "id": "tk_1795743751643_6",
+      "list_id": "default",
+      "title": "T2",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1795743683664_5",
+      "sort_order": 0,
+      "created_at": 1795743751643,
+      "updated_at": 1795744029888
+    },
+    {
+      "id": "tk_1795743836158_7",
+      "list_id": "default",
+      "title": "T3",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1795743751643_6",
+      "sort_order": 0,
+      "created_at": 1795743836158,
+      "updated_at": 1795744029888
+    }
+  ],
+  "next_seq": 7
+}

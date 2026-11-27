@@ -1,0 +1,11 @@
+== V01 安装 ==
+apk: build/app/outputs/flutter-apk/app-debug.apk
+sha256: b5938ffb3557abe2c05d1aae5758e2784e503e9eeabf9ac57f67da95800a09ee
+size: 130956095
+
+-- adb install -r 输出 --
+Performing Streamed Install
+Success
+
+-- pm list packages | grep landcnote --
+package:forever.landc.landcnote
