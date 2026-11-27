@@ -393,7 +393,12 @@ class _TodosPageState extends State<TodosPage> {
   }
 
   void _createTask({String? parentId}) {
-    final listId = locator.todoService.defaultTaskList?.id;
+    // 子任务必须落在父任务所在的清单里：core 的层级与级联都以同一清单为准，
+    // 落到默认清单会变成「另起一棵树」，层级判断也就对不上了。
+    final listId = parentId != null
+        ? (locator.todoService.getTask(parentId)?.listId ??
+            locator.todoService.defaultTaskList?.id)
+        : locator.todoService.defaultTaskList?.id;
     if (listId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请先创建列表')),
