@@ -407,3 +407,67 @@ fn uncompleting_child_clears_ancestors() {
     assert!(!p.done, "取消子任务后父任务应回到未完成");
     assert!(p.completed_at.is_none(), "完成时间也应清空");
 }
+
+/// sort_order 必须唯一，且在删除后仍能保持单调递增。
+///
+/// 旧实现用 `len()` 当序号：建了 A/B/C（0/1/2）之后删掉 B，len 变 2，
+/// 再建 D 就拿到 2 —— 与 C 撞号。依赖 sort_order 的排序结果随之不可预期。
+#[test]
+fn task_list_sort_order_stays_unique_after_delete() {
+    let mut core = NoteCore::open(temp_path("tl_sort")).unwrap();
+
+    let a = core.create_task_list("A".into(), None).unwrap();
+    let b = core.create_task_list("B".into(), None).unwrap();
+    let c = core.create_task_list("C".into(), None).unwrap();
+    assert_eq!((a.sort_order, b.sort_order, c.sort_order), (1, 2, 3));
+
+    core.delete_task_list(&b.id).unwrap();
+    let d = core.create_task_list("D".into(), None).unwrap();
+
+    assert_eq!(d.sort_order, 4, "删除后新建应接在最大序号之后");
+    let orders: Vec<i32> = core.task_lists().iter().map(|l| l.sort_order).collect();
+    let mut uniq = orders.clone();
+    uniq.sort_unstable();
+    uniq.dedup();
+    assert_eq!(uniq.len(), orders.len(), "sort_order 重复：{orders:?}");
+}
+
+/// 文件夹的排序与清单同源，同样不能因为删过就撞号。
+#[test]
+fn folder_sort_order_stays_unique_after_delete() {
+    let mut core = NoteCore::open(temp_path("fd_sort")).unwrap();
+    let nb = core.create_notebook("工作".into(), None).unwrap();
+
+    let f1 = core.create_folder(&nb.id, "一".into(), None).unwrap();
+    let f2 = core.create_folder(&nb.id, "二".into(), None).unwrap();
+    let f3 = core.create_folder(&nb.id, "三".into(), None).unwrap();
+    assert_eq!((f1.sort_order, f2.sort_order, f3.sort_order), (0, 1, 2));
+
+    core.delete_folder(&f2.id, false).unwrap();
+    let f4 = core.create_folder(&nb.id, "四".into(), None).unwrap();
+    assert_eq!(f4.sort_order, 3, "删除中间一个后新建不应复用序号");
+
+    let orders: Vec<i32> = core
+        .child_folders(&nb.id, None)
+        .iter()
+        .map(|f| f.sort_order)
+        .collect();
+    let mut uniq = orders.clone();
+    uniq.sort_unstable();
+    uniq.dedup();
+    assert_eq!(uniq.len(), orders.len(), "sort_order 重复：{orders:?}");
+}
+
+/// 不同父目录下的文件夹各自独立编号，不该被对方的存在推高。
+#[test]
+fn folder_sort_order_is_scoped_to_sibling() {
+    let mut core = NoteCore::open(temp_path("fd_scope")).unwrap();
+    let nb = core.create_notebook("工作".into(), None).unwrap();
+    let parent = core.create_folder(&nb.id, "父".into(), None).unwrap();
+    let _root_sibling = core.create_folder(&nb.id, "根下兄弟".into(), None).unwrap();
+
+    let child = core
+        .create_folder(&nb.id, "子".into(), Some(parent.id.clone()))
+        .unwrap();
+    assert_eq!(child.sort_order, 0, "子层第一个应当是 0，而不是被根层兄弟推高");
+}
