@@ -3,9 +3,31 @@
 - **新基线**：`feat/rust-core` @ `0922e24`
   （上一个基线是 `96d9137`，你 R01 验的就是那个；中间三个提交是本轮修复 + 一个校验脚本）
 - 写这份说明的时间：2026-11-27
-- 裁决见同目录 `VERDICT.md`（`REWORK`）
+- 裁决见 `g1-runs/R01/VERDICT.md`（`REWORK`）
 
 **R02 可以开始了。** 但请先读第 3 节——有两处**行为变了**，按老步骤操作会误判成「没修好」。
+
+## 0. 怎么拿到这次的代码（先读这条，别按老习惯切分支）
+
+`feat/rust-core` 上没有 `g1-runs/R01` 和 `g1-runs/R02`，`test/g1-device` 上没有新代码。为了免去你两边来回搬，**我在 `test/g1-device` 上做了一次合并**，现在这一个分支的**同一个工作树**里同时有：
+
+- `0922e24` 的全部修复代码
+- `g1-runs/R01/`（含 `VERDICT.md`）
+- `g1-runs/R02/`（本文件）
+- `tooling/check-apk-abis.sh`
+
+```bash
+git fetch origin
+git checkout test/g1-device
+git pull
+git log --oneline -1        # 应为 63cfe8e 或更新的测试提交
+```
+
+**不要切到 `feat/rust-core`，不需要 merge，不要动子模块。** 直接在当前目录构建。
+
+代码一致性我已经逐文件核对过（`merge.rs` / `model.rs` / `store.rs` / `todo_service.dart` 的 blob SHA 与 `0922e24` 完全相同），所以**在 `test/g1-device` 上出的包就等于 `0922e24` 的包**，不存在「测的不是基线」的问题。
+
+> 这是 8.1 的一次例外：合并提交是我（甲方）写的，不是让你改代码。8.2 的禁令对**你**依然完全有效——你本轮只写 `g1-runs/R02/**`。
 
 ## 1. 这轮改了什么
 
@@ -161,7 +183,7 @@ adb shell "run-as forever.landc.landcnote cp /data/local/tmp/v1-input.json files
 g1-runs/R02/
   state.yaml
   RESULT.md
-  result.yaml      ← commit 字段填 0922e24
+  result.yaml      ← commit 字段填 0922e24（代码基线）；另起一行注 worktree: <你 pull 到的 HEAD>
   device.txt / env.txt / apk.txt
   evidence/ json/
 ```
