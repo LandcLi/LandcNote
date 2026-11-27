@@ -471,3 +471,54 @@ fn folder_sort_order_is_scoped_to_sibling() {
         .unwrap();
     assert_eq!(child.sort_order, 0, "子层第一个应当是 0，而不是被根层兄弟推高");
 }
+
+/// 冷启动（首次 open）就必须在磁盘上建出库文件。
+///
+/// 旧实现里 `load_or_bootstrap` 在文件不存在时只返回内存空库、不落盘，
+/// 于是「已初始化」只存在于内存：装完 App 打开一次、什么都不做，
+/// App 私有目录里 `find . -name '*.json'` 一条都没有（R04 的 V03 / N7）。
+/// 首次写操作确实会把文件补出来，但那是写入契约，不是初始化契约 ——
+/// 任何以「文件存在与否」判断库可用性的调用方（CLI 首次只读、备份、迁移、
+/// 安装后自检）都会把这种状态当成「从没建过库」。
+#[test]
+fn open_creates_file_on_first_launch() {
+    let path = temp_path("bootstrap_persist");
+    assert!(!path.exists(), "前置条件：临时库文件应已被清理");
+
+    let core = NoteCore::open(&path).unwrap();
+
+    assert!(path.exists(), "首次 open 后库文件必须已经存在");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let store: NoteStore = serde_json::from_str(&raw).expect("落盘的必须是可解析的库");
+    assert_eq!(store.notebooks[0].id, "default");
+    assert_eq!(store.task_lists[0].id, "default");
+    // 内存视图与落盘内容一致，不该出现「内存有、盘上没有」的错位。
+    assert_eq!(
+        core.store().notebooks.len(),
+        store.notebooks.len(),
+        "内存与落盘的笔记本数量应一致"
+    );
+}
+
+/// 文件已存在时，open 不能拿 bootstrap 覆盖用户数据。
+///
+/// 这是上一条的对偶：修「首次建库」时最容易顺手写成「每次 open 都写一次」，
+/// 那会在文件已存在时用空库覆盖真实数据。
+#[test]
+fn open_existing_file_keeps_user_data() {
+    let path = temp_path("bootstrap_keep");
+    let _ = std::fs::remove_file(&path);
+
+    {
+        let mut core = NoteCore::open(&path).unwrap();
+        core.create_notebook("用户数据".into(), None).unwrap();
+        core.create_task_list("我的清单".into(), None).unwrap();
+    }
+    let before = std::fs::read_to_string(&path).unwrap();
+
+    let core = NoteCore::open(&path).unwrap();
+    let after = std::fs::read_to_string(&path).unwrap();
+
+    assert_eq!(before, after, "已有库文件时 open 不应改写内容");
+    assert!(core.store().notebooks.iter().any(|n| n.name == "用户数据"));
+}
