@@ -14,11 +14,31 @@ class TodosPage extends StatefulWidget {
 }
 
 class _TodosPageState extends State<TodosPage> {
+  /// 「所有清单」在菜单里的取值。
+  ///
+  /// 不能用 null 表示：PopupMenuButton 把 null 当成「没选中直接关掉」，
+  /// 点「所有清单」这一项根本不会触发 onSelected。
+  static const _allListsValue = '__all__';
+
   TaskFilter _filter = TaskFilter.all;
   final Set<String> _expandedTasks = {};
   bool _isSearching = false;
   final _searchController = TextEditingController();
   String _searchQuery = '';
+
+  /// 当前清单。null 表示「所有清单」。
+  String? _selectedListId;
+
+  /// 当前清单对象；清单被删掉后自动退回 null，过滤随之失效，
+  /// 不会留下一个指向不存在清单的空列表。
+  TaskList? get _currentList {
+    final id = _selectedListId;
+    if (id == null) return null;
+    for (final list in locator.todoService.taskLists) {
+      if (list.id == id) return list;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -92,6 +112,13 @@ class _TodosPageState extends State<TodosPage> {
                       ),
                       title: Text(list.name),
                       subtitle: list.isDefault ? const Text('默认清单') : null,
+                      // 点清单本身 = 切过去看它（并关掉弹窗）。
+                      // 之前建出来的清单没有「进入」这个动作，等于建了也用不上。
+                      selected: _selectedListId == list.id,
+                      onTap: () {
+                        setState(() => _selectedListId = list.id);
+                        Navigator.pop(context);
+                      },
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -243,6 +270,11 @@ class _TodosPageState extends State<TodosPage> {
     try {
       await locator.todoService.deleteTaskList(list.id);
       if (mounted) {
+        // 删的正好是当前查看的清单：退回「所有清单」，
+        // 否则页面会停在一个已经不存在、永远为空的视图上。
+        if (_selectedListId == list.id) {
+          setState(() => _selectedListId = null);
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('已删除清单「${list.name}」')),
         );
@@ -257,18 +289,28 @@ class _TodosPageState extends State<TodosPage> {
   }
 
   List<Task> _getFilteredTasks() {
+    final List<Task> base;
     switch (_filter) {
       case TaskFilter.today:
-        return locator.todoService.getTodayTasks();
+        base = locator.todoService.getTodayTasks();
+        break;
       case TaskFilter.upcoming:
-        return locator.todoService.getUpcomingTasks();
+        base = locator.todoService.getUpcomingTasks();
+        break;
       case TaskFilter.completed:
-        return locator.todoService.getCompletedTasks();
+        base = locator.todoService.getCompletedTasks();
+        break;
       case TaskFilter.all:
-        return locator.todoService.tasks
+        base = locator.todoService.tasks
             .where((t) => t.parentId == null)
             .toList();
+        break;
     }
+
+    // 清单是与时间筛选正交的维度：先按时间筛，再按清单收窄。
+    final listId = _currentList?.id;
+    if (listId == null) return base;
+    return base.where((t) => t.listId == listId).toList();
   }
 
   @override
@@ -287,7 +329,7 @@ class _TodosPageState extends State<TodosPage> {
                   setState(() => _searchQuery = value);
                 },
               )
-            : const Text('待办'),
+            : _buildListSelector(),
         actions: [
           IconButton(
             icon: const Icon(Icons.list_alt),
@@ -305,6 +347,52 @@ class _TodosPageState extends State<TodosPage> {
         ],
       ),
       body: _buildBody(),
+    );
+  }
+
+  /// 标题即「当前清单」下拉。
+  ///
+  /// 之前页面上根本没有「当前清单」这个概念：三处新建入口全部硬编码
+  /// `defaultTaskList`，用户建出来的清单除了改名和删除，装不了任何任务，
+  /// 事实上是个空壳（R03 的 N6）。这里把清单变成可切换的上下文：
+  /// 列表按它收窄，新建任务也落在它里面。
+  Widget _buildListSelector() {
+    final lists = locator.todoService.taskLists;
+    final current = _currentList;
+    return PopupMenuButton<String>(
+      tooltip: '切换任务清单',
+      initialValue: current?.id ?? _allListsValue,
+      onSelected: (value) => setState(() {
+        _selectedListId = value == _allListsValue ? null : value;
+      }),
+      itemBuilder: (context) => [
+        const PopupMenuItem(value: _allListsValue, child: Text('所有清单')),
+        for (final list in lists)
+          PopupMenuItem(
+            value: list.id,
+            child: Row(
+              children: [
+                if (list.isDefault) ...[
+                  const Icon(Icons.star, size: 16),
+                  const SizedBox(width: 4),
+                ],
+                Text(list.name),
+              ],
+            ),
+          ),
+      ],
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              current?.name ?? '待办',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const Icon(Icons.arrow_drop_down),
+        ],
+      ),
     );
   }
 
@@ -609,11 +697,12 @@ class _TodosPageState extends State<TodosPage> {
 
   void _createTask({String? parentId}) {
     // 子任务必须落在父任务所在的清单里：core 的层级与级联都以同一清单为准，
-    // 落到默认清单会变成「另起一棵树」，层级判断也就对不上了。
+    // 落到别的清单会变成「另起一棵树」，层级判断也就对不上了。
+    // 顶层任务则落到当前选中的清单；没选（所有清单）时退到默认清单。
+    final fallback = _currentList?.id ?? locator.todoService.defaultTaskList?.id;
     final listId = parentId != null
-        ? (locator.todoService.getTask(parentId)?.listId ??
-            locator.todoService.defaultTaskList?.id)
-        : locator.todoService.defaultTaskList?.id;
+        ? (locator.todoService.getTask(parentId)?.listId ?? fallback)
+        : fallback;
     if (listId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请先创建列表')),
