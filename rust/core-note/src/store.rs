@@ -239,7 +239,9 @@ impl NoteStore {
             .folders
             .iter()
             .filter(|f| f.notebook_id == notebook_id && f.parent_id == parent_id)
-            .count() as i32;
+            .map(|f| f.sort_order)
+            .max()
+            .map_or(0, |m| m + 1);
         let folder = Folder {
             id,
             notebook_id: notebook_id.to_string(),
@@ -462,7 +464,15 @@ impl NoteStore {
         }
         let now = now_ms();
         let id = self.next_id("tl_");
-        let sort_order = self.task_lists.len() as i32;
+        // 用「已有最大序号 + 1」，不能用 len()：删掉过清单之后 len 会小于已有的
+        // 最大序号，新建出来的清单就会和现有清单撞号（实测都是 2），
+        // 依赖 sort_order 排序的地方顺序变得不可预期。
+        let sort_order = self
+            .task_lists
+            .iter()
+            .map(|l| l.sort_order)
+            .max()
+            .map_or(0, |m| m + 1);
         let list = TaskList {
             id,
             name,
