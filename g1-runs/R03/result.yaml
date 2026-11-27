@@ -1,0 +1,61 @@
+round: R03
+segment: "第一段（Q2 + Q3），Q1 待设备"
+commit: "53186d6"
+worktree: "53186d67f6844f3b67eaae35e2b6aaae76fb98f4"
+baseline: "feat/rust-core @ d11111c（测试分支上为同一内容的合并提交）"
+
+apk_sha256: "d185f024afca07a94e63b7adec718845206f90d24d85b8ebfebd95a1657f250f"
+apk_size: 130895295
+apk_built_at: "2026-11-27T12:05:00+08:00"
+build_cmd: "bash tooling/build-apk.sh"
+abi_check: "exit 0 —— arm64-v8a / x86_64 各有 libflutter.so + libnote_ffi.so，无 armeabi-v7a"
+
+device:
+  model: "sdk_gphone64_x86_64 (AVD Pixel_7_2)"
+  android: "13"
+  abi: "x86_64"
+  serial: "emulator-5554"
+  fingerprint: "google/sdk_gphone64_x86_64/emu64x:13/TE1A.240213.009/12342917:userdebug/dev-keys"
+  is_emulator: true
+  real_device_check: "tooling/check-real-device.sh 退出码 1（ro.kernel.qemu=1 / characteristics=emulator / hardware=ranchu）"
+
+env:
+  flutter: "3.41.4"
+  dart: "3.11.1"
+  rustc: "1.94.0"
+  ndk: "28.2.13676358"
+
+cases:
+  Q1: { status: NOT_RUN, evidence: "device.txt", note: "等 arm64 真机。check-real-device.sh 判为模拟器，按 BASELINE 4.3 直接停，不用模拟器顶。" }
+  Q2a: { status: PASS, evidence: "evidence/Q2a-savebtn.txt + evidence/Q2a-after-save.png + json/after-Q2a.json + json/after-Q2a-recheck.json", note: "原文档步骤：标题框一个字不填、只输三行正文。保存按钮原始属性由 clickable=false enabled=false 变为 clickable=true enabled=true；保存后 title=Alpha_line_one（core auto_title），content 三行完整。未使用任何绕过手法（after-Q2a-recheck 是同一流程的复采，两份落盘一致）。" }
+  Q2b: { status: PASS, evidence: "evidence/Q2b-autosave.txt + evidence/Q2b-autosave-list.png + json/after-Q2b.json", note: "只输 OnlyBody、不点保存直接返回：列表出现 OnlyBody，再进入内容完整；返回过程中 SnackBar 为『已保存』，无失败提示。" }
+  Q2c: { status: PASS, evidence: "evidence/Q2c-noop.txt + json/after-Q2c.json", note: "打开已有笔记点编辑器两次（仅移动光标）→ 保存按钮保持 clickable=false enabled=false；返回后无『已保存』、updated_at 未变、文档数 2→2，落盘 JSON 与 Q2b 深比较完全相等。" }
+  Q2d: { status: PASS, evidence: "evidence/Q2d-edit-save.txt + json/after-Q2d.json", note: "改正文一个字保存：updated_at 1795752594613 → 1795752754021，content 变 Alpha_line_oneZ，落盘生效。" }
+  Q3a: { status: PASS, evidence: "evidence/Q3a-delete-list.txt + evidence/Q3a-dialog.png + evidence/Q3a-before.png + evidence/Q3a-after.png + json/after-Q3a.json", note: "确认框原文『确定删除清单「清单A」吗？该清单下的 3 个任务（含子任务）会一并删除，无法恢复。』计数含子任务；删后 T1/T2/T3 全消失，清单B 与 T4 完好。" }
+  Q3b: { status: PASS, evidence: "evidence/Q3b-default-transfer.txt + evidence/Q3b-dialog.png + evidence/Q3b-after.png + json/after-Q3b.json", note: "删默认清单后 B_renamed 自动带『默认清单』标记，JSON is_default=true，T4 仍在。" }
+  Q3c: { status: PASS, evidence: "evidence/Q3c-rebuild.txt + evidence/Q3c-rebuilt.png + json/after-Q3c.json", note: "删到最后一个再删 → 自动重建『默认列表』(is_default=true)，不是空列表。" }
+  Q3d: { status: PASS, evidence: "evidence/Q3d-create-rename.txt + evidence/Q3d-list-manager.png + json/after-Q3d.json", note: "新建 C_tmp → 改名 C_renamed；清单B→B_renamed 后 T4 的 list_id 仍为 lb，任务归属不变。附带观察：新建清单 sort_order 与既有清单重复（均 2），排序可能不稳定（P3）。" }
+  Q3e: { status: PASS, evidence: "evidence/Q3e-err-3layer.txt + evidence/Q3e-err-4layer.txt + evidence/Q3e-after.txt + evidence/Q3e-3layer-before.png + evidence/Q3e-4layer-before.png + json/after-Q3e.json", note: "两句 core 原文逐码点相等（各 18 码点，U+53C2…U+FF09）；被拒后 T4/F4b 均未落盘。" }
+
+findings:
+  N4:
+    level: P1
+    title: "任务详情页在 core 拒绝保存后无法退出"
+    detail: "task_detail_page.dart:67 canPop:!_hasChanges，onPopInvoked 里 await _saveTask()；_saveTask 失败分支只弹 SnackBar 并 return，不复位 _hasChanges。于是『有未保存改动 + core 持续拒绝』时，返回键每次都重试同一个失败请求，页面永远退不出去，只能强杀 App。实测连按两次系统返回键仍停在『新建任务』并重复弹『参数错误：已达到最大层级限制（4层）』。"
+    evidence: "evidence/Q3e-deadend.txt"
+    impact: "不影响 Q3e 的原文判据（判据只看文案逐字一致），但用户一旦踩到超层就没有正常出口。notes 页本轮已按『成功才 pop』修好，任务的删除/放弃入口还缺一个。"
+  N5:
+    level: P3
+    title: "新建清单 sort_order 与既有清单重复"
+    detail: "createTaskList 建出的清单 sort_order 与最后一个清单相同（实测都是 2），列表顺序可能随实现变化。"
+    evidence: "evidence/Q3d-create-rename.txt"
+
+setup_note: "Q3a 的两层任务树用夹具写入落盘 JSON（UI 上『新建任务』只会进默认清单，没有切清单入口），删除动作全部走 UI。夹具见 json/after-Q2d.json → tasks/task_lists。"
+
+summary:
+  pass: 9
+  fail: 0
+  not_run: 1
+  blocked: 0
+
+self_verdict: "G1_NOT_CLOSED（Q1 未跑，等 arm64 真机）"

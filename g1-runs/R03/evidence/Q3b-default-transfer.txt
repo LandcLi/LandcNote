@@ -1,0 +1,12 @@
+== Q3b 删除当前默认清单 → 星标转移 ==
+
+删除前：默认清单 = 默认列表（is_default=true）；面板里另有 B_renamed、C_renamed。
+删除后的面板（语义树原文）：
+  (0,1851)-(1080,2040) 'B_renamed\n默认清单'   ← 星标/默认标记已转移到 B_renamed
+  (0,2040)-(1080,2187) 'C_renamed'
+
+落盘（json/after-Q3b.json）：
+  task_lists = [('lb', 'B_renamed', True), ('tl_1795752940819_3', 'C_renamed', False)]
+  tasks      = [('T4', 'lb')]
+
+结论：删默认清单不会留下「没有默认清单」的状态；B 里的 T4 也还在。

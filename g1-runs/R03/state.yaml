@@ -1,0 +1,5 @@
+state: DONE
+segment: "第一段（Q2 + Q3）"
+updated: "2026-11-27T12:45:00+08:00"
+progress: "R03 第一段完成：Q2a-Q2d、Q3a-Q3d、Q3e 全 PASS（9 条），Q1 按 BASELINE 4.3 记 NOT_RUN（check-real-device.sh 判为模拟器，退出码 1），等 DEVICE-READY.md。自评 G1_NOT_CLOSED。新发现 N4（P1，任务页保存被拒后返回键退不出去）与 N5（P3，新建清单 sort_order 重复）。"
+next: "等甲方接入 arm64 真机并写 g1-runs/R03/DEVICE-READY.md；届时跑 check-real-device.sh + V01–V17 全量，追加进同一 result.yaml 后推第二段。"

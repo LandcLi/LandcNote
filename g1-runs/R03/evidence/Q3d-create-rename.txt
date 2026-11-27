@@ -1,0 +1,14 @@
+== Q3d 新建 / 改名（N3 入口可用性） ==
+
+新建：任务清单面板 →「新建清单」→ 输入 C_tmp → 确定 → 面板里出现 C_tmp（位于默认列表之后）。
+改名：C_tmp 行「改名」→ 清空原值 → 输入 C_renamed → 确定 → 名称更新。
+      再对清单B 做一次改名 → B_renamed，用来验证「改名不影响任务归属」。
+
+落盘（json/after-Q3d.json）：
+  task_lists = [('default', '默认列表', True, 0), ('lb', 'B_renamed', False, 2), ('tl_1795752940819_3', 'C_renamed', False, 2)]
+  tasks      = [('T4', 'lb')]
+
+  T4 的 list_id 仍是 'lb'（清单 id 不变，只改显示名）→ 归属不变。
+
+附带观察（P3，不影响判据）：新建出来的清单 sort_order 与既有清单重复（都是 2），
+排序可能不稳定；不影响功能，但列表顺序可能随实现变化。截图 evidence/Q3d-list-manager.png。

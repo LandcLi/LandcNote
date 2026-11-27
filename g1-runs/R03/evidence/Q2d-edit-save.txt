@@ -1,0 +1,10 @@
+== Q2d 编辑已有笔记仍能保存 ==
+
+操作：打开 Alpha_line_one → 在正文第一行末尾输入一个字符 Z → 点右上角保存。
+
+落盘（json/after-Q2d.json）：
+  content    = [{"insert":"Alpha_line_oneZ\nBeta_line_two\nGamma_line_three\n"}]
+  updated_at = 1795752754021   （Q2c 时 1795752594613，已变化）
+  文档数     = 2
+
+结论：快照比对没有把正常编辑挡掉，改动后保存按钮可用、落盘生效。

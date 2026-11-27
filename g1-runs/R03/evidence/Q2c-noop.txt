@@ -1,0 +1,18 @@
+== Q2c 反例：打开已有笔记、只点不改字，不应置脏 ==
+
+操作：打开已有的 Alpha_line_one（内容非空）→ 在正文区域点了两下（光标移动，未输入任何字符）：
+      tap (540,530) → tap (300,600)。
+
+两次 dump 顶部栏保存按钮的原始属性行（同一节点）：
+  <node NAF="true" index="4" ... clickable="false" enabled="false" ... bounds="[954,147][1080,273]" />
+
+即「点一下编辑器」不会把按钮点亮。对照源码：note_detail_page 用手写快照
+(_snapshot) 与当前 Quill Delta 比对后才置脏，而不是收到 Quill 通知就置脏。
+
+随后按返回：
+  语义树里没有任何 SnackBar 节点（无「已保存」）→ 说明没有触发保存
+  json/after-Q2c.json 与 json/after-Q2b.json **深比较完全相等**：True
+  文档数 2 → 2；Alpha_line_one 的 updated_at 仍为
+  1795752594613
+
+结论：没有退化成「收到通知就置脏」。Q2a 的 PASS 因此成立。

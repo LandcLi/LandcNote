@@ -1,0 +1,14 @@
+== Q3c 删到空 → core normalize 重建默认清单 ==
+
+过程：删 B_renamed（此时 C_renamed 自动转为默认）→ 再删 C_renamed（最后一个）。
+删除前 C_renamed 的面板显示：'C_renamed\n默认清单'。
+
+删空后的面板（语义树原文）：
+  (0,1998)-(1080,2187) '默认列表\n默认清单'   ← 不是空列表
+
+落盘（json/after-Q3c.json）：
+  task_lists = [('default', '默认列表', True)]
+  tasks      = []
+
+结论：清单删空后由 core 的 normalize 重建一个默认清单，UI 与落盘一致。
+截图 evidence/Q3c-rebuilt.png。

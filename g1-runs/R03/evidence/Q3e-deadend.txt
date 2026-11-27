@@ -1,0 +1,15 @@
+== 附带发现 N4：任务详情页在 core 拒绝保存后无法退出 ==
+
+背景：Q3e 验 4 层拒绝时，在 T3 上点「添加子任务」输入 T4 并保存，core 按规则拒绝，
+SnackBar 正确显示了 core 原文。随后按返回想离开页面：
+  第 1 次按系统返回键后仍在：新建任务 | 参数错误：已达到最大层级限制（4层）
+  第 2 次按系统返回键后仍在：新建任务 | 参数错误：已达到最大层级限制（4层）
+
+源码对照（只读）：
+  task_detail_page.dart:67   canPop: !_hasChanges
+  task_detail_page.dart:68-72 onPopInvokedWithResult -> await _saveTask()
+  task_detail_page.dart:308-370 _saveTask() 失败分支 _showCoreError(e); return;  ← 未复位 _hasChanges
+
+结论：只要「有未保存改动」且 core 持续拒绝，canPop 永远为 false、每次返回都重试同一个失败请求，
+页面无法退出。用户只能强杀 App。notes 页这一轮的修法（_saveDocument 返回 bool、失败留在页面）
+方向是对的，但这里缺一个「放弃修改并退出」的出口。

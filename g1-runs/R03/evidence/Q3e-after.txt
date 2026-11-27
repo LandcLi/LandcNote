@@ -1,0 +1,8 @@
+== Q3e 拒绝后的一致性 ==
+
+4 层被拒后退出页面并回读落盘（json/after-Q3e.json）：
+  tasks   = [('T1', False, 'default'), ('T2', True, 'default'), ('T3', True, 'default')]
+  folders = [('F1', False), ('F2', True), ('F3', True)]
+
+  T4 未落盘（只有 T1/T2/T3）；F4b 也未落盘（F1/F2/F3 三层，父链正确）。
+结论：core 拒绝时是「整条不写」，不会留下半截数据。

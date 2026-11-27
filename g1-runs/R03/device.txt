@@ -1,0 +1,20 @@
+== R03 第一段：设备 ==
+序号: emulator-5554	device
+型号: sdk_gphone64_x86_64
+Android: 13 (API 33)
+ABI: x86_64
+指纹: google/sdk_gphone64_x86_64/emu64x:13/TE1A.240213.009/12342917:userdebug/dev-keys
+ro.kernel.qemu: 1
+ro.build.characteristics: emulator
+ro.hardware: ranchu
+
+== tooling/check-real-device.sh 完整输出（退出码 1） ==
+== emulator-5554  (sdk_gphone64_x86_64)
+   ro.kernel.qemu           = 1
+   ro.product.cpu.abi       = x86_64
+   ro.build.characteristics = emulator
+   ro.hardware              = ranchu
+   => 模拟器。不能用于 Q1 —— 请如实记 NOT_RUN，不要用它冒充真机。
+
+== 没有可用的 arm64 真机。
+Q1 记为 NOT_RUN 并说明原因；Q2/Q3 不受影响，照常进行。

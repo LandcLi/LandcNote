@@ -1,0 +1,21 @@
+== R03 环境（构建机） ==
+Flutter 3.41.4 • channel stable • git@github.com:flutter/flutter.git
+Framework • revision ff37bef603 (9 months ago) • 2026-03-03 16:03:22 -0800
+Engine • hash 99578ad0355da00edb26301c874a3c250a5716f5 (revision e4b8dca3f1) (8 months ago) • 2026-03-03 18:24:54.000Z
+Tools • Dart 3.11.1 • DevTools 2.54.1
+dart: Dart SDK version: 3.11.1 (stable) (Tue Feb 24 00:03:07 2026 -0800) on "windows_x64"
+rustc: rustc 1.94.0 (4a4ef493e 2026-03-02)
+ndk: 28.2.13676358
+
+== 出包 ==
+命令: bash tooling/build-apk.sh（内部：flutter build apk --debug --target-platform android-arm64,android-x64）
+APK: 130895295 bytes
+sha256: d185f024afca07a94e63b7adec718845206f90d24d85b8ebfebd95a1657f250f
+built_at: 2026-11-27T12:33:28+08:00
+
+== ABI 校验（check-apk-abis.sh） ==
+  [ok]   lib/arm64-v8a/libflutter.so
+  [ok]   lib/arm64-v8a/libnote_ffi.so
+  [ok]   lib/x86_64/libflutter.so
+  [ok]   lib/x86_64/libnote_ffi.so
+== 通过：arm64-v8a x86_64 两套 .so 齐全，无 armeabi-v7a

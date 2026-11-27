@@ -1,0 +1,18 @@
+== Q2a 只输正文、标题留空：保存按钮的 uiautomator 原始属性行 ==
+
+复现：笔记 → 默认笔记本 → 菜单「新建笔记」→ 标题框一个字不填，只在正文输入三行
+      Alpha_line_one / Beta_line_two / Gamma_line_three（每行后回车）
+说明：下两段是同一个页面连续两次 uiautomator dump 的原样输出，未做任何改写。
+
+--- ① 打开新建页、尚未输入任何内容 ---
+<node index="0" text="" resource-id="" class="android.view.View" package="forever.landc.landcnote" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,283]">
+<node index="0" text="" resource-id="" class="android.widget.Button" package="forever.landc.landcnote" content-desc="返回" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[11,147][137,273]" />
+<node index="1" text="" resource-id="" class="android.view.View" package="forever.landc.landcnote" content-desc="新建笔记" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[189,173][420,246]" />
+<node NAF="true" index="2" text="" resource-id="" class="android.widget.Button" package="forever.landc.landcnote" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[828,147][954,273]" />
+<node index="3" text="" resource-id="" class="android.widget.Button" package="forever.landc.landcnote" content-desc="" checkable="false" checked="false" clickable="false" enabled="false" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[954,147][1080,273]" />
+--- ② 只在正文输入三行、标题仍为空 ---
+<node index="0" text="" resource-id="" class="android.view.View" package="forever.landc.landcnote" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,283]">
+<node index="0" text="" resource-id="" class="android.widget.Button" package="forever.landc.landcnote" content-desc="返回" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[11,147][137,273]" />
+<node index="1" text="" resource-id="" class="android.view.View" package="forever.landc.landcnote" content-desc="新建笔记" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[189,173][420,246]" />
+<node NAF="true" index="2" text="" resource-id="" class="android.widget.Button" package="forever.landc.landcnote" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[828,147][954,273]" />
+<node NAF="true" index="3" text="" resource-id="" class="android.widget.Button" package="forever.landc.landcnote" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[954,147][1080,273]" />
