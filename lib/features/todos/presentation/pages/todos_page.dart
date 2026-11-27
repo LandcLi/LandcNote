@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:landc_note/core/domain/entities/task.dart';
 import 'package:landc_note/core/di/injection.dart';
+import 'package:landc_note/core/utils/core_error.dart';
 import 'package:landc_note/features/todos/presentation/pages/task_detail_page.dart';
 
 enum TaskFilter { all, today, upcoming, completed }
@@ -46,6 +47,215 @@ class _TodosPageState extends State<TodosPage> {
         : _expandedTasks.add(taskId);
   }
 
+  // ---------- 清单管理 ----------
+  //
+  // createTaskList / updateTaskList / deleteTaskList 在 service 里一直都有，
+  // 但 lib/ 下没有任何调用点，等于「删除整个清单」在 UI 上根本到不了，
+  // V11 的清单级删除长期无法验证。这里补一个入口，三个动作都挂上。
+
+  Future<void> _showTaskListManager() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final lists = locator.todoService.taskLists;
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          '任务清单',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (lists.isEmpty)
+                    const ListTile(
+                      leading: Icon(Icons.inbox_outlined),
+                      title: Text('暂无清单'),
+                    ),
+                  for (final list in lists)
+                    ListTile(
+                      leading: Icon(
+                        list.isDefault ? Icons.star : Icons.list_alt_outlined,
+                        color: list.isDefault ? Colors.amber : null,
+                      ),
+                      title: Text(list.name),
+                      subtitle: list.isDefault ? const Text('默认清单') : null,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined),
+                            tooltip: '改名',
+                            onPressed: () async {
+                              await _renameTaskList(list);
+                              setSheetState(() {});
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            tooltip: '删除',
+                            onPressed: () async {
+                              await _deleteTaskList(list);
+                              setSheetState(() {});
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.add),
+                    title: const Text('新建清单'),
+                    onTap: () async {
+                      await _createTaskList();
+                      setSheetState(() {});
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// 临时取一行文本。取消或留空返回 null。
+  ///
+  /// 这里刻意不 dispose controller：dialog 退场动画期间 TextField 仍可能引用它，
+  /// 提前 dispose 会抛 "used after being disposed"。
+  Future<String?> _promptListName({
+    required String title,
+    String initial = '',
+  }) async {
+    final controller = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '清单名称'),
+          onSubmitted: (v) => Navigator.pop(dialogContext, v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    final name = result?.trim() ?? '';
+    return name.isEmpty ? null : name;
+  }
+
+  Future<void> _createTaskList() async {
+    final name = await _promptListName(title: '新建清单');
+    if (name == null || !mounted) return;
+    try {
+      await locator.todoService.createTaskList(name);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已创建清单「$name」')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(e))),
+        );
+      }
+    }
+  }
+
+  Future<void> _renameTaskList(TaskList list) async {
+    final name = await _promptListName(title: '清单改名', initial: list.name);
+    if (name == null || name == list.name || !mounted) return;
+    try {
+      await locator.todoService.updateTaskList(list.copyWith(name: name));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已改名为「$name」')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(e))),
+        );
+      }
+    }
+  }
+
+  /// 清单连同其下所有任务（含子任务）一并删除，由 core 负责级联。
+  /// 删的是默认清单时，core 会把剩下的第一个清单转成默认；
+  /// 删空了 core 会重建默认清单 —— 所以这里不需要拦默认清单。
+  Future<void> _deleteTaskList(TaskList list) async {
+    // getTasksByList 只返回顶层，这里要数的是会被级联删掉的**全部**。
+    final count = locator.todoService.tasks
+        .where((t) => t.listId == list.id)
+        .length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除清单'),
+        content: Text(
+          count == 0
+              ? '确定删除清单「${list.name}」吗？'
+              : '确定删除清单「${list.name}」吗？\n'
+                  '该清单下的 $count 个任务（含子任务）会一并删除，无法恢复。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('删除', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await locator.todoService.deleteTaskList(list.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已删除清单「${list.name}」')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(coreErrorMessage(e))),
+        );
+      }
+    }
+  }
+
   List<Task> _getFilteredTasks() {
     switch (_filter) {
       case TaskFilter.today:
@@ -79,6 +289,11 @@ class _TodosPageState extends State<TodosPage> {
               )
             : const Text('待办'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.list_alt),
+            tooltip: '任务清单',
+            onPressed: _showTaskListManager,
+          ),
           IconButton(
             icon: Icon(_isSearching ? Icons.close : Icons.search),
             onPressed: _toggleSearch,

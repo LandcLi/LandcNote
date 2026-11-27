@@ -28,12 +28,36 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
   Document? _document;
   bool _isEditing = false;
   bool _hasChanges = false;
+  /// 上一次「已落盘」的正文快照，用来判断正文是否真的被改过。
+  String _snapshot = '';
 
   @override
   void initState() {
     super.initState();
     _quillController = quill.QuillController.basic();
     _loadDocument();
+    // 必须在 _loadDocument 之后挂：_loadContent 会用新的 controller 替换掉
+    // 初始那个，替换过程中的 insert 属于程序化加载，不该算用户改动。
+    _quillController.addListener(_onEditorChanged);
+  }
+
+  String get _currentContentJson =>
+      jsonEncode(_quillController.document.toDelta().toJson());
+
+  /// 正文（Quill）改动要置脏。
+  ///
+  /// 早先只有标题输入框的 onChanged 会置位，于是「只写正文、标题留空」时
+  /// 保存按钮是禁用的，返回又因 canPop 直接放行 —— 这次输入整段丢失，
+  /// 而且没有任何提示。core 侧的 auto_title 早已能把正文首行当标题，
+  /// 卡点纯粹在 UI 没跟踪正文改动。
+  ///
+  /// 用「内容快照比对」而不是收到通知就置脏：Quill 在光标、选区变化时也会
+  /// notify，无脑置脏会让「点一下编辑器」就变成有改动，返回时凭空多存一次。
+  void _onEditorChanged() {
+    if (_hasChanges) return;
+    if (_currentContentJson != _snapshot) {
+      setState(() => _hasChanges = true);
+    }
   }
 
   void _loadDocument() {
@@ -45,6 +69,8 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
         _isEditing = true;
       }
     }
+    // 加载完成的内容就是「已落盘」的基准，之后与它不同才算改动。
+    _snapshot = _currentContentJson;
     setState(() {});
   }
 
@@ -65,11 +91,17 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
 
   @override
   void dispose() {
+    _quillController.removeListener(_onEditorChanged);
     _titleController.dispose();
     _quillController.dispose();
     _focusNode.dispose();
     super.dispose();
   }
+
+  /// 新建出来还什么都没填。这种状态下退出不该凭空产生一篇空笔记。
+  bool get _isBlankDocument =>
+      _titleController.text.trim().isEmpty &&
+      _quillController.document.toPlainText().trim().isEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -77,10 +109,17 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
       canPop: !_hasChanges,
       onPopInvokedWithResult: (didPop, result) async {
         if (!didPop && _hasChanges) {
-          await _saveDocument();
-          // 保存完再退：否则用户按了返回、内容存进去了、页面却还停着，
+          // 新建出来还是空的：直接退，别凭空落一篇空笔记。
+          if (!_isEditing && _isBlankDocument) {
+            if (mounted) Navigator.pop(context);
+            return;
+          }
+          // 保存失败时**不能**退。原先是 await 完就 pop，catch 里已经 return 了，
+          // 结果提示「失败」的同时页面也退了，正文彻底没了。
+          final ok = await _saveDocument();
+          // 保存成功才退：否则用户按了返回、内容也存了、页面却还停着，
           // 会以为没保存而再点一次。
-          if (mounted) Navigator.pop(context);
+          if (ok && mounted) Navigator.pop(context);
         }
       },
       child: Scaffold(
@@ -100,7 +139,7 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
             ),
             IconButton(
               icon: const Icon(Icons.save),
-              onPressed: _hasChanges ? _saveDocument : null,
+              onPressed: _hasChanges ? () => _saveDocument() : null,
             ),
           ],
         ),
@@ -181,7 +220,9 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
     );
   }
 
-  Future<void> _saveDocument() async {
+  /// 返回是否真的存进去了。调用方（尤其是「返回时自动保存」）必须据此决定
+  /// 能不能退出页面 —— 存失败还退，就是静默丢数据。
+  Future<bool> _saveDocument() async {
     final title = _titleController.text.trim();
 
     final contentJson = _quillController.document.toDelta().toJson();
@@ -208,7 +249,7 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
               const SnackBar(content: Text('请先创建笔记本')),
             );
           }
-          return;
+          return false;
         }
 
         saved = await locator.noteService.createDocument(
@@ -224,7 +265,7 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
           SnackBar(content: Text(coreErrorMessage(e))),
         );
       }
-      return;
+      return false;
     }
 
     _document = saved;
@@ -235,12 +276,15 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
     }
 
     setState(() => _hasChanges = false);
+    // 刚存进去的内容成为新的基准，之后再输入才算改动。
+    _snapshot = _currentContentJson;
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已保存')),
       );
     }
+    return true;
   }
 
   Future<void> _deleteDocument() async {
