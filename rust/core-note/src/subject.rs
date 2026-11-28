@@ -13,39 +13,93 @@
 //! `with_mut` 里 —— 那等于让每次「看列表」都写一次磁盘。
 //! 所以读视图借 `&`、写视图借 `&mut`，能力与借用一致。
 //!
-//! # 现在的 `AuthContext` 不是真的票
+//! # 现在的 `AuthContext` 有两种来源，一种已经不骗人了
 //!
-//! [`AuthContext::new`] 目前是公开的、不做任何校验 —— 它只是**接口占位**。
-//! 真正的票要按 `strategy/05-protocol-v1.md` 用 Ed25519 签名，
-//! 届时构造函数会变成私有（只接受验签结果），这里会多一个 `verify` 入口。
-//! **在那之前，这个类型提供的保证只有一条：调用必须显式承认「我是谁」。**
-//! 挡的是「顺手写 `core.create_task(...)` 而不想调用者」，
-//! 不是恶意攻击 —— 恶意攻击要靠票，不是靠类型。
+//! - [`AuthContext::from_ticket`]：**必须**给一张 [`VerifiedTicket`]（只可能由
+//!   [`crate::ticket::verify_ticket`] 产出），并当场查一次撤销表。票这条路是硬的。
+//! - [`AuthContext::system`]：本地宿主的全权身份，不需要票。这是产品语义
+//!   （单机可离线用），不是「票没做完所以先放行」—— 见 05 要素二
+//!   `Subject.ticket` 对 System 内部调用可为空。
+//!
+//! 两者的区别在类型上看得见（`ctx.ticket()` 有没有值），在行为上看得见
+//! （`ctx.allows()` 是恒 Ok 还是查表）。要挡的是跨进程 agent 调用方，
+//! 那条路只能带票；本地进程挡不住，也不打算挡。
+//!
+//! # `ctx` 的生命周期是「一条命令」，不是「一个会话」
+//!
+//! 撤销检查落在 [`AuthContext::from_ticket`] 里，靠的就是「每命令重建一次」。
+//! **宿主不要缓存带票的 `AuthContext`**：缓存会把「1 秒内失效」变成「重启才失效」，
+//! 而这正是 05 要素三那条判据要防的事。CLI 的做法是每条命令在 `run()` 入口构造一次。
 
+use crate::ticket::{Action, Denied, DenyReason, Resource, RevocationList, Subject, VerifiedTicket};
 use crate::{CoreResult, Document, Folder, NoteCore, Notebook, SearchHit, CoreStats, Task, TaskList};
 use crate::TaskPriority;
 
-/// 一次调用的主体身份。
-///
-/// 见模块文档：「现在不是真的票」。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 一次调用的主体身份：系统身份，或一张验过的票。
+#[derive(Debug, Clone)]
 pub struct AuthContext {
-    subject_id: String,
+    subject: Subject,
+    /// `None` = 本地系统身份（全权）。`Some(_)` = 带票，能力受票约束。
+    ticket: Option<VerifiedTicket>,
 }
 
 impl AuthContext {
-    /// 本地会话的临时构造。**票机制落地后这里要改成私有**（只接受验签结果）。
-    pub fn new(subject_id: impl Into<String>) -> Self {
-        Self { subject_id: subject_id.into() }
+    /// 本地宿主的全权身份。**不需要票**，见模块文档。
+    ///
+    /// 名字刻意不叫 `admin` / `root`：它表达的是「这个进程就是数据平面的宿主」，
+    /// 不是「这个人有管理员角色」——后者属于控制平面，数据平面不认识角色。
+    pub fn system(id: impl Into<String>) -> Self {
+        Self { subject: Subject::system(id), ticket: None }
     }
 
-    /// 本地单用户场景下的默认主体。
+    /// `system("local")` 的简写。桌面端与 CLI 用它。
     pub fn local() -> Self {
-        Self::new("local")
+        Self::system("local")
+    }
+
+    /// 兼容旧调用点。语义等同 [`AuthContext::system`]：**不做任何校验**，
+    /// 也**不产生**任何票。要票请走 [`AuthContext::from_ticket`]。
+    pub fn new(subject_id: impl Into<String>) -> Self {
+        Self::system(subject_id)
+    }
+
+    /// 带票身份。撤销检查就在这一句里，所以「每命令一次」是类型逼出来的，
+    /// 不是靠宿主自觉 —— 只要造 ctx 就得查。
+    pub fn from_ticket(
+        ticket: VerifiedTicket,
+        revocations: &dyn RevocationList,
+    ) -> Result<Self, Denied> {
+        match revocations.is_revoked(ticket.nonce()) {
+            Ok(false) => Ok(Self { subject: ticket.subject().clone(), ticket: Some(ticket) }),
+            Ok(true) => Err(Denied::new(DenyReason::Revoked)),
+            // fail-closed：查不到撤销状态就当没票。05 要素三：「默认拒绝，无例外」。
+            Err(detail) => Err(Denied::new(DenyReason::Unavailable { detail })),
+        }
     }
 
     pub fn subject_id(&self) -> &str {
-        &self.subject_id
+        &self.subject.id
+    }
+
+    pub fn subject(&self) -> &Subject {
+        &self.subject
+    }
+
+    /// `Some` 表示这是带票身份。审计与测试用。
+    pub fn ticket(&self) -> Option<&VerifiedTicket> {
+        self.ticket.as_ref()
+    }
+
+    pub fn is_system(&self) -> bool {
+        self.ticket.is_none()
+    }
+
+    /// 这张身份覆盖不覆盖 `resource:action`。系统身份恒 Ok。
+    pub fn allows(&self, resource: Resource, action: Action) -> Result<(), Denied> {
+        match &self.ticket {
+            None => Ok(()),
+            Some(t) => t.allows(resource, action),
+        }
     }
 }
 

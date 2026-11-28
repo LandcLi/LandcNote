@@ -11,9 +11,9 @@
 #
 # 退出码：0 全过｜1 有失败｜2 环境不满足（找不到 cargo/python3）
 #
-# 注意：本脚本只覆盖「不依赖真机、不依赖票机制」的那部分契约。
-# 退出码 2（权限拒绝）属于票机制，票还没落地，这里验不了 —— 不要因为本脚本全绿
-# 就认为出口条件三也验过了。
+# 注意：本脚本覆盖「不依赖真机」的那部分契约，**包含票**（第 13 组）：
+# 带票读、不覆盖被拒、撤销后立即失效、用法错误与权限拒绝不混。
+# 它仍然不能替代真机（`g1.sh`），也不能替代「跨端逐字节一致」（MCP 还没写）。
 
 set -uo pipefail
 
@@ -39,8 +39,8 @@ CLI="$ROOT/rust/target/debug/note-cli"
 [ -x "$CLI.exe" ] && CLI="$CLI.exe"
 
 if [ "$BUILD" -eq 1 ]; then
-  echo "构建 note-cli …"
-  ( cd "$ROOT/rust" && cargo build --offline -p note-cli ) || {
+  echo "构建 note-cli + ticket-issue …"
+  ( cd "$ROOT/rust" && cargo build --offline -p note-cli -p ticket-issue ) || {
     echo "构建失败" >&2
     exit 2
   }
@@ -49,6 +49,11 @@ if [ ! -x "$CLI" ]; then
   echo "找不到 note-cli：$CLI" >&2
   exit 2
 fi
+
+# 签票器（控制平面 v1 的替身）。第 13 组要用。
+ISSUE="$ROOT/rust/target/debug/ticket-issue"
+[ -x "$ISSUE.exe" ] && ISSUE="$ISSUE.exe"
+[ -x "$ISSUE" ] || { echo "找不到 ticket-issue：$ISSUE" >&2; exit 2; }
 
 W="$(mktemp -d)"
 cleanup() {
@@ -214,10 +219,51 @@ check "stats 首字符不是 {" "笔" "$([ "$FIRST" = "{" ] && echo { || echo �
 check "list 不以 { 开头" "不是" "$([ "$(run list 2>/dev/null | head -c 1)" = "{" ] && echo 是 || echo 不是)"
 
 echo
+echo "13) 票：覆盖 / 拒绝 / 撤销（05 要素一三四）"
+PUB="$("$ISSUE" keygen --out "$W/k.key" 2>/dev/null)"
+check "keygen 的公钥是 64 hex" "64" "$(printf '%s' "$PUB" | wc -c | tr -d ' ')"
+REV="$W/rev.txt"
+: >"$REV"
+T="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap task:read --nonce n-1 --ttl 3600 2>/dev/null)"
+# base64url 不含 `.`，所以「恰好一个点」就是「恰好两段」。
+# 不用 `tr '.' '\n' | wc -l`：printf 没尾换行时它数出来是 1，这条会假红（第一次就是这么红的）。
+check "票是两段（一个点）" "1" "$(printf '%s' "$T" | tr -cd '.' | wc -c | tr -d ' ')"
+tick() { "$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$T" "$@"; }
+trc() { tick "$@" >/dev/null 2>&1; echo $?; }
+
+check "带票读 tasks → 0" "0" "$(trc tasks)"
+check "带票输出仍是带 ok 的单个 JSON" "good" "$(tick --json tasks 2>/dev/null | jvalid)"
+check "带票删笔记 → 2（票不覆盖）" "2" "$(trc note-rm nope --yes)"
+check "拒因是 not_covered" "not_covered" "$(tick --json note-rm nope --yes 2>/dev/null | jget "list(d['error']['denied']['reason'])[0]")"
+check "拒绝时 ok=false 且带 request_id" "yes" "$(tick --json note-rm nope --yes 2>/dev/null | jget "'yes' if d['error']['denied']['request_id'].startswith('req-') else 'no'")"
+# 这一条是 D015 的守门：业务错误永远不许借 2 这个码。
+check "不带票删不存在的笔记 → 1（不是 2）" "1" "$(run note-rm 不存在 --yes >/dev/null 2>&1; echo $?)"
+
+check "撤销前 tasks → 0" "0" "$(trc tasks)"
+"$ISSUE" revoke --file "$REV" --nonce n-1 >/dev/null 2>&1
+check "撤销后立刻 → 2" "2" "$(trc tasks)"
+check "撤销后拒因是 revoked" "revoked" "$(tick --json tasks 2>/dev/null | jget "d['error']['denied']['reason']")"
+
+# 过期用 1 秒票 + 等 1.2 秒。没有别的办法造出「已过期但签名有效」。
+EXP="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap task:read --nonce n-2 --ttl 1 2>/dev/null)"
+sleep 1.2
+check "过期票 → 2" "2" "$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$EXP" tasks >/dev/null 2>&1; echo $?)"
+
+check "篡改一个字符 → 2" "2" "$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "${T}x" tasks >/dev/null 2>&1; echo $?)"
+check "换一把公钥 → 2" "2" "$(
+  OTHER="$("$ISSUE" keygen --out "$W/k2.key" 2>/dev/null)"
+  "$CLI" --db "$DB" --pubkey "$OTHER" --revocations "$REV" --ticket "$EXP" tasks >/dev/null 2>&1
+  echo $?
+)"
+check "带票没给撤销表 → 3（用法，不是拒绝）" "3" "$("$CLI" --db "$DB" --pubkey "$PUB" --ticket "$T" tasks >/dev/null 2>&1; echo $?)"
+check "带票没给公钥 → 3" "3" "$("$CLI" --db "$DB" --revocations "$REV" --ticket "$T" tasks >/dev/null 2>&1; echo $?)"
+check "撤销表不存在 → 2（fail-closed，不是放行）" "2" "$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$W/no-such.txt" --ticket "$T" tasks >/dev/null 2>&1; echo $?)"
+
+echo
 echo "---- 汇总 ----"
 printf '  通过 %d，失败 %d\n' "$OK" "$BAD"
 if [ "$BAD" -gt 0 ]; then
   exit 1
 fi
-printf '  注意：本脚本不覆盖退出码 2（权限拒绝）—— 票机制未落地，那条要等批 1。\n'
+printf '  注意：本脚本验的是本机行为，不含真机、不含 MCP 的逐字节转发。\n'
 exit 0

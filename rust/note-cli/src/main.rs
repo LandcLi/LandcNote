@@ -12,10 +12,24 @@
 //!
 //! `--db` 是「打开或创建」：路径不存在会先建一个空库（只读命令也一样），
 //! 所以不要拿它探测文件在不在。
+//!
+//! # 带票运行
+//!
+//! ```text
+//! note-cli --db ./note.json --pubkey <64 hex> --revocations ./revocations.txt \
+//!          --ticket <base64url.base64url> tasks --json
+//! ```
+//!
+//! 不给 `--ticket` 时是本地系统身份（全权），这是产品语义：单机可离线用。
+//! 给了票就只剩票里的能力，且每条命令开头查一次撤销表 —— 不缓存。
 
 use std::process::ExitCode;
 
-use core_note::{AuthContext, CoreError, NoteCore, ReadView, SearchKind, Task, TaskPriority};
+use core_note::ticket::ed25519::Verifier;
+use core_note::{
+    verify_ticket, Action, AuthContext, CoreError, Denied, FileRevocations, NoteCore, ReadView,
+    Resource, SearchKind, Task, TaskPriority,
+};
 use serde_json::{json, Value};
 
 /// 退出码。这是对外契约（MCP 要据此分流），不要随手指改。
@@ -24,13 +38,11 @@ use serde_json::{json, Value};
 /// |---|---|
 /// | 0 | `ok: true` |
 /// | 1 | `ok: false` + `error`，业务错误：找不到、参数非法、读写失败 |
-/// | 2 | `ok: false` + `denied`，权限拒绝（票不覆盖）。票机制未落地，本轮只占位 |
+/// | 2 | `ok: false` + `denied`，权限拒绝（票不覆盖 / 已撤销 / 不可达） |
 /// | 3 | 用法错误：命令不认识、参数缺失、要 `--yes` 没给 |
 const EXIT_OK: u8 = 0;
 const EXIT_ERR: u8 = 1;
-/// 票机制还没落地，本轮没有代码走到这个码 —— 但它是契约的一部分，
-/// 留着比事后补更安全：将来加票时不需要再改一次约定。
-#[allow(dead_code)]
+/// 只由 `Denied` 产生。**业务错误永远不会用这个码**（D015）。
 const EXIT_DENIED: u8 = 2;
 const EXIT_USAGE: u8 = 3;
 
@@ -38,6 +50,10 @@ fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     // `--json` 是全局开关，允许出现在任意位置。
     let (json, raw) = take_switch(&raw, "--json");
+    let (ticket, raw) = take_option(&raw, "--ticket");
+    let (pubkey, raw) = take_option(&raw, "--pubkey");
+    let (revocations, raw) = take_option(&raw, "--revocations");
+
 
     let (db, rest) = match parse_db(&raw) {
         Some(v) => v,
@@ -47,12 +63,19 @@ fn main() -> ExitCode {
         }
     };
 
+    // 票先验，再开库。顺序有意：一张无效的票不该先碰一次磁盘。
+    let ctx = match build_ctx(ticket, pubkey, revocations, &db) {
+        Ok(c) => c,
+        Err(Fail::Usage(m)) => return finish(Outcome::Usage(m), json),
+        Err(Fail::Denied(d)) => return finish(Outcome::Denied(d), json),
+    };
+
     let mut core = match NoteCore::open(&db) {
         Ok(c) => c,
         Err(e) => return fatal(json, "open_failed", &format!("打开资料库失败：{e}")),
     };
 
-    let outcome = run(&mut core, &rest, json);
+    let outcome = run(&mut core, &rest, json, &ctx);
 
     // 落盘时若发现磁盘被别人（桌面端、另一个终端）改过，把合并结果说清楚，
     // 免得用户看到「怎么突然多了几条」时以为是 bug。
@@ -76,6 +99,8 @@ enum Outcome {
     Data { text: Vec<String>, data: Value },
     /// 业务错误
     Err { kind: &'static str, msg: String },
+    /// 权限拒绝（退出码 2）。只由票这一条链路产生，业务错误永远不会落在这里。
+    Denied(Denied),
     /// 用法错误（退出码 3，与「权限拒绝」严格分开）
     Usage(String),
 }
@@ -101,6 +126,20 @@ fn finish(out: Outcome, json: bool) -> ExitCode {
                 eprintln!("{msg}");
             }
             ExitCode::from(EXIT_ERR)
+        }
+        Outcome::Denied(d) => {
+            let msg = d.to_string();
+            if json {
+                // `denied` 是协议层形状（05 要素四），由 CLI 原样透出；
+                // MCP 将来逐字节转发它，不重新包装。
+                print_json(&json!({
+                    "ok": false,
+                    "error": { "kind": "denied", "denied": d, "message": msg }
+                }));
+            } else {
+                eprintln!("拒绝：{msg}");
+            }
+            ExitCode::from(EXIT_DENIED)
         }
         Outcome::Usage(msg) => {
             if json {
@@ -129,14 +168,23 @@ fn print_json(v: &Value) {
     println!("{v}");
 }
 
-fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
-    // 批 1：业务方法已降 pub(crate)，只能经带票视图调。本地单用户，票暂为占位。
-    let ctx = AuthContext::local();
+fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> Outcome {
     let Some(cmd) = rest.first().map(|s| s.as_str()) else {
-        print_all(core.read_as(&ctx));
+        print_all(core.read_as(ctx));
         return Outcome::Done;
     };
     let tail = &rest[1..];
+
+    // 覆盖检查在命令入口做**一次**（不是每条记录一次）。05 要素三定的粒度。
+    // 位置在 match 之前，所以新增命令时只要在 `requirements` 里写一行就不会漏 ——
+    // 漏写的后果由 `cli-contract.sh` 里那条「未知命令映射」断言兜住。
+    if let Some(reqs) = requirements(cmd) {
+        for (resource, action) in reqs {
+            if let Err(d) = ctx.allows(*resource, *action) {
+                return Outcome::Denied(d);
+            }
+        }
+    }
 
     match cmd {
         // ---------- 读 ----------
@@ -148,7 +196,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     "list 是待弃用命令，不产结构化输出；请改用 lists / tasks / show / search".into(),
                 );
             }
-            print_all(core.read_as(&ctx));
+            print_all(core.read_as(ctx));
             Outcome::Done
         }
         "show" => {
@@ -159,7 +207,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let Some(id) = p.pos.first().map(|s| s.as_str()) else {
                 return Outcome::Usage("show 需要文档 id".into());
             };
-            match core.read_as(&ctx).document(id) {
+            match core.read_as(ctx).document(id) {
                 None => Outcome::Err {
                     kind: "not_found",
                     msg: format!("文档不存在：{id}"),
@@ -206,7 +254,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 },
             };
             let query = p.pos.join(" ");
-            let hits: Vec<_> = core.read_as(&ctx)
+            let hits: Vec<_> = core.read_as(ctx)
                 .search(query, None)
                 .into_iter()
                 .filter(|h| kind.map_or(true, |k| h.kind == k))
@@ -242,11 +290,11 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 .or_else(|| p.pos.first().cloned());
 
             if !json {
-                print_tasks(core.read_as(&ctx), only.as_deref(), &filter);
+                print_tasks(core.read_as(ctx), only.as_deref(), &filter);
                 return Outcome::Done;
             }
 
-            let lists: Vec<_> = core.read_as(&ctx)
+            let lists: Vec<_> = core.read_as(ctx)
                 .task_lists()
                 .into_iter()
                 .filter(|l| only.as_deref().map_or(true, |id| l.id == id))
@@ -267,14 +315,14 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let mut out = Vec::new();
             for list in lists {
                 if tree {
-                    let tasks = task_subtree(core.read_as(&ctx), &list.id, None, &filter);
+                    let tasks = task_subtree(core.read_as(ctx), &list.id, None, &filter);
                     out.push(json!({
                         "id": list.id, "name": list.name, "is_default": list.is_default,
-                        "open_count": count_open(core.read_as(&ctx), &list.id, None, &filter),
+                        "open_count": count_open(core.read_as(ctx), &list.id, None, &filter),
                         "tasks": tasks,
                     }));
                 } else {
-                    for t in flat_tasks(core.read_as(&ctx), &list.id, &filter) {
+                    for t in flat_tasks(core.read_as(ctx), &list.id, &filter) {
                         out.push(json!(t));
                     }
                 }
@@ -296,11 +344,11 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let _ = p;
             let all = TaskFilter::default();
             if json {
-                let lists: Vec<_> = core.read_as(&ctx)
+                let lists: Vec<_> = core.read_as(ctx)
                     .task_lists()
                     .into_iter()
                     .map(|l| {
-                        let open = count_open(core.read_as(&ctx), &l.id, None, &all);
+                        let open = count_open(core.read_as(ctx), &l.id, None, &all);
                         // 这里用显式字段而不是 json!(l)：open_count 是派生值，
                         // 直接序列化 TaskList 会漏掉它。
                         json!({
@@ -316,8 +364,8 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     data: json!({"lists": lists}),
                 };
             }
-            for list in core.read_as(&ctx).task_lists() {
-                let total = core.read_as(&ctx).tasks(Some(list.id.clone()), None).len();
+            for list in core.read_as(ctx).task_lists() {
+                let total = core.read_as(ctx).tasks(Some(list.id.clone()), None).len();
                 let marker = if list.is_default { "*" } else { " " };
                 println!("{marker} {}（顶层 {total} 项）", list.name);
             }
@@ -329,7 +377,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 Err(m) => return Outcome::Usage(m),
             };
             let _ = p;
-            let s = core.read_as(&ctx).stats();
+            let s = core.read_as(ctx).stats();
             if json {
                 return Outcome::Data {
                     text: vec![],
@@ -355,12 +403,12 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 Ok(b) => b,
                 Err(m) => return Outcome::Usage(m),
             };
-            let notebook = core.read_as(&ctx)
+            let notebook = core.read_as(ctx)
                 .notebooks()
                 .first()
                 .map(|n| n.id.clone())
                 .unwrap_or_else(|| "default".into());
-            match core.write_as(&ctx).create_document(&notebook, title, body, None) {
+            match core.write_as(ctx).create_document(&notebook, title, body, None) {
                 Ok(d) => Outcome::Data {
                     text: vec![format!("已创建：{}  {}", d.id, d.title)],
                     data: json!(d),
@@ -386,7 +434,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 Ok(b) => b,
                 Err(m) => return Outcome::Usage(m),
             };
-            match core.write_as(&ctx).update_document_content(&id, body) {
+            match core.write_as(ctx).update_document_content(&id, body) {
                 Ok(d) => Outcome::Data {
                     text: vec![format!("已更新正文：{}  {}", d.id, d.title)],
                     data: json!(d),
@@ -406,7 +454,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 return Outcome::Usage("note-rename 需要 <id> <新标题>".into());
             }
             let (id, title) = (p.pos[0].clone(), p.pos[1..].join(" "));
-            match core.write_as(&ctx).rename_document(&id, title) {
+            match core.write_as(ctx).rename_document(&id, title) {
                 Ok(d) => Outcome::Data {
                     text: vec![format!("已重命名：{}  {}", d.id, d.title)],
                     data: json!(d),
@@ -431,7 +479,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             if !p.flag("--yes") {
                 return Outcome::Usage(format!("note-rm 会不可逆地删除 {id}；确认请加 --yes"));
             }
-            match core.write_as(&ctx).delete_document(&id) {
+            match core.write_as(ctx).delete_document(&id) {
                 Ok(()) => Outcome::Data {
                     text: vec![format!("已删除：{id}")],
                     data: json!({"deleted": id}),
@@ -451,7 +499,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             };
             let title = p.pos.join(" ");
             let list = p.value("--list").map(|s| s.to_string());
-            match core.write_as(&ctx).create_task(list, title, String::new(), TaskPriority::Normal, None, None, None) {
+            match core.write_as(ctx).create_task(list, title, String::new(), TaskPriority::Normal, None, None, None) {
                 Ok(t) => Outcome::Data {
                     text: vec![format!("已创建任务：{}  {}", t.id, t.title)],
                     data: json!(t),
@@ -480,7 +528,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let parent = p.value("--parent").map(|s| s.to_string());
             // 未指定优先级时用 Normal，与老 `task` 命令保持一致
             let priority = priority.unwrap_or(TaskPriority::Normal);
-            match core.write_as(&ctx).create_task(list, title, String::new(), priority, due, None, parent) {
+            match core.write_as(ctx).create_task(list, title, String::new(), priority, due, None, parent) {
                 Ok(t) => Outcome::Data {
                     text: vec![format!("已创建任务：{}  {}", t.id, t.title)],
                     data: json!(t),
@@ -500,7 +548,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 return Outcome::Usage("task-done 需要任务 id".into());
             };
             let done = !p.flag("--undo");
-            match core.write_as(&ctx).set_task_done(&id, done) {
+            match core.write_as(ctx).set_task_done(&id, done) {
                 Ok(t) => Outcome::Data {
                     text: vec![format!(
                         "已{}：{}  {}",
@@ -538,7 +586,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     "task-update 至少要改一项：--title / --priority / --due / --clear-due".into(),
                 );
             }
-            match core.write_as(&ctx).update_task(
+            match core.write_as(ctx).update_task(
                 &id,
                 None,
                 title,
@@ -572,7 +620,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     "task-rm 会连同子任务一起不可逆删除（{id}）；确认请加 --yes"
                 ));
             }
-            match core.write_as(&ctx).delete_task(&id) {
+            match core.write_as(ctx).delete_task(&id) {
                 Ok(()) => Outcome::Data {
                     text: vec![format!("已删除任务：{id}")],
                     data: json!({"deleted": id}),
@@ -594,7 +642,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             if name.trim().is_empty() {
                 return Outcome::Usage("list-add 需要清单名".into());
             }
-            match core.write_as(&ctx).create_task_list(name, None) {
+            match core.write_as(ctx).create_task_list(name, None) {
                 Ok(l) => Outcome::Data {
                     text: vec![format!("已创建清单：{}  {}", l.id, l.name)],
                     data: json!(l),
@@ -614,7 +662,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 return Outcome::Usage("list-rename 需要 <id> <新名字>".into());
             }
             let (id, name) = (p.pos[0].clone(), p.pos[1..].join(" "));
-            match core.write_as(&ctx).rename_task_list(&id, name) {
+            match core.write_as(ctx).rename_task_list(&id, name) {
                 Ok(l) => Outcome::Data {
                     text: vec![format!("已重命名清单：{}  {}", l.id, l.name)],
                     data: json!(l),
@@ -636,7 +684,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             if !p.flag("--yes") {
                 return Outcome::Usage(format!("list-rm 会删除清单内的任务；确认请加 --yes"));
             }
-            match core.write_as(&ctx).delete_task_list(&id) {
+            match core.write_as(ctx).delete_task_list(&id) {
                 Ok(()) => Outcome::Data {
                     text: vec![format!("已删除清单：{id}")],
                     data: json!({"deleted": id}),
@@ -660,6 +708,138 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
         }
         other => Outcome::Usage(format!("未知命令：{other}")),
     }
+}
+
+/// 全局开关里**带值**的那三个（`--ticket` / `--pubkey` / `--revocations`）。
+///
+/// 与 `take_switch` 分开写，因为它们的值可能很长、也可能以 `-` 开头，
+/// 「出现即摘走」那套只适用于 `--json` 这种不带值的开关。
+fn take_option(args: &[String], name: &str) -> (Option<String>, Vec<String>) {
+    let mut found = None;
+    let mut rest = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name {
+            if let Some(v) = args.get(i + 1) {
+                found = Some(v.clone());
+                i += 2;
+                continue;
+            }
+            // 缺值不在这里报：留给后面的用法检查，错因才具体。
+            rest.push(args[i].clone());
+            i += 1;
+            continue;
+        }
+        if let Some(v) = args[i].strip_prefix(&format!("{name}=")) {
+            found = Some(v.to_string());
+            i += 1;
+            continue;
+        }
+        rest.push(args[i].clone());
+        i += 1;
+    }
+    (found, rest)
+}
+
+/// 票链路上的两种失败。D015：用法错误（3）与权限拒绝（2）不能混。
+enum Fail {
+    Usage(String),
+    Denied(Denied),
+}
+
+/// `@文件` 间接值。票是一百多个字符，shell 里贴容易掉字符，
+/// 而掉一个字符的表现是「签名验证失败」，很容易被误判成密钥问题。
+fn indirect(v: &str) -> Result<String, String> {
+    match v.strip_prefix('@') {
+        None => Ok(v.to_string()),
+        Some(path) => std::fs::read_to_string(path)
+            .map(|s| s.trim().to_string())
+            .map_err(|e| format!("读 {path} 失败：{e}")),
+    }
+}
+
+/// 把三个开关变成本次调用的身份。
+///
+/// 「每命令一次」的撤销查询就发生在 `AuthContext::from_ticket` 里 ——
+/// 只要造 ctx 就得查，宿主没有「忘记查」的余地。
+fn build_ctx(
+    ticket: Option<String>,
+    pubkey: Option<String>,
+    revocations: Option<String>,
+    db: &str,
+) -> Result<AuthContext, Fail> {
+    let Some(raw) = ticket else {
+        // 没带票 = 本地系统身份（全权）。这不是「票没做完先放行」，是 05 要素二
+        // `Subject.ticket` 对 System 内部调用可为空；见 `ticket.rs` 模块文档。
+        return Ok(AuthContext::local());
+    };
+
+    let raw = indirect(&raw).map_err(Fail::Usage)?;
+    if raw.trim().is_empty() {
+        return Err(Fail::Usage("--ticket 是空的".into()));
+    }
+
+    let pubkey = pubkey
+        .ok_or_else(|| Fail::Usage("带 --ticket 必须同时给 --pubkey（数据平面只持公钥）".into()))?;
+    let pubkey = indirect(&pubkey).map_err(Fail::Usage)?;
+    let verifier =
+        Verifier::from_hex(&pubkey).map_err(|e| Fail::Usage(format!("--pubkey 不合法：{e}")))?;
+
+    let verified =
+        verify_ticket(raw.trim(), &verifier, core_note::ticket::now_secs()).map_err(Fail::Denied)?;
+
+    // 撤销表：命令行优先，其次环境变量。**不去猜默认路径** —— 猜错就等于放行。
+    let path = revocations
+        .or_else(|| std::env::var("LANDC_REVOCATIONS").ok())
+        .ok_or_else(|| {
+            Fail::Usage(format!(
+                "带 --ticket 必须能查撤销表：给 --revocations <文件> 或设 LANDC_REVOCATIONS\
+                 （不会自动猜 {db} 旁边的文件）"
+            ))
+        })?;
+
+    AuthContext::from_ticket(verified, &FileRevocations::new(path)).map_err(Fail::Denied)
+}
+
+/// 命令 → 需要的能力。**命令粒度**，不是记录粒度（05 明确不做按记录授权）。
+///
+/// 返回多条时全部都要满足。`None` 只表示「不做检查」（帮助、以及认不出的命令 ——
+/// 后者交给 `match` 报「未知命令」的 3，不能在这里被拒成 2）。
+///
+/// 新增命令时这里必须同步加一行；`tooling/cli-contract.sh` 有一条断言专门盯这个漏。
+fn requirements(cmd: &str) -> Option<&'static [(Resource, Action)]> {
+    use Action::{Delete, Read, Write};
+    use Resource::{Folder, Note, Notebook, Task, TaskList};
+
+    const READ_ALL: &[(Resource, Action)] = &[
+        (Notebook, Read),
+        (Folder, Read),
+        (Note, Read),
+        (TaskList, Read),
+        (Task, Read),
+    ];
+
+    Some(match cmd {
+        // 打印整棵树 / 全库统计：少一样能力就会看到半棵树，所以五样都要。
+        "list" | "stats" => READ_ALL,
+        "show" => &[(Note, Read)],
+        // 不带 --kind 时两条线都搜。
+        "search" => &[(Note, Read), (Task, Read)],
+        "tasks" => &[(Task, Read)],
+        "lists" => &[(TaskList, Read)],
+
+        "add" | "note-edit" | "note-rename" => &[(Note, Write)],
+        "note-rm" => &[(Note, Delete)],
+
+        // `task` 是待弃用的「新建任务」，是写不是读。
+        "task" | "task-add" | "task-done" | "task-update" => &[(Task, Write)],
+        "task-rm" => &[(Task, Delete)],
+
+        "list-add" | "list-rename" => &[(TaskList, Write)],
+        "list-rm" => &[(TaskList, Delete)],
+
+        _ => return None,
+    })
 }
 
 /// `--json` 等全局开关：出现即摘走（不论位置）。
@@ -1131,8 +1311,12 @@ fn usage() -> String {
      \n\
      \x20全局:\n\
      \x20 --json                  只输出一个 JSON 对象 {ok, data|error}，别的什么都不输出\n\
+     \x20 --ticket <票|@文件>     带票运行：能力受票约束，每条命令查一次撤销表\n\
+     \x20 --pubkey <64 hex|@文件> 验签公钥。带 --ticket 时必须给\n\
+     \x20 --revocations <文件>    撤销表（一行一个 nonce）。也可用 LANDC_REVOCATIONS\n\
      \x20 -h, --help              本说明\n\
      \n\
+     \x20不带 --ticket 时是本地系统身份（全权）：单机可离线用，这是产品语义。\n\
      \x20退出码: 0 成功 | 1 业务错误 | 2 权限拒绝 | 3 用法错误\n\
      \x20环境变量 LANDCNOTE_DB 可指定默认资料库路径。\n\
      \x20注意：--db 指向不存在的路径会先建一个空库（打开或创建），\n\

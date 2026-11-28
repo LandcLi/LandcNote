@@ -1,0 +1,19 @@
+[package]
+name = "ticket-issue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "控制平面 v1 的最小替身：签票 / 撤票。将来由 LandcSSO 替代"
+
+[[bin]]
+name = "ticket-issue"
+path = "src/main.rs"
+
+[dependencies]
+# 只为了票的结构体定义（Ticket / Capability / Subject），不用它的验签。
+core-note.workspace = true
+serde_json = "1"
+base64 = "0.21"
+# 私钥必须真随机。手搓时间戳当种子是最常见的「看起来像密钥」的错误。
+getrandom = "0.2"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }

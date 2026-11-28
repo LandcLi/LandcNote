@@ -17,6 +17,7 @@ pub mod model;
 pub mod persist;
 pub mod store;
 pub mod subject;
+pub mod ticket;
 
 use std::path::{Path, PathBuf};
 
@@ -25,6 +26,11 @@ pub use merge::{Conflict, ConflictKind, MergeReport, Side};
 pub use model::*;
 pub use store::{auto_title, now_ms, NoteStore};
 pub use subject::{AuthContext, ReadView, WriteView};
+pub use ticket::{
+    verify_ticket, Action, Capability, Constraints, Denied, DenyReason, FileRevocations,
+    NoRevocations, RelativeTime, Resource, RevocationList, SignatureVerifier, Subject, SubjectKind,
+    Ticket, VerifiedTicket,
+};
 
 /// 对外的门面：一把锁 + 一个落盘路径。
 ///
