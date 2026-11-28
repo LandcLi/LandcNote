@@ -1,3 +1,5 @@
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
 import 'package:landc_note/core/domain/entities/document.dart';
 import 'package:landc_note/core/domain/entities/notebook.dart';
 import 'package:landc_note/src/rust/api/note.dart' as rust;
@@ -33,8 +35,11 @@ class NoteService {
   List<Document> get documents => List.unmodifiable(_documents);
 
   /// 打开资料库。`path` 由宿主决定（Flutter 用 AppSupport 目录）。
-  Future<void> init(String path) async {
-    await RustLib.init();
+  ///
+  /// `library` 仅供测试注入：`flutter test` 里需要显式指定 native 库路径，
+  /// 因为 Dart VM 的动态库搜索路径与打包后的 App 不同。生产调用不传，行为不变。
+  Future<void> init(String path, {ExternalLibrary? library}) async {
+    await RustLib.init(externalLibrary: library);
     _app = await rust.NoteApp.open(path: path);
     storagePath = path;
     await _refresh();

@@ -1,3 +1,5 @@
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:landc_note/core/data/services/note_service.dart';
@@ -61,10 +63,12 @@ class ServiceLocator {
   ///
   /// 资料库落在应用私有目录，Android 是 `/data/data/<pkg>/files/...`，
   /// Windows 是 `%APPDATA%/<pkg>/...`；两端读的是同一个 JSON 结构。
-  Future<void> initAsync({String? storagePath}) async {
+  ///
+  /// `library` 仅供测试注入 native 库路径，生产调用不传。
+  Future<void> initAsync({String? storagePath, ExternalLibrary? library}) async {
     _ensureInitialized();
     final path = storagePath ?? await _defaultStoragePath();
-    await _noteService!.init(path);
+    await _noteService!.init(path, library: library);
     // 笔记与待办共用同一个 NoteApp，这里补一次待办快照。
     await _todoService!.refresh();
   }
