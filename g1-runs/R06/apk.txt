@@ -1,0 +1,5 @@
+sha256: 96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93
+size:   155501837
+built:  2026-11-28 06:54:46
+path:   build/app/outputs/flutter-apk/app-debug.apk
+expect: 96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93

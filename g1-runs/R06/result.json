@@ -1,0 +1,26 @@
+{
+  "run": "R06",
+  "finished": "2026-11-28T22:20:21+08:00",
+  "aborted": "",
+  "apk": {"sha256": "96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93", "size": 155501837, "built": "2026-11-28 06:54:46", "expect": "96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93"},
+  "device": {"serial": "192.168.0.101:41605", "model": "24122RKC7C", "android": "17", "abi": "arm64-v8a"},
+  "assertions": [
+    {"id": "V00-卸载", "verdict": "PASS", "detail": "pm path 为空，私有目录已随包删除（run-as 输出：run-as: unknown package: forever.landc.landcnote）"},
+    {"id": "V01-安装", "verdict": "PASS", "detail": "adb install 返回 Success"},
+    {"id": "V01-包已注册", "verdict": "PASS", "detail": "package:/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk"},
+    {"id": "V02-进程存活", "verdict": "PASS", "detail": "pid=13277（15s 后仍在）"},
+    {"id": "V02-加载与崩溃", "verdict": "PASS", "detail": "logcat 无 UnsatisfiedLinkError|Failed to load native library|cannot locate symbol|dlopen failed|panicked at|FATAL EXCEPTION 命中（184 行）"},
+    {"id": "V03-库文件存在", "verdict": "PASS", "detail": "-rw------- 1 u0_a456 u0_a456 585 2026-11-28 22:19 landc_note.json"},
+    {"id": "V03-库可读", "verdict": "PASS", "detail": "585 bytes → json/00-before.json"},
+    {"id": "V03-v2 结构", "verdict": "PASS", "detail": "schema_version=2, task_lists=1, documents=0"},
+    {"id": "V14-进程已杀", "verdict": "PASS", "detail": "force-stop 后 pidof 为空（这条不是走过场：没杀干净就证明不了落盘）"},
+    {"id": "V14-重启后库还在", "verdict": "PASS", "detail": "两次字节一致（sha256 6eddf386b92d…）"},
+    {"id": "V16-CLI 读手机库", "verdict": "PASS", "detail": "笔记本 1｜文件夹 0｜文档 0｜任务 0（未完成 0）"},
+    {"id": "V17-CLI 写入", "verdict": "PASS", "detail": "已创建任务：tk_1795875602471_1  来自 CLI 的任务 222002"},
+    {"id": "V17-原有数据未被写坏", "verdict": "PASS", "detail": "原有条目全在，任务 +1（tk_1795875602471_1）"},
+    {"id": "V17-重启后库里有 CLI 那条", "verdict": "PASS", "detail": "「来自 CLI 的任务 222002」出现在 json/18-pushed-back.json，App 没把它丢掉"},
+    {"id": "V17-界面可见", "verdict": "MANUAL", "detail": "请看一眼待办页是否有「来自 CLI 的任务 222002」（脚本只能验库，验不了渲染）"}
+  ],
+  "manual_checks": ["V17-界面可见"],
+  "not_run": []
+}

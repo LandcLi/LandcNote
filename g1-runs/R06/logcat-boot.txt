@@ -1,0 +1,184 @@
+--------- beginning of main
+11-28 22:19:22.150 13277 13277 I libprocessgroup: Created cgroup /sys/fs/cgroup/apps/uid_10456
+11-28 22:19:22.150 13277 13277 I libprocessgroup: Created cgroup /sys/fs/cgroup/apps/uid_10456/pid_13277
+11-28 22:19:22.151 13277 13277 E Zygote  : process_name_ptr:13277 forever.landc.landcnote
+11-28 22:19:22.151 13277 13277 E Zygote  : SetMemoryProtected process_name_ptr:13277 forever.landc.landcnote
+11-28 22:19:22.154 13277 13277 I Zygote  : Process 13277 created for forever.landc.landcnote
+11-28 22:19:22.154 13277 13277 I landc.landcnote: Late-enabling -Xcheck:jni
+11-28 22:19:22.169 13277 13277 I landc.landcnote: Using generational CollectorTypeCC GC.
+11-28 22:19:22.181 13277 13277 D nativeloader: Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+--------- beginning of system
+11-28 22:19:22.184 13277 13277 I ActivityThread: Current dynamic renderEngine type=0
+11-28 22:19:22.196 13277 13302 D MiuiDownscaleImpl: set override inverted scale : 1.0
+11-28 22:19:22.197 13277 13302 D AppScoutStateMachine: 13277-ScoutStateMachinecreated
+11-28 22:19:22.204 13277 13335 W libc    : Access denied finding property "ro.vendor.qos.v1.enable"
+11-28 22:19:22.204 13277 13277 I HardwareRenderer: Process RenderPipelineType: 2
+11-28 22:19:22.204 13277 13277 I RENDER_TURBO: onActivityThreadCreate not in white list, pkg=forever.landc.landcnote, renderType=2
+11-28 22:19:22.211 13277 13277 D ActivityThread: setEmbeddedParam packageName=forever.landc.landcnote processName=forever.landc.landcnote isEmbedded=false isIsolated=false
+11-28 22:19:22.212 13277 13277 D ApplicationLoaders: Returning zygote-cached class loader: /system_ext/framework/androidx.window.extensions.jar
+11-28 22:19:22.212 13277 13277 D ApplicationLoaders: Returning zygote-cached class loader: /system_ext/framework/androidx.window.sidecar.jar
+11-28 22:19:22.258 13277 13277 D nativeloader: Configuring clns-10 for other apk /data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/lib/arm64:/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/forever.landc.landcnote
+11-28 22:19:22.262 13277 13335 D MiuiMonitorThread: Shared singleton Thread for stability monitor start
+11-28 22:19:22.262 13277 13277 D HWUI    : [HWUI] Flag vulkan_enhance_pipeline_cache enabled
+11-28 22:19:22.262 13277 13277 D HWUI    : [HWUI] EnhanceVkPipelineCache is enabled
+11-28 22:19:22.262 13277 13277 D HWUI    : [HWUI] EnhanceVkPipelineCache runtime=true, cacheType=0, saveImmediately=false, useInfoInterval=43200s, dataInterval=43200s, dataSizeThreshold=2048KB
+11-28 22:19:22.262 13277 13277 D HWUI    : [HWUI] Flag ddre disabled
+11-28 22:19:22.262 13277 13277 D HWUI    : ARCHI_PipelineCache, forever.landc.landcnote prewarm pipeline cache sha256 not available, use app cache
+11-28 22:19:22.262 13277 13335 I Perf    : Connecting to perf service.
+11-28 22:19:22.264 13277 13335 I ActivityThread: TrafficStats init done
+11-28 22:19:22.264 13277 13277 D ResMonitorStub: The current process type is: third_party_app, process name is: forever.landc.landcnote
+11-28 22:19:22.266 13277 13335 D nativeloader: Load libmirim_jni.so using system ns (caller=/system_ext/framework/miui-framework.jar): ok
+11-28 22:19:22.268 13277 13335 I ComputilityLevel: getComputilityLevel(): 6
+11-28 22:19:22.268 13277 13335 I ActivityThread: Miui Feature Init done
+11-28 22:19:22.271 13277 13277 I ComputilityLevel: getComputilityLevelV2(): 4
+11-28 22:19:22.271 13277 13277 W libc    : Access denied finding property "vendor.boostfwk.frameprefetcher"
+11-28 22:19:22.272 13277 13277 D UnionPowerNotifier: check_union_power_ioctl -1
+11-28 22:19:22.272 13277 13277 D FramePredict: FramePredict init: true
+11-28 22:19:22.273 13277 13277 D HWUI    : [HWUI] Flag vulkan_enhance_pipeline_cache enabled
+11-28 22:19:22.273 13277 13277 D HWUI    : [HWUI] EnhanceVkPipelineCache is enabled
+11-28 22:19:22.273 13277 13277 D HWUI    : [HWUI] EnhanceVkPipelineCache runtime=true, cacheType=0, saveImmediately=false, useInfoInterval=43200s, dataInterval=43200s, dataSizeThreshold=2048KB
+11-28 22:19:22.273 13277 13277 D HWUI    : [HWUI] Flag ddre disabled
+11-28 22:19:22.273 13277 13277 D landc.landcnote: blurUtils, initBackgroundBlurMinInterval processName(forever.landc.landcnote), inWhiteLists(0)
+11-28 22:19:22.275 13277 13345 I DisplayManager: Choreographer implicitly registered for the refresh rate.
+11-28 22:19:22.276 13277 13345 D vulkan  : searching for layers in '/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/lib/arm64'
+11-28 22:19:22.276 13277 13345 D vulkan  : searching for layers in '/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk!/lib/arm64-v8a'
+11-28 22:19:22.278 13277 13345 D vulkan  : added global layer 'VK_LAYER_KHRONOS_validation' from library '/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk!/lib/arm64-v8a/libVkLayer_khronos_validation.so'
+11-28 22:19:22.283 13277 13345 I AdrenoVK-0: ===== BEGIN DUMP OF OVERRIDDEN SETTINGS =====
+11-28 22:19:22.283 13277 13345 I AdrenoVK-0: ===== END DUMP OF OVERRIDDEN SETTINGS =====
+11-28 22:19:22.285 13277 13345 D qdgralloc: Fetching IMapper5 from QtiMapper5
+11-28 22:19:22.289 13277 13358 I ResourceExtractor: Resource version mismatch res_timestamp-1-1795875560450
+11-28 22:19:22.290 13277 13345 I SnapAlloc: Graphics lib is available
+11-28 22:19:22.293 13277 13345 I Adreno-UNKNOWN: Using previously loaded IMapper library.
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: QUALCOMM build          : 7cd9369a93, I3835602fb2
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Build Date              : 05/26/26
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Shader Compiler Version : E031.47.18.56
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Local Branch            : 
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Remote Branch           : refs/tags/AU_LINUX_ANDROID_LA.VENDOR.15.4.0.11.00.00.1088.862
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Remote Branch           : NONE
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Reconstruct Branch      : NOTHING
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Build Config            : S P 18.0.0 AArch64
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Driver Path             : /vendor/lib64/hw/vulkan.adreno.so
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Driver Version          : 0800.75.1
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: PFP                     : 0x01500081
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: ME                      : 0x01500022
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Application Name    : android framework
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Process Name        : forever.landc.landcnote
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Application Version : 0x00000000
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Engine Name         : android framework
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Engine Version      : 0x00000000
+11-28 22:19:22.295 13277 13345 I AdrenoVK-0: Api Version         : 0x00401000
+11-28 22:19:22.296 13277 13357 D FlutterJNI: Beginning load of flutter...
+11-28 22:19:22.297 13277 13345 E HWUI    : ARCHI_PipelineCache, LoadPipelineInfoFile /data/user_de/0/forever.landc.landcnote/cache/com.android.vulkan.pipelineinfo failed
+11-28 22:19:22.297 13277 13345 D HWUI    : [HWUI] Flag vulkan_enhance_pipeline_cache enabled
+11-28 22:19:22.297 13277 13345 D HWUI    : [HWUI] EnhanceVkPipelineCache is enabled
+11-28 22:19:22.297 13277 13345 D HWUI    : [HWUI] EnhanceVkPipelineCache runtime=true, cacheType=0, saveImmediately=false, useInfoInterval=43200s, dataInterval=43200s, dataSizeThreshold=2048KB
+11-28 22:19:22.297 13277 13345 D HWUI    : [HWUI] Flag ddre disabled
+11-28 22:19:22.297 13277 13345 D SKIA    : [Skia] EnhanceVkPipelineCache is true
+11-28 22:19:22.305 13277 13357 D nativeloader: Load /data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk!/lib/arm64-v8a/libflutter.so using class loader ns clns-10 (caller=/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk): ok
+11-28 22:19:22.305 13277 13357 D FlutterJNI: flutter (null) was loaded normally!
+11-28 22:19:22.557 13277 13358 I ResourceExtractor: Extracted baseline resource assets/flutter_assets/kernel_blob.bin
+11-28 22:19:22.558 13277 13358 I ResourceExtractor: Extracted baseline resource assets/flutter_assets/vm_snapshot_data
+11-28 22:19:22.595 13277 13358 I ResourceExtractor: Extracted baseline resource assets/flutter_assets/isolate_snapshot_data
+11-28 22:19:22.619 13277 13486 I Adreno-UNKNOWN: Using previously loaded IMapper library.
+11-28 22:19:22.622 13277 13486 I Adreno-UNKNOWN: Using previously loaded IMapper library.
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: QUALCOMM build          : 7cd9369a93, I3835602fb2
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Build Date              : 05/26/26
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Shader Compiler Version : E031.47.18.56
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Local Branch            : 
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Remote Branch           : refs/tags/AU_LINUX_ANDROID_LA.VENDOR.15.4.0.11.00.00.1088.862
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Remote Branch           : NONE
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Reconstruct Branch      : NOTHING
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Build Config            : S P 18.0.0 AArch64
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Driver Path             : /vendor/lib64/hw/vulkan.adreno.so
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Driver Version          : 0800.75.1
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: PFP                     : 0x01500081
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: ME                      : 0x01500022
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Application Name    : Impeller
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Process Name        : forever.landc.landcnote
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Application Version : 0x00800000
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Engine Name         : Impeller
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Engine Version      : 0x00400000
+11-28 22:19:22.623 13277 13486 I AdrenoVK-0: Api Version         : 0x00401000
+11-28 22:19:22.627 13277 13486 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_vk_impeller.cc(62)] Using the Impeller rendering backend (Vulkan).
+11-28 22:19:22.653 13277 13502 I flutter : The Dart VM service is listening on http://127.0.0.1:36421/xkjc-MrU4ws=/
+11-28 22:19:22.779 13277 13277 D nativeloader: Load libforcedarkimpl.so using system ns (caller=/system_ext/framework/miui-framework.jar): ok
+11-28 22:19:22.779 13277 13277 D HWUI    : JNI_OnLoad success
+11-28 22:19:22.781 13277 13277 D CompatChangeReporter: Compat change id reported: 377864165; UID 10456; state: ENABLED
+11-28 22:19:22.782 13277 13277 D DecorViewStubImpl: updateOutlineFromOutside mDecorView = com.android.internal.policy.DecorView{acd5c0d V.E...... R.....ID 0,0-0,0}[], radii = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+11-28 22:19:22.783 13277 13277 D nativeloader: Load /data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk!/lib/arm64-v8a/libdartjni.so using class loader ns clns-10 (caller=/data/app/~~rsqWil4l3XBeLKSPH16n2w==/forever.landc.landcnote-fdZCXXBpP1B-2FWLqLBmjQ==/base.apk!classes4.dex): ok
+11-28 22:19:22.794 13277 13277 I landc.landcnote: hiddenapi: Accessing hidden method Landroid/view/accessibility/AccessibilityNodeInfo;->getSourceNodeId()J (runtime_flags=0, domain=platform, api=unsupported,test-api) from Lio/flutter/view/AccessibilityViewEmbedder$ReflectionAccessors; (domain=app, TargetSdkVersion=36) using reflection: allowed
+11-28 22:19:22.794 13277 13277 I landc.landcnote: hiddenapi: Accessing hidden method Landroid/view/accessibility/AccessibilityRecord;->getSourceNodeId()J (runtime_flags=0, domain=platform, api=unsupported) from Lio/flutter/view/AccessibilityViewEmbedder$ReflectionAccessors; (domain=app, TargetSdkVersion=36) using reflection: allowed
+11-28 22:19:22.794 13277 13277 I landc.landcnote: hiddenapi: Accessing hidden field Landroid/view/accessibility/AccessibilityNodeInfo;->mChildNodeIds:Landroid/util/LongArray; (runtime_flags=0, domain=platform, api=unsupported) from Lio/flutter/view/AccessibilityViewEmbedder$ReflectionAccessors; (domain=app, TargetSdkVersion=36) using reflection: allowed
+11-28 22:19:22.794 13277 13277 I landc.landcnote: hiddenapi: Accessing hidden method Landroid/util/LongArray;->get(I)J (runtime_flags=0, domain=platform, api=unsupported) from Lio/flutter/view/AccessibilityViewEmbedder$ReflectionAccessors; (domain=app, TargetSdkVersion=36) using reflection: allowed
+11-28 22:19:22.798 13277 13277 D FlutterRenderer: Width is zero. 0,0
+11-28 22:19:22.798 13277 13277 W MessageMonitor: PerfMonitor: Slow Operation: Activity forever.landc.landcnote/.MainActivity onCreate took 517ms
+11-28 22:19:22.799 13277 13277 D Activity: Activity = ActivityInfo{cc89640 forever.landc.landcnote.MainActivity}, Resume onConfigurationChanged = {1.0 460mcc7mnc [zh_CN] ldltr sw384dp w384dp h853dp 450dpi nrml long compactNeeded hdr widecg port finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1080, 2400) mAppBounds=Rect(0, 0 - 1080, 2400) mMaxBounds=Rect(0, 0 - 1080, 2400) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} as.3 s.2 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}
+11-28 22:19:22.801 13277 13277 I InterceptorProxy-Helper: registerContentObserver success for forever.landc.landcnote.MainActivity@1f86435, uri:content_catcher_status
+11-28 22:19:22.801 13277 13277 I InterceptorProxy-Helper: registerContentObserver success for forever.landc.landcnote.MainActivity@1f86435, uri:content_catcher_global_collect_status
+11-28 22:19:22.801 13277 13277 I InterceptorProxy: registerUIAgentListener ComponentInfo{forever.landc.landcnote/forever.landc.landcnote.MainActivity}, uid:10456
+11-28 22:19:22.804 13277 13277 D RenderLite: trim renderNode enable: false
+11-28 22:19:22.805 13277 13277 D FramePredict: init success
+11-28 22:19:22.805 13277 13277 E MI-PreRender: init cloud whiteList failed
+11-28 22:19:22.806 13277 13509 E FramePredict: registerContentObserver fail
+11-28 22:19:22.807 13277 13509 E FramePredict: serviceBinder is null
+11-28 22:19:22.809 13277 13345 D HWUI    : TAG_DDRE, CanvasContext::setDdreActivities: 
+11-28 22:19:22.809 13277 13277 D backgroundBlur: VRI.recordMiBlurUsedStatus mMiBlurUsed:false, size(0|0), win:forever.landc.landcnote/forever.landc.landcnote.MainActivity
+11-28 22:19:22.809 13277 13277 D FirstFrameSpeedUp: bls: [com.xcj.hm.kangfuyixue, jp.co.jibunbank.jibunmain]
+11-28 22:19:22.809 13277 13277 I ViewRootImpl: forever.landc.landcnote/forever.landc.landcnote.MainActivity use first frame acceleration
+11-28 22:19:22.916 13277 13277 D WindowOnBackDispatcher: setTopOnBackInvokedCallback (unwrapped): android.app.Activity$$ExternalSyntheticLambda0@3d2b934
+11-28 22:19:22.921 13277 13277 I WindowExtensionsImpl: Initializing Window Extensions, vendor API level=10, activity embedding enabled=true
+11-28 22:19:22.923 13277 13277 W UiContextUtils: Requested context is a non-UI Context. Creating a UI-Context with display: 0. Context: Context=android.app.Application@648ba75, of which baseContext=android.app.ContextImpl@b54bee8
+11-28 22:19:22.931 13277 13277 D VRI[MainActivity]: WindowInsets changed: 1080x2400 statusBars:[0,121,0,0] navigationBars:[0,0,0,56] mandatorySystemGestures:[0,155,0,56] 
+11-28 22:19:22.931 13277 13277 D FlutterRenderer: Width is zero. 0,0
+11-28 22:19:22.934 13277 13287 I landc.landcnote: Compiler allocated 6838KB to compile void android.view.ViewRootImpl.performTraversals(long)
+11-28 22:19:22.937 13277 13277 I Surface : Creating surface for consumer unnamed-13277-0 with slotExpansion=1 for 64 slots
+11-28 22:19:22.937 13277 13277 I Surface : Creating surface for consumer VRI[MainActivity]#0(BLAST Consumer)0 with slotExpansion=1 for 64 slots
+11-28 22:19:22.938 13277 13277 D FlutterJNI: Sending viewport metrics to the engine.
+11-28 22:19:22.940 13277 13277 D SurfaceView: UPDATE null, mIsCastMode = false
+11-28 22:19:22.940 13277 13277 D ViewRootImplStubImpl: onSurfaceViewAttached:
+11-28 22:19:22.940 13277 13277 D ViewRootImplStubImpl: , vri:android.view.ViewRootImpl@b9e8300, forever.landc.landcnote/forever.landc.landcnote.MainActivity
+11-28 22:19:22.940 13277 13277 D ViewRootImplStubImpl: , vri size:1080x2400
+11-28 22:19:22.940 13277 13277 D ViewRootImplStubImpl: , surfaceView:io.flutter.embedding.android.FlutterSurfaceView{bcda432 V.E...... ......ID 0,0-1080,2400}, SurfaceView[forever.landc.landcnote/forever.landc.landcnote.MainActivity]
+11-28 22:19:22.940 13277 13277 D ViewRootImplStubImpl: , surfaceView size:1080x2400
+11-28 22:19:22.940 13277 13277 D ViewRootImplStubImpl: , surfaceControl:Surface(name=bcda432 SurfaceView[forever.landc.landcnote/forever.landc.landcnote.MainActivity](BLAST)#214243)/@0x8add17e
+11-28 22:19:22.942 13277 13277 I Surface : Creating surface for consumer unnamed-13277-1 with slotExpansion=1 for 64 slots
+11-28 22:19:22.943 13277 13277 I Surface : Creating surface for consumer bcda432 SurfaceView[forever.landc.landcnote/forever.landc.landcnote.MainActivity]#1(BLAST Consumer)1 with slotExpansion=1 for 64 slots
+11-28 22:19:22.943 13277 13298 D BLASTBufferQueue: onGameOptimizeParameter: new GameOptimizeInfo game: no valid app, VsyncBuffergame: no valid app, mOptimizeEnable: 0, mSuperTouchEnable: 0,mVsyncBufferEnable: 0,mPendingBufferEnable 0,mNeedDynamicDropBuffer: 0, mNeedFirstFrameDropBuffer: 0
+11-28 22:19:22.943 13277 13298 D BLASTBufferQueue: 
+11-28 22:19:22.944 13277 13486 I AdrenoUtils: <ReadGpuID:366>: Reading chip ID through GSL
+11-28 22:19:22.989 13277 13277 I Choreographer: first vsync insert message into MessageQueue Head
+11-28 22:19:22.989 13277 13277 D SurfaceView: UPDATE Surface(name=bcda432 SurfaceView[forever.landc.landcnote/forever.landc.landcnote.MainActivity]#214242)/@0xe8cf2c, mIsProjectionMode = false
+11-28 22:19:22.991 13277 13345 D HWUI    : [HWUI] Flag vulkan_enhance_pipeline_cache enabled
+11-28 22:19:22.991 13277 13345 D HWUI    : [HWUI] EnhanceVkPipelineCache is enabled
+11-28 22:19:22.991 13277 13345 D HWUI    : [HWUI] EnhanceVkPipelineCache runtime=true, cacheType=0, saveImmediately=false, useInfoInterval=43200s, dataInterval=43200s, dataSizeThreshold=2048KB
+11-28 22:19:22.991 13277 13345 D HWUI    : [HWUI] Flag ddre disabled
+11-28 22:19:23.723 13277 13277 I Choreographer: Skipped 87 frames!  The application may be doing too much work on its main thread.
+11-28 22:19:23.768 13277 13277 D WmSystemUiDebug: set navigation bar color,Alpha=1.0, RGB:0,0,0 caller:io.flutter.plugin.platform.PlatformPlugin.setSystemChromeSystemUIOverlayStyle:514 io.flutter.plugin.platform.PlatformPlugin.access$700:36 io.flutter.plugin.platform.PlatformPlugin$1.setSystemUiOverlayStyle:123 io.flutter.embedding.engine.systemchannels.PlatformChannel$1.onMethodCall:130 io.flutter.plugin.common.MethodChannel$IncomingMethodCallHandler.onMessage:267 io.flutter.embedding.engine.dart.DartMessenger.invokeHandler:286 io.flutter.embedding.engine.dart.DartMessenger.lambda$dispatchMessageToQueue$0$io-flutter-embedding-engine-dart-DartMessenger:313 io.flutter.embedding.engine.dart.DartMessenger$$ExternalSyntheticLambda0.run:0 android.os.Handler.handleCallback:1129 android.os.Handler.dispatchMessageImpl:139 
+11-28 22:19:23.771 13277 13277 D WindowLayoutComponentImpl: Register WindowLayoutInfoListener on Context=forever.landc.landcnote.MainActivity@1f86435, of which baseContext=android.app.ContextImpl@7a9b218
+11-28 22:19:23.773 13277 13277 D VRI[MainActivity]: getMiuiFreeformStackInfo mTmpFrames.miuiFreeFormStackInfo: null
+11-28 22:19:23.774 13277 13277 D FlutterJNI: Sending viewport metrics to the engine.
+11-28 22:19:23.775 13277 13277 D VRI[MainActivity]: vri.Setup new sync=wmsSync-VRI[MainActivity]#1
+11-28 22:19:23.776 13277 13345 D landc.landcnote: backgroundBlur prePrepareTree update mUsed(0) impl(0xb400007ac02ebce8)
+11-28 22:19:23.777 13277 13571 E FramePredict: TAG
+11-28 22:19:23.779 13277 13345 D SKIA    : [Skia] MiPipelineUploadCounter restored: 0 bytes
+11-28 22:19:23.779 13277 13345 I SKIA    : [Skia] ARCHI_PipelineCache, buildType: user, version: OS4.0.3.0.XOMCNXM, is user build: true
+11-28 22:19:23.779 13277 13345 I SKIA    : [Skia] ARCHI_PipelineCache, version: OS4.0.3.0.XOMCNXM, buildType: user, is stable: true, isUserBuild: true
+11-28 22:19:23.779 13277 13345 D SKIA    : [Skia] MiIsPipelineUploaderEnabled: false (external release)
+11-28 22:19:23.779 13277 13345 I HWUI    : get: no pipeline info entry found for key of size 88
+11-28 22:19:23.780 13277 13345 W SKIA    : CreateGraphicsPipeline shader cache missed.
+11-28 22:19:23.780 13277 13345 D SKIA    : [MiSha256] Using ARM SHA-256 hardware acceleration
+11-28 22:19:23.780 13277 13345 I AdrenoVK-0: Shader compilation failed for shaderType: 0
+11-28 22:19:23.780 13277 13345 I AdrenoVK-0: Pipeline create failed
+11-28 22:19:23.784 13277 13345 W SKIA    : CreateGraphicsPipeline pipeline cache missed. elapsed time: 4.05 ms.
+11-28 22:19:23.786 13277 13277 D VRI[MainActivity]: vri.reportDrawFinished 1 0 Rect(0, 0 - 1080, 2400)
+11-28 22:19:23.786 13277 13277 D FlutterJNI: Sending viewport metrics to the engine.
+11-28 22:19:23.801 13277 13277 I HandWritingStubImpl: refreshLastKeyboardType: 1
+11-28 22:19:23.801 13277 13277 I HandWritingStubImpl: getCurrentKeyboardType: 1
+11-28 22:19:23.804 13277 13277 D InsetsController: hide(ime())
+11-28 22:19:23.804 13277 13277 I ImeTracker: forever.landc.landcnote:5277fa05: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+11-28 22:19:23.806 13277 13277 I HandWritingStubImpl: getCurrentKeyboardType: 1
+11-28 22:19:23.980 13277 13572 D libEGL  : Post task 1
+11-28 22:19:23.981 13277 13576 D libEGL  : Worker thread start 520803859648
+11-28 22:19:23.981 13277 13576 D libEGL  : Run task 1
+11-28 22:19:28.191 13277 13643 D ProfileInstaller: Installing profile for forever.landc.landcnote
+11-28 22:19:32.284 13277 13330 I landc.landcnote: ProcessProfilingInfo new_methods=0 is saved saved_to_disk=1

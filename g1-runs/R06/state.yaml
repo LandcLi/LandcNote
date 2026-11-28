@@ -1,0 +1,58 @@
+round: R06
+status: DONE
+status_note: >-
+  真机六步自动化跑完：14 PASS / 0 FAIL / 1 待人看（已用截图确认）。exit code 2 = 有待人看项，
+  不是失败。本文件只记执行状态与偏离，判据结论见 RESULT.md，不做 G1 裁决。
+
+commit: "c097998"
+branch: "test/g1-device"
+device:
+  serial: "192.168.0.101:41605"
+  model: "24122RKC7C (miro)"
+  android: "17"
+  abi: "arm64-v8a"
+  is_emulator: false
+  check: "tooling/check-real-device.sh 退出码 0（ro.kernel.qemu 空 / arm64-v8a / ro.hardware=qcom）"
+
+apk:
+  sha256: "96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93"
+  size: 155501837
+  built: "2026-11-28T06:54:46+08:00"
+  dispatched_sha256: "1a9f5ea27ea9a389266f7a635c35ccfc381a6a1a9771e3e1c2e25e8856d02ca8"
+  deviation: "派工单指定的 1a9f5ea2（134,865,963 B / 09:47）不在本机；实际被测物为 96214e3d，--expect 按它的真实 sha 断言"
+
+cmd: >-
+  ADB=<adb> bash tooling/g1.sh --expect 96214e3d… --allow-stale-apk
+  --serial 192.168.0.101:41605 --out g1-runs/R06
+
+exit_code: 2
+exit_meaning: "2 = 有脚本无法断言的项（V17-界面可见），不是失败；result.json 未手改"
+
+deviations:
+  - "待测包替换：指定的 1a9f5ea2 不在本机（dist/ 空、build 下只有 06:54 那份），改用 96214e3d"
+  - "tooling/g1.sh 只存在于 feat/rust-core(7c0bf9c)，未在 test/g1-device；用 git checkout feat/rust-core -- tooling/g1.sh 单取该文件跑，未合并 rust 代码，跑后已从工作区移除"
+  - "同时在线 2 台设备（emulator-5554 + 真机），必须 --serial"
+  - "allow-stale-apk 生效：8 个 dart 文件比包新（note_service/todo_service/injection/document/task/core_error/notebook_detail_page/notes_page），本包不含这些改动"
+
+cases:
+  V00: { status: PASS, detail: "pm path 为空；run-as: unknown package（私有目录随包删除）" }
+  V01: { status: PASS, detail: "install Success；package 已注册 base.apk" }
+  V02: { status: PASS, detail: "LaunchState COLD / TotalTime 1672ms；pid=13277 存活；logcat 184 行无加载失败与崩溃关键字" }
+  V03: { status: PASS, detail: "冷启动后 files/landc_note.json 585 B；schema_version=2；notebooks/task_lists 各有一个 default；documents 0、tasks 0；全程无写操作" }
+  V14: { status: PASS, detail: "force-stop 后 pidof 空；重启后两次字节一致 sha256 6eddf386…（无 .bak，说明只写一次）" }
+  V16: { status: PASS, detail: "CLI 读手机库：笔记本 1｜文件夹 0｜文档 0｜任务 0" }
+  V17: { status: PASS, detail: "CLI 建任务 tk_1795875602471_1『来自 CLI 的任务 222002』；原有数据未坏；推回重启后仍在；界面已肉眼确认（evidence-V17-todo.png）" }
+
+manual_confirmed:
+  - { item: "冷启动 15s 内首屏", result: "出来了，无白屏", evidence: "evidence-V17-now.png + TotalTime 1672ms" }
+  - { item: "V17-界面可见", result: "待办页首条即『来自 CLI 的任务 222002』", evidence: "evidence-V17-todo.png" }
+  - { item: "V14 字节一致性", result: "脚本已判 PASS（非 MANUAL），两份 json sha256 相同 6eddf386…", evidence: "json/00-before.json + json/after-restart.json" }
+
+not_run:
+  - "V04–V13、V15（派工单只要求六步）"
+  - "权限/票相关判据（本包不含 feat/rust-core 今晚改动，一份都不能作证）"
+  - "L1/L2：tooling/verify.sh、flutter test"
+
+data_protection: "卸载前备份手机库 → json/00-phone-backup.json（2605 B，含实际笔记）；uninstall 已按派工单清掉设备数据"
+
+next: "① 把 tooling/g1.sh 正式并进 test/g1-device，否则下一轮复跑会缺脚本 ② 用含今晚改动的包单独跑票相关判据 ③ L1/L2"

@@ -1,0 +1,7 @@
+Starting: Intent { cmp=forever.landc.landcnote/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: forever.landc.landcnote/.MainActivity
+TotalTime: 1672
+WaitTime: 1675
+Complete

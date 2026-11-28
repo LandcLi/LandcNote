@@ -1,0 +1,5 @@
+serial:  192.168.0.101:41605
+model:   24122RKC7C
+android: 17
+abi:     arm64-v8a
+time:    2026-11-28T22:18:46+08:00

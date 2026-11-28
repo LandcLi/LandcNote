@@ -1,0 +1,3 @@
+total 8
+-rw------- 1 u0_a456 u0_a456 585 2026-11-28 22:19 landc_note.json
+-rw------- 1 u0_a456 u0_a456  24 2026-11-28 22:19 profileInstalled
