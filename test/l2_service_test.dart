@@ -17,7 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:landc_note/core/di/injection.dart';
 import 'package:landc_note/core/domain/entities/task.dart';
 import 'package:landc_note/src/rust/api/note.dart' as rust;
-import 'package:landc_note/src/rust/frb_generated.dart';
 
 void main() {
   final dllPath = File('rust/target/debug/note_ffi.dll').absolute.path;
@@ -65,9 +64,9 @@ void main() {
     expect(
       task!.priority,
       Priority.high,
-      reason: 'Urgent 必须并入 high：Dart 只有 four 档，多出的档位不能丢成 none',
+      reason: 'Urgent 必须并入 high：Dart 只有四档，多出的档位不能丢成 none',
     );
-  });
+  }, skip: hasDll ? false : skipReason);
 
   test('V12 补充 · 四档往返不串档（medium ↔ Normal）', () async {
     final app = locator.noteService.app!;
@@ -91,5 +90,5 @@ void main() {
       final task = locator.todoService.getTask(dto.id);
       expect(task!.priority, p, reason: '${p.name} 往返后应仍是 ${p.name}，medium 与 Normal 不能串档');
     }
-  });
+  }, skip: hasDll ? false : skipReason);
 }
