@@ -52,6 +52,9 @@
 # 7 分钟时被 SIGTERM（143）杀掉 —— 不是慢，是卡死（Z: 是网络盘）。
 # 所以第 2 步带超时，超时后用 `dart analyze` 代跑，并**明确标注为代跑**，
 # 绝不当成 `flutter analyze` 通过。
+# 同一天晚些时候又发现：**dart analyze 也一样会挂住**（全量跑卡 12 分钟无输出，
+# 只能手动 kill）。所以代跑也带自己的超时（VERIFY_DART_TIMEOUT，默认 180s），
+# 两个都不返回就记「未覆盖」—— 本机这一层没有结论，CI 上有。
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -237,6 +240,7 @@ fi
 
 # ---------- 2. Flutter 静态检查 ----------
 ANALYZE_TIMEOUT="${VERIFY_ANALYZE_TIMEOUT:-300}"
+DART_TIMEOUT="${VERIFY_DART_TIMEOUT:-180}"
 if [ "$RUN_ANALYZE" -eq 0 ]; then
   # 分流模式下没动 Dart：这一层不适用。记 SKIP 而不是 GAP —— 否则每次改 Rust
   # 都会多一条假缺口，久了就没人看这一栏了。但 SKIP 会进汇总，**不影响退出码**
@@ -261,10 +265,15 @@ else
     # your PATH"，那是启动阶段被 SIGTERM 打断的假象 —— 换 6s 超时就什么都不打，
     # 不是环境缺 git、也不是缺 engine。别顺着这两句去查环境。
     echo "    flutter analyze 在 ${ANALYZE_TIMEOUT}s 内无结果（卡死），改用 dart analyze 代跑…"
-    SUB="$(cd "$REPO_ROOT" && dart analyze 2>&1)"
+    # 代跑也必须带超时：本机（Z: 网络盘）实测 dart analyze 同样会挂住 ——
+    # 2026-11-28 全量跑卡了 12 分钟没有一行输出，只能手动 kill。
+    # 「验证工具自己卡死」比「某条检查没跑」更糟：它连结论都产不出来。
+    SUB="$(cd "$REPO_ROOT" && timeout -k 10 "$DART_TIMEOUT" dart analyze 2>&1)"
     SRC=$?
     printf '%s\n' "$SUB" | tail -8
-    if [ "$SRC" -eq 0 ]; then
+    if [ "$SRC" -eq 124 ] || [ "$SRC" -eq 143 ]; then
+      GAP+=("Flutter analyze（flutter 与 dart analyze 都没在限定时间内返回，本机无法做静态检查）")
+    elif [ "$SRC" -eq 0 ]; then
       GAP+=("Flutter analyze（本机卡死，dart analyze 代跑通过）")
       NOTES+=("analyze 口径：本机结论来自 dart analyze，CI 用的是 flutter analyze，两者不完全等价")
     else
