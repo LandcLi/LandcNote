@@ -195,3 +195,8 @@ g1-runs/run-*/
 # flutter_rust_bridge 生成物需要提交，不要忽略：
 #   rust/src/frb_generated.rs
 #   lib/src/rust/**
+
+# note-cli / NoteApp 的默认库文件名。CLI 的默认 --db 就是 `landc_note.json`
+# （相对 cwd），任何在仓库根跑一次「不带 --db」的 CLI 或探针，都会在这里
+# 造出一个真库。2026-11-28 误提交过一次（585 B 的空库），所以直接忽略。
+/landc_note.json
