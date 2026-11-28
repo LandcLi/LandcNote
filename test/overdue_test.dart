@@ -50,26 +50,33 @@ void main() {
     });
   });
 
-  group('日期粒度的一致性（含一处待决策冲突）', () {
-    // 现状快照，不是期望行为。
+  group('日期粒度：今天不算逾期（2026-11-28 定）', () {
+    // 背景：showDatePicker 返回的是当天 00:00，而 isOverdue 早先按时间点比较
+    // （`dueDate.isBefore(DateTime.now())`），于是「今天到期」在当天任何非零点
+    // 都判为逾期、文字标红，但 _formatDueDate 同时把它显示成「今天」，
+    // getTodayTasks() 也按日期把它归进「今天」—— 同一条任务自相矛盾。
     //
-    // showDatePicker 返回的是当天 00:00，而 isOverdue 用 `isBefore(DateTime.now())`，
-    // 于是「今天到期」在当天任何非零点都判为逾期 —— 文字标红，
-    // 但 _formatDueDate 同时把它显示成「今天」，getTodayTasks() 也按日期粒度把它归进「今天」。
+    // 现定为：逾期 = 截止的**那一天**已经过去。今天还没过完，不算逾期。
     //
-    // 结果是同一条任务既属于「今天」又标着「逾期」。这是产品语义冲突，
-    // 判据 V13 只规定了「过去的截止时间标红」，没规定今天该怎么办，所以不擅自改。
-    // 若将来决定「今天不算逾期」，把 isOverdue 改成按日期粒度比较即可，本测试会随之变红。
-    test('当天 00:00 的截止时间，当前会被判为逾期（现状）', () {
+    // 下面两条覆盖「只有日期比较才判对」的那一侧和「日期比较不能过头」的那一侧。
+    // 注意：真正能区分两种实现的只有第一个例子 —— 截止在今天 00:00 且现在已过零点。
+    // 我一开始还写了「今天 23:59 → 不逾期」，实测它在旧实现下也通过（23:59 本就还没到），
+    // 也就是说那条测试一条规则都没验，已删除。
+    test('今天 00:00 到期 → 不逾期，但仍属于「今天」', () {
       final now = DateTime.now();
       final todayMidnight = DateTime(now.year, now.month, now.day);
       final t = _taskWith(dueDate: todayMidnight);
-      // 极小概率：测试正好在 00:00:00.000 运行，此时相等、不判逾期。
-      if (now.isAfter(todayMidnight)) {
-        expect(t.isOverdue, isTrue, reason: '当前实现按时间点比较，今天 00:00 已过去');
-      }
-      // 同一时刻，它仍被归入「今天」
-      expect(t.isDueToday, isTrue);
+      expect(t.isOverdue, isFalse, reason: '今天还没过完，不该标红');
+      expect(t.isDueToday, isTrue, reason: '两个判断要用同一把尺子');
+    });
+
+    test('昨天 00:00 到期 → 逾期', () {
+      // 防「一刀切成永不逾期」：把比较写成 `!due.isBefore(today)` 或
+      // 拿两个日期相减忘了判方向，这条会红。
+      final now = DateTime.now();
+      final yesterday = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 1));
+      expect(_taskWith(dueDate: yesterday).isOverdue, isTrue);
     });
   });
 }

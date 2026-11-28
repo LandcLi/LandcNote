@@ -188,6 +188,10 @@ desktop/target/
 # 构建脚本的产物目录（tooling/build-android.sh）
 dist/
 
+# g1.sh 的临时跑批（日志可能几 MB，且只是一次性证据）。
+# 注意：g1-runs/R*/ 不进这里 —— 那是与乙方交换的轮次证据，必须入库。
+g1-runs/run-*/
+
 # flutter_rust_bridge 生成物需要提交，不要忽略：
 #   rust/src/frb_generated.rs
 #   lib/src/rust/**

@@ -156,9 +156,25 @@ class Task {
     );
   }
 
+  /// 逾期 = 截止的**那一天**已经过去（不含今天）。
+  ///
+  /// `dueDate` 只有「日」粒度：它来自 `showDatePicker`，拿到的永远是当天 00:00。
+  /// 早先这里写的是 `dueDate!.isBefore(DateTime.now())`，按时间点比较 ——
+  /// 于是「今天到期」的任务在 00:00 之后的每一秒都算逾期，文字标红；
+  /// 而 `_formatDueDate` 同时把它显示成「今天」、`getTodayTasks()` 也按日期
+  /// 把它归进「今天」。同一条任务既属于今天又标着逾期，用户看到的是自相矛盾的界面。
+  ///
+  /// 2026-11-28 定为「今天不算逾期」：逾期意味着「已经错过了那一天」，而今天还没过完；
+  /// 而且 `isDueToday` 本来就用日期比较，两个判断应当用同一把尺子。
+  ///
+  /// 边界：若将来 `dueDate` 开始承载具体时刻（例如「今天 18:00」），
+  /// 这里必须重新定义为「时刻已过」，不能沿用日期比较 —— 那时两者不再等价。
   bool get isOverdue {
     if (dueDate == null || isCompleted) return false;
-    return dueDate!.isBefore(DateTime.now());
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate!.year, dueDate!.month, dueDate!.day);
+    return due.isBefore(today);
   }
 
   bool get isDueToday {
