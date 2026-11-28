@@ -230,8 +230,17 @@ if [ "$RUN_RUST" -eq 1 ]; then
   else
     # 失败时才打尾部 —— 这时要的是错误上下文，不是计数。
     printf '%s\n' "$OUT" | tail -30
-    echo "    合计 ${N_PASS} 条通过（${N_TARGET} 个 target），失败信息见上方"
-    FAIL+=("Rust 测试")
+    # 另一个 cargo 进程占着 target 锁时，cargo 会一直等、最终被 timeout 杀掉，
+    # 输出里全是 "Blocking waiting for file lock"，看着像代码红了。
+    # 这跟「跳过 = 通过」是同一类错误的反面：**假红也会让人不信脚本**。
+    # 所以既不算失败也不算通过，记 GAP（该验没验到 → exit 2），提示重跑。
+    if printf '%s\n' "$OUT" | grep -q "Blocking waiting for file lock\|waiting for file lock on"; then
+      echo "    ✗ 这不是代码失败：另一个 cargo 进程占着 target 锁，本次没跑起来"
+      GAP+=("Rust 测试（target 锁被占，未得出结果）—— 等编译结束后重跑")
+    else
+      echo "    合计 ${N_PASS} 条通过（${N_TARGET} 个 target），失败信息见上方"
+      FAIL+=("Rust 测试")
+    fi
   fi
 else
   heading "Rust 测试（本次改动不涉及 rust/，未跑）"

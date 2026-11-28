@@ -22,6 +22,14 @@
 //!
 //! 不给 `--ticket` 时是本地系统身份（全权），这是产品语义：单机可离线用。
 //! 给了票就只剩票里的能力，且每条命令开头查一次撤销表 —— 不缓存。
+//!
+//! # 票里的 `created_after` 会真的过滤结果
+//!
+//! 带 `note:read?created_after=-30d` 的票，读到的集合比不带票少 —— 越界的单条读
+//! 返回「找不到」（与不存在同形，不告诉你「有但你不能看」），`search` 与 `stats`
+//! 同口径。读命令的覆盖口径是「票覆盖其中任意一样就放行，没给的那部分显示为空」：
+//! 否则一张只读笔记的票连 `stats` 都跑不了，票就成了废纸。
+//! 写命令相反，缺一条就是不能写（拒得干脆）。见 `Gate`。
 
 use std::process::ExitCode;
 
@@ -178,10 +186,23 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> O
     // 覆盖检查在命令入口做**一次**（不是每条记录一次）。05 要素三定的粒度。
     // 位置在 match 之前，所以新增命令时只要在 `requirements` 里写一行就不会漏 ——
     // 漏写的后果由 `cli-contract.sh` 里那条「未知命令映射」断言兜住。
-    if let Some(reqs) = requirements(cmd) {
-        for (resource, action) in reqs {
-            if let Err(d) = ctx.allows(*resource, *action) {
-                return Outcome::Denied(d);
+    if let Some(gate) = requirements(cmd) {
+        match gate {
+            Gate::All(reqs) => {
+                for (resource, action) in reqs {
+                    if let Err(d) = ctx.allows(*resource, *action) {
+                        return Outcome::Denied(d);
+                    }
+                }
+            }
+            // 读命令：票覆盖其中**任意一样**就放行，没给的那部分由视图层返回空。
+            // 一条都不覆盖才拒 —— 否则「只有 note:read 的票」连搜索都用不了，
+            // 而票的本意是「限定范围」，不是「要么全有要么全无」。
+            Gate::Any(reqs) => {
+                if reqs.iter().all(|(r, a)| ctx.allows(*r, *a).is_err()) {
+                    let (r, a) = reqs[0];
+                    return Outcome::Denied(ctx.allows(r, a).unwrap_err());
+                }
             }
         }
     }
@@ -807,7 +828,20 @@ fn build_ctx(
 /// 后者交给 `match` 报「未知命令」的 3，不能在这里被拒成 2）。
 ///
 /// 新增命令时这里必须同步加一行；`tooling/cli-contract.sh` 有一条断言专门盯这个漏。
-fn requirements(cmd: &str) -> Option<&'static [(Resource, Action)]> {
+/// 命令入口的覆盖检查口径。
+///
+/// 这里的分野是本轮才看清的：**读命令与写命令的「没覆盖」语义不同**。
+/// 写命令缺一条就是不能写（拒得干脆）；读命令缺一样只意味着「那部分你看不到」，
+/// 整条命令拒掉反而让票变成废纸（`note:read` 的票连搜都搜不了）。
+#[derive(Clone, Copy)]
+enum Gate {
+    /// 每一条都必须覆盖。写/删用。
+    All(&'static [(Resource, Action)]),
+    /// 覆盖任意一条即可，未覆盖的资源由视图层返回空。读用。
+    Any(&'static [(Resource, Action)]),
+}
+
+fn requirements(cmd: &str) -> Option<Gate> {
     use Action::{Delete, Read, Write};
     use Resource::{Folder, Note, Notebook, Task, TaskList};
 
@@ -820,23 +854,23 @@ fn requirements(cmd: &str) -> Option<&'static [(Resource, Action)]> {
     ];
 
     Some(match cmd {
-        // 打印整棵树 / 全库统计：少一样能力就会看到半棵树，所以五样都要。
-        "list" | "stats" => READ_ALL,
-        "show" => &[(Note, Read)],
-        // 不带 --kind 时两条线都搜。
-        "search" => &[(Note, Read), (Task, Read)],
-        "tasks" => &[(Task, Read)],
-        "lists" => &[(TaskList, Read)],
+        // 打印整棵树 / 全库统计 / 不带 --kind 的搜索：票给到哪几样就显示哪几样。
+        // 一条都不给才拒（`Gate::Any` 的语义）。
+        "list" | "stats" => Gate::Any(READ_ALL),
+        "show" => Gate::All(&[(Note, Read)]),
+        "search" => Gate::Any(&[(Note, Read), (Task, Read)]),
+        "tasks" => Gate::All(&[(Task, Read)]),
+        "lists" => Gate::All(&[(TaskList, Read)]),
 
-        "add" | "note-edit" | "note-rename" => &[(Note, Write)],
-        "note-rm" => &[(Note, Delete)],
+        "add" | "note-edit" | "note-rename" => Gate::All(&[(Note, Write)]),
+        "note-rm" => Gate::All(&[(Note, Delete)]),
 
         // `task` 是待弃用的「新建任务」，是写不是读。
-        "task" | "task-add" | "task-done" | "task-update" => &[(Task, Write)],
-        "task-rm" => &[(Task, Delete)],
+        "task" | "task-add" | "task-done" | "task-update" => Gate::All(&[(Task, Write)]),
+        "task-rm" => Gate::All(&[(Task, Delete)]),
 
-        "list-add" | "list-rename" => &[(TaskList, Write)],
-        "list-rm" => &[(TaskList, Delete)],
+        "list-add" | "list-rename" => Gate::All(&[(TaskList, Write)]),
+        "list-rm" => Gate::All(&[(TaskList, Delete)]),
 
         _ => return None,
     })
@@ -1312,6 +1346,7 @@ fn usage() -> String {
      \x20全局:\n\
      \x20 --json                  只输出一个 JSON 对象 {ok, data|error}，别的什么都不输出\n\
      \x20 --ticket <票|@文件>     带票运行：能力受票约束，每条命令查一次撤销表\n\
+     \x20                        票里的 created_after 会过滤读结果（越界 = 看不见）\n\
      \x20 --pubkey <64 hex|@文件> 验签公钥。带 --ticket 时必须给\n\
      \x20 --revocations <文件>    撤销表（一行一个 nonce）。也可用 LANDC_REVOCATIONS\n\
      \x20 -h, --help              本说明\n\

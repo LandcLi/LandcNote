@@ -260,6 +260,47 @@ check "带票没给公钥 → 3" "3" "$("$CLI" --db "$DB" --revocations "$REV" -
 check "撤销表不存在 → 2（fail-closed，不是放行）" "2" "$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$W/no-such.txt" --ticket "$T" tasks >/dev/null 2>&1; echo $?)"
 
 echo
+echo "14) constraints 求值：票里的 created_after 真的会挡（05 落地第 4 步）"
+# 造「旧数据」只有一条路：CLI 写进去的永远是「现在」，所以改落盘 JSON 的 created_at。
+# 这不是绕过被测代码 —— 改的是测试夹具，被测的是「票的边界有没有真的下推」。
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "  跳过：本机没有 python3，无法把文档的 created_at 改到 40 天前"
+else
+  run add 旧笔记 --body "三十天前的正文" >/dev/null 2>&1
+  OLD_ID="$(run --json search 旧笔记 | jget "d['data']['hits'][0]['id']")"
+  python3 - "$DB" "$OLD_ID" <<'PY'
+import json, sys, time
+path, oid = sys.argv[1], sys.argv[2]
+with open(path, encoding='utf-8') as f:
+    db = json.load(f)
+for doc in db['documents']:
+    if doc['id'] == oid:
+        doc['created_at'] = int(time.time() * 1000) - 40 * 86_400_000
+with open(path, 'w', encoding='utf-8') as f:
+    json.dump(db, f, ensure_ascii=False)
+PY
+  T30="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read?created_after=-30d" --nonce n-30 2>/dev/null)"
+  t30() { "$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$T30" "$@"; }
+
+  check "越界的单条读 → 1（与不存在同形，不泄露「有但你不能看」）" "1" \
+    "$(t30 show "$OLD_ID" >/dev/null 2>&1; echo $?)"
+  check "界内的单条读 → 0" "0" "$(t30 show "$DID" >/dev/null 2>&1; echo $?)"
+  check "搜索里没有越界命中" "0" "$(t30 --json search 旧笔记 2>/dev/null | jget "len(d['data']['hits'])")"
+  ALL_DOCS="$(run --json stats | jget "d['data']['documents']")"
+  SCOPED_DOCS="$(t30 --json stats | jget "d['data']['documents']")"
+  check "stats 也少算越界那篇（统计与可见集合同口径）" "1" "$((ALL_DOCS - SCOPED_DOCS))"
+  # 同一张票去掉约束就该看得见 —— 证明「挡住的」是票，不是数据没了
+  check "同一份库、无约束的票看得到它" "1" "$(
+    TALL="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-all 2>/dev/null)"
+    "$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$TALL" --json search 旧笔记 2>/dev/null \
+      | jget "len(d['data']['hits'])"
+  )"
+  # 规则 2 的守门：约束出现在 write 上 → 整张票拒（不签，所以这里验签发器拒）
+  check "签发器拒绝 write 上的约束（规则 2）" "2" \
+    "$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:write?created_after=-30d" --nonce n-bad >/dev/null 2>&1; echo $?)"
+fi
+
+echo
 echo "---- 汇总 ----"
 printf '  通过 %d，失败 %d\n' "$OK" "$BAD"
 if [ "$BAD" -gt 0 ]; then

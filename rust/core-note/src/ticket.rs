@@ -248,6 +248,125 @@ impl VerifiedTicket {
         }
         Err(Denied::new(DenyReason::SubjectMismatch))
     }
+
+    /// 这张票对各资源的读边界（`created_at` 毫秒下界）。
+    ///
+    /// # 多条 capability 取并集，不是取交集
+    ///
+    /// 一张票可能同时有 `note:read` 和 `note:read?created_after=-7d`。两条都是「允许」，
+    /// 所以合起来的允许范围是两者的**并集** = 更宽松的那条（`-30d` 比 `-7d` 宽）。
+    /// 因此：只要有一条覆盖该 resource 的 read 没有约束，整条通道就**无边界**。
+    /// 取交集会让「多申请一条权限反而缩小范围」，没人会这么设计。
+    ///
+    /// # 为什么不是「一次调用一次」
+    ///
+    /// 05 要素三的撤销是**每命令一次**（那是往返成本决定的）；这里是纯本地计算，
+    /// 没有往返，所以按需算 —— 视图层每个方法调用时算一次。粒度是天，毫秒级抖动无影响。
+    pub fn read_bounds(&self, now_millis: i64) -> ReadBounds {
+        ReadBounds {
+            notebooks: scope_for(&self.0.capabilities, Resource::Notebook, now_millis),
+            folders: scope_for(&self.0.capabilities, Resource::Folder, now_millis),
+            documents: scope_for(&self.0.capabilities, Resource::Note, now_millis),
+            tasks: scope_for(&self.0.capabilities, Resource::Task, now_millis),
+            task_lists: scope_for(&self.0.capabilities, Resource::TaskList, now_millis),
+        }
+    }
+}
+
+/// 一个资源在一次读调用里的可见范围。
+///
+/// **三态必须在类型上分开。** 最初这里用的是 `Option<i64>`（`None` = 无边界），
+/// 结果 `search` 出了个真洞：票里只有 `note:read`、没有 `task:read` 时，
+/// 任务的 scope 是 `None`，被当成「无边界」→ 搜索照常返回任务命中。
+/// 「未授权」和「无约束」的可观测行为完全不同（前者一条都不给，后者全给），
+/// 挤进同一个 `None` 就必然出错。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadScope {
+    /// 票不覆盖该资源的 read —— 一条都不该看见。
+    Denied,
+    /// 覆盖，且没有时间边界。
+    All,
+    /// 覆盖，但只到 `created_at >= floor`（毫秒）。
+    Since(i64),
+}
+
+impl Default for ReadScope {
+    fn default() -> Self {
+        // `ReadBounds::default()` 代表系统身份：全权。
+        Self::All
+    }
+}
+
+impl ReadScope {
+    pub fn permits(&self, created_at: i64) -> bool {
+        match self {
+            ReadScope::Denied => false,
+            ReadScope::All => true,
+            ReadScope::Since(floor) => created_at >= *floor,
+        }
+    }
+
+    pub fn is_all(&self) -> bool {
+        matches!(self, ReadScope::All)
+    }
+}
+
+/// 一次读调用里各资源的可见范围。
+///
+/// 由 [`VerifiedTicket::read_bounds`] 求出；`ReadView` 在返回前据此过滤。
+/// 系统身份恒为全 [`ReadScope::All`]（[`ReadBounds::default`]）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReadBounds {
+    pub notebooks: ReadScope,
+    pub folders: ReadScope,
+    pub documents: ReadScope,
+    pub tasks: ReadScope,
+    pub task_lists: ReadScope,
+}
+
+impl ReadBounds {
+    pub fn scope(&self, resource: Resource) -> ReadScope {
+        match resource {
+            Resource::Note => self.documents,
+            Resource::Notebook => self.notebooks,
+            Resource::Folder => self.folders,
+            Resource::Task => self.tasks,
+            Resource::TaskList => self.task_lists,
+        }
+    }
+
+    /// 全部无边界 = 与不带票看到的完全一致。测试用。
+    pub fn is_unbounded(&self) -> bool {
+        [
+            self.notebooks,
+            self.folders,
+            self.documents,
+            self.tasks,
+            self.task_lists,
+        ]
+        .iter()
+        .all(ReadScope::is_all)
+    }
+}
+
+/// 单一资源的范围求解。见 [`VerifiedTicket::read_bounds`] 的并集说明。
+fn scope_for(caps: &[Capability], resource: Resource, now_millis: i64) -> ReadScope {
+    let mut found = false;
+    let mut max_days: Option<u32> = None;
+    for cap in caps.iter().filter(|c| c.resource == resource && c.actions.contains(&Action::Read)) {
+        found = true;
+        match cap.constraints.as_ref().and_then(|c| c.created_after) {
+            // 并集：只要有一条无约束，这条通道就没有边界。
+            None => return ReadScope::All,
+            // 取最大天数 = 最早 cutoff = 最宽的窗口。
+            // 注意方向：`-7d` 的 cutoff 更晚（窗口更小），`-30d` 更早（窗口更大）。
+            Some(rel) => max_days = Some(max_days.map_or(rel.as_days(), |d| d.max(rel.as_days()))),
+        }
+    }
+    if !found {
+        return ReadScope::Denied;
+    }
+    ReadScope::Since(RelativeTime::days(max_days.unwrap_or(0)).cutoff_millis(now_millis))
 }
 
 // ---------------- 拒绝 ----------------

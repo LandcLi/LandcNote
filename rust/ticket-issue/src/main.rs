@@ -228,6 +228,15 @@ fn parse_cap(raw: &str) -> Result<Capability, String> {
         }
     };
 
+    // 协议规则 2：约束只允许出现在 read 上，出现即整张票作废。
+    // 数据平面验票时也会拒（`verify_ticket`），这里再拒一次不是冗余：
+    // 控制平面签出一张注定被拒的票，是把问题推给下一个环节。
+    if constraints.is_some() && acts.iter().any(|a| *a != Action::Read) {
+        return Err(format!(
+            "{raw:?}：约束只允许出现在 read 上（协议规则 2），收到动作 {acts:?}"
+        ));
+    }
+
     Ok(Capability { resource, actions: acts, constraints })
 }
 

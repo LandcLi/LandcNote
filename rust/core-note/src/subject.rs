@@ -31,7 +31,10 @@
 //! **宿主不要缓存带票的 `AuthContext`**：缓存会把「1 秒内失效」变成「重启才失效」，
 //! 而这正是 05 要素三那条判据要防的事。CLI 的做法是每条命令在 `run()` 入口构造一次。
 
-use crate::ticket::{Action, Denied, DenyReason, Resource, RevocationList, Subject, VerifiedTicket};
+use crate::ticket::{
+    Action, Denied, DenyReason, ReadBounds, ReadScope, Resource, RevocationList, Subject,
+    VerifiedTicket,
+};
 use crate::{CoreResult, Document, Folder, NoteCore, Notebook, SearchHit, CoreStats, Task, TaskList};
 use crate::TaskPriority;
 
@@ -101,6 +104,14 @@ impl AuthContext {
             Some(t) => t.allows(resource, action),
         }
     }
+
+    /// 各资源的读边界。系统身份 = 全 `None`（[`ReadBounds::default`]）。
+    pub fn read_bounds(&self, now_millis: i64) -> ReadBounds {
+        match &self.ticket {
+            None => ReadBounds::default(),
+            Some(t) => t.read_bounds(now_millis),
+        }
+    }
 }
 
 /// 只读带票视图。借 `&NoteCore`，与 `NoteApp::with` 的闭包参数同型。
@@ -135,63 +146,100 @@ impl NoteCore {
 }
 
 impl ReadView<'_> {
-    /// 本次调用的主体 id。将来 `constraints` 下推时按它过滤。
+    /// 本次调用的主体 id。
     pub fn subject_id(&self) -> &str {
         self.ctx.subject_id()
     }
 
-    // ---- 以下为机械转发，签名与 `NoteCore` 上的原方法逐字相同 ----
+    /// 本次调用的读边界。**按调用时刻求**：`-Nd` 的粒度是天，毫秒级抖动无影响。
+    ///
+    /// 系统身份下全部是 [`ReadScope::All`]，下面每个方法都走零成本路径，
+    /// 结果与不加票逐字节相同。
+    pub fn bounds(&self) -> ReadBounds {
+        self.ctx.read_bounds(crate::now_ms())
+    }
+
+    // ---- 以下为转发 + 可见范围过滤（系统身份下过滤恒不触发） ----
 
     pub fn notebooks(&self) -> Vec<Notebook> {
-        self.core.notebooks()
+        within(self.core.notebooks(), self.bounds().notebooks, |n| n.created_at)
     }
 
     pub fn notebook(&self, id: &str) -> Option<Notebook> {
-        self.core.notebook(id)
+        within_one(self.core.notebook(id), self.bounds().notebooks, |n| n.created_at)
     }
 
     pub fn child_folders(&self, notebook_id: &str, parent_id: Option<String>) -> Vec<Folder> {
-        self.core.child_folders(notebook_id, parent_id)
+        within(self.core.child_folders(notebook_id, parent_id), self.bounds().folders, |f| f.created_at)
     }
 
+    /// **不参与约束求值**：返回值只是个层数，不含任何记录内容。
+    /// 代价是它会泄露「某处存在一个 N 层深的文件夹」。已知、可接受，见 `03-now` 的洞清单。
     pub fn folder_depth(&self, folder_id: &str) -> u32 {
         self.core.folder_depth(folder_id)
     }
 
     pub fn document(&self, id: &str) -> Option<Document> {
-        self.core.document(id)
+        within_one(self.core.document(id), self.bounds().documents, |d| d.created_at)
     }
 
     pub fn documents_in_folder(&self, notebook_id: &str, folder_id: Option<String>) -> Vec<Document> {
-        self.core.documents_in_folder(notebook_id, folder_id)
+        within(
+            self.core.documents_in_folder(notebook_id, folder_id),
+            self.bounds().documents,
+            |d| d.created_at,
+        )
     }
 
     pub fn favorites(&self) -> Vec<Document> {
-        self.core.favorites()
+        within(self.core.favorites(), self.bounds().documents, |d| d.created_at)
     }
 
     pub fn recent_documents(&self, limit: u32) -> Vec<Document> {
-        self.core.recent_documents(limit)
+        within(self.core.recent_documents(limit), self.bounds().documents, |d| d.created_at)
     }
 
     pub fn task_lists(&self) -> Vec<TaskList> {
-        self.core.task_lists()
+        within(self.core.task_lists(), self.bounds().task_lists, |l| l.created_at)
     }
 
     pub fn task_list(&self, id: &str) -> Option<TaskList> {
-        self.core.task_list(id)
+        within_one(self.core.task_list(id), self.bounds().task_lists, |l| l.created_at)
     }
 
     pub fn tasks(&self, list_id: Option<String>, parent_id: Option<String>) -> Vec<Task> {
-        self.core.tasks(list_id, parent_id)
+        within(self.core.tasks(list_id, parent_id), self.bounds().tasks, |t| t.created_at)
     }
 
+    /// 搜索结果里的 `SearchHit` **不含 `created_at`**，所以在视图层无从判断 ——
+    /// 过滤必须在生成 hit 的循环里做。core 因此多一个带范围的入口。
+    /// 这不是「取回后再筛」，恰好是唯一可能下推的位置。
     pub fn search(&self, query: String, notebook_id: Option<String>) -> Vec<SearchHit> {
-        self.core.search(query, notebook_id)
+        let b = self.bounds();
+        self.core.search_within(query, notebook_id, &b)
     }
 
+    /// 统计与可见集合同口径 —— 否则「列表被限住了，但 `stats` 报总数」，
+    /// 约束就等于空话（agent 能算出边界外还有多少条）。见 05 规则 1 的补充。
     pub fn stats(&self) -> CoreStats {
-        self.core.stats()
+        let b = self.bounds();
+        self.core.stats_within(&b)
+    }
+}
+
+/// 集合级过滤：`All` 时原样返回（零成本路径），`Denied` 时全空。
+fn within<T>(items: Vec<T>, scope: ReadScope, created_at: impl Fn(&T) -> i64) -> Vec<T> {
+    match scope {
+        ReadScope::All => items,
+        s => items.into_iter().filter(|x| s.permits(created_at(x))).collect(),
+    }
+}
+
+fn within_one<T>(item: Option<T>, scope: ReadScope, created_at: impl Fn(&T) -> i64) -> Option<T> {
+    match scope {
+        ReadScope::All => item,
+        // 越界的单条读返回 `None`，与「不存在」同形 —— 不告诉持有者「有，但你不能看」。
+        s => item.filter(|x| s.permits(created_at(x))),
     }
 }
 
