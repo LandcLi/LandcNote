@@ -461,6 +461,7 @@ name = "note-cli"
 version = "0.1.0"
 dependencies = [
  "core-note",
+ "serde_json",
 ]
 
 [[package]]

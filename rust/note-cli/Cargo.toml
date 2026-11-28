@@ -11,3 +11,6 @@ path = "src/main.rs"
 
 [dependencies]
 core-note.workspace = true
+# --json 输出用。不自己拼字符串：笔记标题里带引号是常态，手拼必然在转义上出错。
+# 版本与 core-note 保持一致，锁文件里已有该条目，离线也能解析。
+serde_json = "1"
