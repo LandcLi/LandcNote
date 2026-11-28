@@ -117,7 +117,8 @@ ADB=<adb> bash tooling/g1.sh \
 2. **权限 / 票相关判据：一份都不能作证。** 本包不含 `feat/rust-core` 今晚的改动
    （`7c0bf9c` 票落地、`058133b` 业务方法降 `pub(crate)`），包里的 core 是旧语义。
 3. **第 1.1 ④ 列的 8 个 dart 文件对应的行为**：包里是旧版本，实测结论不覆盖新实现。
-4. **L1 / L2（`tooling/verify.sh`、`flutter test`）**：本轮没跑。
+4. ~~**L1 / L2（`tooling/verify.sh`、`flutter test`）**：本轮没跑。~~
+   → 真机六步跑完后补跑了，见第 7 节。已跑的不是 `flutter test`，`verify.sh` 走的是 `flutter analyze`。
 5. **`test/g1-device` 上的 `tooling/g1.sh` 缺失**：不是本轮的验证结果，但会挡住下一轮复跑，
    需要一次正式提交把工具脚本并进测试分支。
 
@@ -136,3 +137,37 @@ ADB=<adb> bash tooling/g1.sh \
   --allow-stale-apk --serial 192.168.0.101:41605 --out g1-runs/R06
 echo "exit=$?"    # 2 = 有待人看项，不是失败
 ```
+
+---
+
+## 7. 补跑：L1 / L2（真机六步之后）
+
+真机做完接着跑的，`bash tooling/verify.sh` → **exit 0**，通过 2 项 / 跳过 1 项。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| Rust 全量测试 | `cargo test --workspace --locked`：**72 passed / 0 failed** | `evidence-L1-rust-full.txt` |
+| Flutter 静态检查 | `flutter analyze`：**10 issues，全为 `info`**，无 error / warning | `evidence-L1L2-verify.txt` |
+| APK ABI 校验 | **跳过** —— `dist/` 下没有 APK | 同上 |
+
+两条要说明的：
+
+**① `verify.sh` 屏幕上只打 Rust 结果的尾部**，看着像只跑了 7 条 ffi 用例。实际执行的是
+`cargo test --workspace --locked`（见脚本第 50 行），72 条的完整明细我另存了一份
+`evidence-L1-rust-full.txt`，免得下次拿这个尾部当全量。`--locked` 能过，说明 `Cargo.lock` 与源码一致。
+
+**② `flutter analyze` 的 10 条 `info` 分布**：`use_build_context_synchronously` 6 条
+（`note_detail_page:122`、`notebook_detail_page:349/353/406`、`notes_page:250` 等）、
+`prefer_const_constructors` / `prefer_const_literals_to_create_immutables` 4 条
+（`app.dart:18`、`notebook_detail_page:161/162/164`、`settings_page:53`）。
+都是既有代码的风格提示，不是本轮引入的，也不影响判据。
+
+**③ ABI 校验被跳过，不要在结论里写「ABI 已验」**：`verify.sh` 只认 `dist/` 下的归档，
+而本轮 `dist/` 是空的。ABI 唯一的实测是 `build-apk.sh` 第 3 步对
+`build/app/outputs/flutter-apk/app-debug.apk` 的校验（arm64-v8a + x86_64 各有
+`libnote_ffi.so`，无 armeabi-v7a），那份输出记在 `g1-runs/R05/apk.txt`。
+
+**④ L1/L2 覆盖的是哪份代码**：跑在 `test/g1-device @ c097998` 上，其 `rust/`、`lib/`
+与 06:54 那份 APK 同源；`feat/rust-core` 今晚的票改动（`7c0bf9c`、`058133b`）
+**不在覆盖范围内** —— 它没合并进测试分支。
+

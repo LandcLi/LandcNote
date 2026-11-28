@@ -1,0 +1,51 @@
+
+[1m==> Rust 测试（core-note / FFI / CLI）[0m
+     Running tests\ffi.rs (target\debug\deps\ffi-be543a7245672d71.exe)
+
+running 7 tests
+test open_creates_default_notebook ... ok
+test data_persists_across_reopen ... ok
+test snapshot_reflects_writes ... ok
+test create_document_returns_dto_with_preview ... ok
+test search_is_sync_and_filtered ... ok
+test toggle_favorite_and_content_update ... ok
+test folder_depth_limit_propagates_to_ffi_error ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+   Doc-tests core_note
+
+running 1 test
+test core-note\src\lib.rs - (line 7) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+   Doc-tests note_ffi
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m==> Flutter 静态检查（SMB 上偏慢，急用时加 --fast 跳过）[0m
+Analyzing LandcNote...                                          
+
+   info - Use 'const' literals as arguments to constructors of '@immutable' classes - lib\app\app.dart:18:31 - prefer_const_literals_to_create_immutables
+   info - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check - lib\features\notes\presentation\pages\note_detail_page.dart:122:44 - use_build_context_synchronously
+   info - Use 'const' with the constructor to improve performance - lib\features\notes\presentation\pages\notebook_detail_page.dart:161:14 - prefer_const_constructors
+   info - Use 'const' with the constructor to improve performance - lib\features\notes\presentation\pages\notebook_detail_page.dart:162:16 - prefer_const_constructors
+   info - Use 'const' literals as arguments to constructors of '@immutable' classes - lib\features\notes\presentation\pages\notebook_detail_page.dart:164:21 - prefer_const_literals_to_create_immutables
+   info - Don't use 'BuildContext's across async gaps - lib\features\notes\presentation\pages\notebook_detail_page.dart:349:33 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\features\notes\presentation\pages\notebook_detail_page.dart:353:33 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\features\notes\presentation\pages\notebook_detail_page.dart:406:31 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\features\notes\presentation\pages\notes_page.dart:250:31 - use_build_context_synchronously
+   info - Use 'const' with the constructor to improve performance - lib\features\settings\presentation\pages\settings_page.dart:53:11 - prefer_const_constructors
+
+10 issues found. (ran in 13.0s)
+
+[1m==> APK ABI 校验[0m
+    dist/ 下没有 APK，跳过（先跑 bash tooling/build-android.sh）
+
+[1m---- 汇总 ----[0m
+  通过 2 项：Rust 测试 Flutter analyze
+  跳过 1 项：APK ABI 校验
+  [32m全部通过[0m（真机行为仍不在覆盖范围内，见 HANDOVER.md G1）

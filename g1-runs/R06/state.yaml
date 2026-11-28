@@ -48,10 +48,19 @@ manual_confirmed:
   - { item: "V17-界面可见", result: "待办页首条即『来自 CLI 的任务 222002』", evidence: "evidence-V17-todo.png" }
   - { item: "V14 字节一致性", result: "脚本已判 PASS（非 MANUAL），两份 json sha256 相同 6eddf386…", evidence: "json/00-before.json + json/after-restart.json" }
 
+l1_l2:
+  status: DONE
+  cmd: "bash tooling/verify.sh"
+  exit_code: 0
+  rust: { detail: "cargo test --workspace --locked 72 passed / 0 failed", evidence: "evidence-L1-rust-full.txt" }
+  flutter_analyze: { detail: "10 issues，全为 info，无 error/warning", evidence: "evidence-L1L2-verify.txt" }
+  abi_check: { detail: "跳过 —— dist/ 下没有 APK；本轮 ABI 实测来自 build-apk.sh 第 3 步（见 g1-runs/R05/apk.txt）" }
+  scope: "跑在 test/g1-device @ c097998，与 06:54 那份 APK 同源；feat/rust-core 的票改动不在覆盖内"
+
 not_run:
   - "V04–V13、V15（派工单只要求六步）"
   - "权限/票相关判据（本包不含 feat/rust-core 今晚改动，一份都不能作证）"
-  - "L1/L2：tooling/verify.sh、flutter test"
+  - "flutter test（verify.sh 走的是 flutter analyze，不是单测）"
 
 data_protection: "卸载前备份手机库 → json/00-phone-backup.json（2605 B，含实际笔记）；uninstall 已按派工单清掉设备数据"
 
