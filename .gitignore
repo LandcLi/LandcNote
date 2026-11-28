@@ -190,3 +190,8 @@ dist/
 # flutter_rust_bridge 生成物需要提交，不要忽略：
 #   rust/src/frb_generated.rs
 #   lib/src/rust/**
+
+# note-cli 的默认 --db 就是 `landc_note.json`（相对 cwd）。在哪个目录跑一次
+# 不带 --db 的命令，那里就会生成一个真库：仓库根、rust/、rust/note-cli/ 都踩过。
+# 若将来确实需要入库同名的测试夹具，用 `!路径` 单独打开。
+landc_note.json

@@ -2,28 +2,80 @@
 # 一条命令验证「一份 core、三端一致」有没有被改坏。
 #
 # 用法：
-#   bash tooling/verify.sh           # 全量：Rust 测试 + Flutter 静态检查 + APK ABI 校验
-#   bash tooling/verify.sh --fast    # 跳过 flutter analyze（SMB 网络盘上它要跑几分钟）
+#   bash tooling/verify.sh                  # 全量
+#   bash tooling/verify.sh --fast           # 跳过 flutter analyze（SMB 网络盘上它会卡死）
+#   bash tooling/verify.sh --changed        # 按「这次改了什么」决定跑哪层（见下）
+#   bash tooling/verify.sh --changed --since origin/feat/rust-core   # 与某个 ref 比
+#   bash tooling/verify.sh --allow-partial  # 有未覆盖项时也返回 0（给脚本/CI 之外的自动化用）
+#
+# 分流（--changed）依据 strategy/08-device-pipeline.md 第四节的表：
+#
+#   改了 rust/core-note/**            → L1 + L2
+#   改了 lib/**  test/**              → L2
+#   改了 rust/src/**  android/**  pubspec*  → L2 + L3
+#
+# L3 是「真机层」，本脚本跑不了 —— 它会记成「未覆盖」并指向 tooling/g1.sh，
+# 而不是假装跑过。这条比省时间重要：分流最容易变成「没跑 = 通过」。
+#
+# 每一项有四种结局，**必须分开**（这是本脚本存在的理由）：
+#
+#   通过 PASS      跑了，是好的
+#   失败 FAIL      跑了，不好
+#   未覆盖 GAP     该跑，本机跑不了（没产物 / 卡死 / 缺依赖）→ 退出码 2
+#   未跑 SKIP      本次改动不涉及这一层，不适用 → 只打印，不影响退出码
+#
+# 退出码：
+#   0  没有失败、没有未覆盖（可能仍有「未跑」项，此时文案会写明是哪几项）
+#   1  有失败项
+#   2  没有失败，但有未覆盖项 —— 本机结论不完整，需 CI 补
+#
+# 为什么是四态：这个项目最贵的错误是把「写了」当成「验了」，第二贵的是把
+# 「没跑」当成「通过」。脚本如果只有成功/失败两态，「本机跑不了的检查」就会
+# 被悄悄算成通过。2 是「我没验，别说我验了」的出口；SKIP 则保证**即使 exit 0，
+# 汇总也必须列出哪些层这次根本没跑**，且不再出现笼统的「全部通过」。
+#
+# 2026-11-28 的真实教训（R06）：分流模式下改 rust/ 不会置 RUN_APK，ABI 校验
+# 整块被跳过且不留任何痕迹，屏幕上是「全部通过」—— 于是有人可以据此写出
+# 「ABI 已验」。所以现在：ABI 那一段无论跑没跑都必须表态，有 build 产物就顺手验。
+#
+# 四步：Rust 测试 / Flutter 静态检查 / Flutter 测试（L2）/ 出包 ABI 校验。
 #
 # 与 CI（.github/workflows/ci.yml）的关系：
-#   CI 跑第 1、2 项（Linux 上很快）；第 3 项只能在本机跑，因为要有一个真出过的包。
+#   CI 跑第 1、2 项（Linux 上很快）；第 3 项要一个可加载的 native 库、
+#   第 4 项要一个真出过的包，都只能在本机跑。
 #
-# 为什么需要它：核心约束是「领域规则只有一份实现，三端共用」。这条约束很容易被
-# 一次「顺手在 Dart 里写个本地过滤」悄悄破坏，而单测、静态检查都发现不了 ——
-# 所以把三类证据固定成一条命令，别靠记性。
+# 注意第 3 项：`flutter test` 全 skip 时退出码是 0，所以脚本解析 `+N ~M` 计数，
+# 有 skip 就归「未覆盖」而不是「通过」。
+#
+# 本机限制（2026-11-28 实测，有证据）：`flutter analyze` 会打印
+# "Analyzing LandcNote..." 与 analysis server 的 LSP 握手结果之后再无输出，
+# 7 分钟时被 SIGTERM（143）杀掉 —— 不是慢，是卡死（Z: 是网络盘）。
+# 所以第 2 步带超时，超时后用 `dart analyze` 代跑，并**明确标注为代跑**，
+# 绝不当成 `flutter analyze` 通过。
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FAST=0
-for arg in "$@"; do
-  case "$arg" in
-    --fast) FAST=1 ;;
+ALLOW_PARTIAL=0
+CHANGED=0
+SINCE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fast) FAST=1; shift ;;
+    --allow-partial) ALLOW_PARTIAL=1; shift ;;
+    --changed) CHANGED=1; shift ;;
+    --since)
+      SINCE="${2:-}"
+      [ -n "$SINCE" ] || { echo "--since 需要一个 ref（例如 origin/feat/rust-core）" >&2; exit 2; }
+      CHANGED=1
+      shift 2
+      ;;
     -h | --help)
       awk 'NR>1 && /^set -uo/ {exit} NR>1 {sub(/^# ?/, ""); print}' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *)
-      echo "未知参数：$arg（可用：--fast）" >&2
+      echo "未知参数：$1（可用：--fast / --changed / --since <ref> / --allow-partial）" >&2
       exit 2
       ;;
   esac
@@ -39,51 +91,318 @@ fi
 
 PASS=()
 FAIL=()
-SKIP=()
+GAP=()   # 该跑却没跑成 → 退出码 2
+SKIP=()  # 本次不适用 → 只打印，不清零也不判失败
+NOTES=()
 
 heading() {
   printf '\n\033[1m==> %s\033[0m\n' "$1"
 }
 
+# ---------- 0. 分流：这次到底该跑哪层 ----------
+RUN_RUST=1
+RUN_ANALYZE=1
+RUN_FLUTTER=1
+RUN_APK=1
+# L3 只有分流时才判得出来（要看改了哪些路径）；全量模式下它不参与，也就不该冒充「未覆盖」。
+RUN_L3=0
+
+if [ "$CHANGED" -eq 1 ]; then
+  RUN_RUST=0
+  RUN_ANALYZE=0
+  RUN_FLUTTER=0
+  RUN_APK=0
+  RUN_L3=0
+
+  cd "$REPO_ROOT" || exit 1
+  if [ -n "$SINCE" ]; then
+    git rev-parse --verify --quiet "$SINCE" >/dev/null || {
+      echo "找不到 ref：$SINCE" >&2
+      exit 2
+    }
+    CHANGED_FILES="$(git diff --name-only "$SINCE" --; git ls-files --others --exclude-standard)"
+  else
+    # 默认比「工作区 + 暂存区」对 HEAD —— 也就是「我刚改了什么」，这正是日常要判的。
+    CHANGED_FILES="$(git diff --name-only HEAD --; git ls-files --others --exclude-standard)"
+  fi
+  CHANGED_FILES="$(printf '%s\n' "$CHANGED_FILES" | grep -v '^$' | sort -u)"
+
+  if [ -z "$CHANGED_FILES" ]; then
+    printf '\n\033[1m==> 分流\033[0m\n'
+    echo "  工作区没有改动（与 HEAD 一致）—— 没有东西要验。"
+    echo "  要全量跑一次就去掉 --changed。"
+    exit 0
+  fi
+
+  N_RUST=0
+  N_DART=0
+  N_L3=0
+  OTHER=0
+  while IFS= read -r f; do
+    case "$f" in
+      rust/core-note/*)
+        RUN_RUST=1
+        RUN_FLUTTER=1
+        N_RUST=$((N_RUST + 1))
+        ;;
+      rust/note-cli/*)
+        RUN_RUST=1
+        N_RUST=$((N_RUST + 1))
+        ;;
+      rust/src/*)
+        # FFI 绑定层：Dart 侧要跟着改，且装进包才有意义 → L2 + L3
+        RUN_FLUTTER=1
+        RUN_L3=1
+        N_DART=$((N_DART + 1))
+        N_L3=$((N_L3 + 1))
+        ;;
+      lib/* | test/*)
+        RUN_FLUTTER=1
+        RUN_ANALYZE=1
+        N_DART=$((N_DART + 1))
+        ;;
+      android/* | pubspec.yaml | pubspec.lock)
+        RUN_FLUTTER=1
+        RUN_L3=1
+        RUN_APK=1
+        N_L3=$((N_L3 + 1))
+        ;;
+      tooling/* | *.md | .gitignore | .github/*)
+        # 脚本/文档不影响产物，但也不算「验过」—— 记一笔，免得以后以为是漏了。
+        OTHER=$((OTHER + 1))
+        ;;
+      *)
+        # 认不出来的路径按最保守的算：全跑。宁可多花 2 分钟，别漏一层。
+        RUN_RUST=1
+        RUN_ANALYZE=1
+        RUN_FLUTTER=1
+        RUN_APK=1
+        RUN_L3=1
+        OTHER=$((OTHER + 1))
+        ;;
+    esac
+  done <<<"$CHANGED_FILES"
+
+  printf '\n\033[1m==> 分流\033[0m（%s）\n' "${SINCE:-工作区 vs HEAD}"
+  printf '%s\n' "$CHANGED_FILES" | head -12 | sed 's/^/    /'
+  N_ALL="$(printf '%s\n' "$CHANGED_FILES" | wc -l)"
+  [ "$N_ALL" -gt 12 ] && echo "    …共 $N_ALL 个文件"
+  echo "    命中：rust $N_RUST / dart $N_DART / 打包相关 $N_L3 / 其它 $OTHER"
+  echo "    决定：$(
+    s=""
+    [ "$RUN_RUST" -eq 1 ] && s="$s L1"
+    [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
+    [ "$RUN_L3" -eq 1 ] && s="$s L3(需真机)"
+    # 有包就顺手验 ABI —— 这里得提前说出来，否则下面「决定：无」却跑了一段，看着像 bug。
+    [ "$RUN_APK" -eq 0 ] && [ -f "$REPO_ROOT/build/app/outputs/flutter-apk/app-debug.apk" ] && s="$s ABI(顺手)"
+    printf '%s' "${s:- 无}"
+  )"
+  # 注意别写成 [ -z "$RUN_RUST$RUN_FLUTTER$RUN_APK" ] —— 三个 0 拼起来是 "000"，非空。
+  # 条件里多一条「build/ 里没有包」：有包就顺手验一次 ABI（几秒钟），
+  # 别让「改文档 → 无需本机检查 → exit 0」把一次现成的证据也丢掉。
+  if [ "$RUN_RUST" -eq 0 ] && [ "$RUN_FLUTTER" -eq 0 ] && [ "$RUN_APK" -eq 0 ] &&
+    [ ! -f "$REPO_ROOT/build/app/outputs/flutter-apk/app-debug.apk" ]; then
+    printf '\n\033[1m==> 无需本机检查\033[0m\n'
+    echo "  这次只动了脚本/文档，L1/L2/L3 都不会因为它改变。"
+    echo "  build/ 里也没有包 —— 所以这次连 ABI 结论都没有（这不等于「ABI 是对的」）。"
+    echo "  另：改了 tooling/ 里的脚本，理应跑一下它自己的自检（如 g1-selftest.sh）。"
+    exit 0
+  fi
+fi
+
 # ---------- 1. Rust core 测试 ----------
-heading "Rust 测试（core-note / FFI / CLI）"
-OUT="$(cd "$REPO_ROOT/rust" && cargo test --workspace --locked 2>&1)"
-RC=$?
-printf '%s\n' "$OUT" | tail -25
-if [ "$RC" -eq 0 ]; then
-  PASS+=("Rust 测试")
+if [ "$RUN_RUST" -eq 1 ]; then
+  heading "Rust 测试（core-note / FFI / CLI）"
+  OUT="$(cd "$REPO_ROOT/rust" && cargo test --workspace --locked 2>&1)"
+  RC=$?
+  # 不要只 tail：实测 `--workspace` 跑了 108 条、4 个 target，而屏幕上只剩末尾
+  # 几条 doctest，读的人会以为「一共就跑了 7 条」（R06 的真反馈）。
+  # 先逐行打出每个 target 的 test result，再给合计。
+  printf '%s\n' "$OUT" | grep -E '^test result:' | sed 's/^/    /'
+  N_PASS="$(printf '%s\n' "$OUT" | sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed.*/\1/p' | awk '{s+=$1} END {print s+0}')"
+  N_TARGET="$(printf '%s\n' "$OUT" | grep -c '^test result:')"
+  if [ "$RC" -eq 0 ]; then
+    echo "    合计 ${N_PASS} 条通过（${N_TARGET} 个 target）"
+    PASS+=("Rust 测试（${N_PASS} 条 / ${N_TARGET} 个 target）")
+  else
+    # 失败时才打尾部 —— 这时要的是错误上下文，不是计数。
+    printf '%s\n' "$OUT" | tail -30
+    echo "    合计 ${N_PASS} 条通过（${N_TARGET} 个 target），失败信息见上方"
+    FAIL+=("Rust 测试")
+  fi
 else
-  FAIL+=("Rust 测试")
+  heading "Rust 测试（本次改动不涉及 rust/，未跑）"
+  SKIP+=("Rust 测试 L1（本次改动不涉及 rust/）")
 fi
 
 # ---------- 2. Flutter 静态检查 ----------
-if [ "$FAST" -eq 1 ]; then
+ANALYZE_TIMEOUT="${VERIFY_ANALYZE_TIMEOUT:-300}"
+if [ "$RUN_ANALYZE" -eq 0 ]; then
+  # 分流模式下没动 Dart：这一层不适用。记 SKIP 而不是 GAP —— 否则每次改 Rust
+  # 都会多一条假缺口，久了就没人看这一栏了。但 SKIP 会进汇总，**不影响退出码**
+  # 却会阻止「全部通过」这句话出现：分流本来就没跑全，凭什么说全过。
+  heading "Flutter 静态检查（本次改动不涉及 Dart，未跑）"
+  SKIP+=("Flutter analyze（本次改动不涉及 Dart）")
+elif [ "$FAST" -eq 1 ]; then
   heading "Flutter 静态检查（--fast 跳过）"
-  SKIP+=("Flutter analyze")
+  # 显式要的跳过算 SKIP 不算 GAP：否则 --fast 永远 exit 2，这个开关就没人用了。
+  # 但汇总里必须照实写出「类型检查这次没做」，别让它悄悄变成「已通过」。
+  SKIP+=("Flutter analyze（--fast 主动跳过；类型检查这次没做）")
 else
-  heading "Flutter 静态检查（SMB 上偏慢，急用时加 --fast 跳过）"
-  # info 级的既有提示不算失败，warning / error 才算
-  OUT="$(cd "$REPO_ROOT" && flutter analyze --no-fatal-infos 2>&1)"
+  heading "Flutter 静态检查（超时 ${ANALYZE_TIMEOUT}s；超时即视为本机不可用）"
+  OUT="$(cd "$REPO_ROOT" && timeout "$ANALYZE_TIMEOUT" flutter analyze --no-pub --no-fatal-infos 2>&1)"
   RC=$?
-  printf '%s\n' "$OUT" | tail -15
+  printf '%s\n' "$OUT" | tail -8
   if [ "$RC" -eq 0 ]; then
     PASS+=("Flutter analyze")
+  elif [ "$RC" -eq 124 ]; then
+    # 卡死：用 dart analyze 代跑，但结论必须标成「代跑」。
+    # 注意上面若有 "Unable to determine engine version" / "Unable to find git in
+    # your PATH"，那是启动阶段被 SIGTERM 打断的假象 —— 换 6s 超时就什么都不打，
+    # 不是环境缺 git、也不是缺 engine。别顺着这两句去查环境。
+    echo "    flutter analyze 在 ${ANALYZE_TIMEOUT}s 内无结果（卡死），改用 dart analyze 代跑…"
+    SUB="$(cd "$REPO_ROOT" && dart analyze 2>&1)"
+    SRC=$?
+    printf '%s\n' "$SUB" | tail -8
+    if [ "$SRC" -eq 0 ]; then
+      GAP+=("Flutter analyze（本机卡死，dart analyze 代跑通过）")
+      NOTES+=("analyze 口径：本机结论来自 dart analyze，CI 用的是 flutter analyze，两者不完全等价")
+    else
+      FAIL+=("Flutter analyze（dart analyze 代跑报错）")
+    fi
   else
     FAIL+=("Flutter analyze")
   fi
 fi
 
-# ---------- 3. 出包 ABI 校验 ----------
+# ---------- 3. Flutter 测试（L2：真实 core + UI 层） ----------
+# 这一层是 V12（Urgent 并入 high）、V13（逾期标红）等判据的本机出口。
+#
+# **不能只看退出码**：`flutter test` 在「全部 skip」时退出码是 0，输出
+#   "00:00 +0 ~2: All tests skipped."
+# 也就是说「L2 根本没跑」在外层看来等于「通过」—— 与本脚本反对的假绿同源。
+# 所以必须解析 `+N ~M` 里的 skip 计数，有任何 skip 就归入「未覆盖」。
+#
+# L2 依赖 note_ffi 动态库；缺库时测试自身会 skip（这是对的，CI 上不该红），
+# 所以这里先尝试增量构建一次，构建不出来才退回「未覆盖」。
+if [ "$RUN_FLUTTER" -eq 1 ]; then
+heading "Flutter 测试（L2：真实 core + UI 层）"
+TEST_TIMEOUT="${VERIFY_TEST_TIMEOUT:-300}"
+cd "$REPO_ROOT" || exit 1
+
+if [ ! -f "$REPO_ROOT/.dart_tool/package_config.json" ]; then
+  echo "    没有 .dart_tool/package_config.json，依赖未解析"
+  echo "    先跑：flutter pub get（本机代理会 502，需 --offline 或走镜像）"
+  GAP+=("Flutter 测试（依赖未解析）")
+else
+  # note_ffi 是 cdylib，`cargo test` 不产出它，要单独 build。
+  NATIVE=""
+  for cand in "$REPO_ROOT/rust/target/debug/note_ffi.dll" "$REPO_ROOT/rust/target/debug/libnote_ffi.so"; do
+    [ -f "$cand" ] && NATIVE="$cand" && break
+  done
+  if [ -z "$NATIVE" ]; then
+    echo "    note_ffi 动态库不存在，尝试增量构建（L2 需要它才能连上真实 core）…"
+    BUILT="$(cd "$REPO_ROOT/rust" && cargo build -p note_ffi 2>&1)"
+    BRC=$?
+    if [ "$BRC" -ne 0 ]; then
+      printf '%s\n' "$BUILT" | tail -8
+      echo "    构建失败：L2 将整体跳过（Rust 侧问题应已在上一步暴露）"
+    fi
+    for cand in "$REPO_ROOT/rust/target/debug/note_ffi.dll" "$REPO_ROOT/rust/target/debug/libnote_ffi.so"; do
+      [ -f "$cand" ] && NATIVE="$cand" && break
+    done
+  fi
+
+  OUT="$(timeout "$TEST_TIMEOUT" flutter test --no-pub 2>&1)"
+  RC=$?
+  printf '%s\n' "$OUT" | grep -E '^[0-9]{2}:[0-9]{2} ' | tail -6
+  printf '%s\n' "$OUT" | grep -vE '^[0-9]{2}:[0-9]{2} ' | tail -6
+
+  if [ "$RC" -eq 124 ]; then
+    FAIL+=("Flutter 测试（${TEST_TIMEOUT}s 超时）")
+  elif [ "$RC" -ne 0 ]; then
+    FAIL+=("Flutter 测试")
+  else
+    # 取最后一行形如 "00:09 +8: All tests passed!" / "00:00 +0 ~2: All tests skipped."
+    SUMMARY="$(printf '%s\n' "$OUT" | grep -E '^[0-9]{2}:[0-9]{2} ' | tail -1)"
+    PASSED_N="$(printf '%s' "$SUMMARY" | sed -n 's/.*+\([0-9]\+\)\( ~[0-9]\+\)\?:.*/\1/p')"
+    SKIP_N="$(printf '%s' "$SUMMARY" | sed -n 's/.* ~\([0-9]\+\):.*/\1/p')"
+    PASSED_N="${PASSED_N:-0}"
+    SKIP_N="${SKIP_N:-0}"
+    if [ "$SKIP_N" -gt 0 ]; then
+      # 有 skip 就说明 L2 没全跑，无论通过多少条都不算「覆盖」。
+      GAP+=("Flutter 测试（${PASSED_N} 条通过、${SKIP_N} 条跳过，L2 未全跑）")
+      if [ -z "$NATIVE" ]; then
+        NOTES+=("L2 跳过是因为缺 note_ffi 动态库；先 cargo build -p note_ffi")
+      fi
+    else
+      echo "    ${PASSED_N} 条通过，无跳过"
+      PASS+=("Flutter 测试（${PASSED_N} 条）")
+    fi
+  fi
+fi
+
+else
+  heading "Flutter 测试（本次改动不涉及 Dart，未跑）"
+  SKIP+=("Flutter 测试 L2（本次改动不涉及 Dart）")
+fi
+
+# ---------- 4. 出包 ABI 校验 ----------
 # 目的：arm64 与 x86_64 各自都必须带 Rust 库；armeabi-v7a 必须不出现
 # （cargokit 把 libnote_ffi.so 直接写进 jniLibs，flutter 的 --target-platform 管不到它）。
-heading "APK ABI 校验"
-LATEST_APK="$(ls -1t "$REPO_ROOT"/dist/*.apk 2>/dev/null | head -1)"
-if [ -z "$LATEST_APK" ]; then
-  echo "    dist/ 下没有 APK，跳过（先跑 bash tooling/build-android.sh）"
-  SKIP+=("APK ABI 校验")
+#
+# 只认 tooling/build-apk.sh 的产物，**不回退到 dist/ 里的历史归档包**：
+# 那些包是旧构建流程留下的，不含后续修复，拿它校验会得出「ABI 全对」的假绿，
+# 而实际被测的代码早就换了（2026-11-28 的真实教训：dist/ 里躺着一个 11-25 的包）。
+# 这段历史上有过一个假绿灯（2026-11-28 R06 反馈）：分流模式下改 rust/ 不会置
+# RUN_APK，整块静默跳过，屏幕上却是「全部通过」，于是可以据此写下「ABI 已验」。
+# 现在三种情形都表态，一条都不许无声：
+#   a) 分流要求出包（改了 android/pubspec）→ 没产物就是 GAP，exit 2
+#   b) 分流没要求，但 build/ 里有包 → 顺手验（几秒钟，白拿一份真实证据）
+#   c) 两者都不成立 → SKIP，明确写「这次没有 ABI 结论」
+APK="$REPO_ROOT/build/app/outputs/flutter-apk/app-debug.apk"
+DO_APK=0
+APK_WHY=""
+if [ "$RUN_APK" -eq 1 ]; then
+  DO_APK=1
+  APK_WHY="改动涉及打包路径"
+elif [ -f "$APK" ]; then
+  DO_APK=1
+  APK_WHY="改动不涉及打包，但 build/ 里有产物，顺手验"
+fi
+
+if [ "$DO_APK" -eq 1 ]; then
+heading "APK ABI 校验（$APK_WHY；只认 build 输出）"
+if [ ! -f "$APK" ]; then
+  echo "    build/app/outputs/flutter-apk/app-debug.apk 不存在"
+  echo "    先跑：bash tooling/build-apk.sh（本机 dl.google.com 不通时只能换机器出包）"
+  GAP+=("APK ABI 校验（改了打包路径但没有 build 产物）")
 else
-  echo "    检查：${LATEST_APK#"$REPO_ROOT/"}"
-  LIBS="$(unzip -l "$LATEST_APK" 2>/dev/null | awk '/lib\/.*\.so$/ {print $4}')"
+  REL="${APK#"$REPO_ROOT"/}"
+  SIZE="$(stat -c %s "$APK" 2>/dev/null || echo '?')"
+  MTIME="$(stat -c %y "$APK" 2>/dev/null | cut -d'.' -f1)"
+  SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+  echo "    文件：$REL"
+  echo "    大小：$SIZE bytes"
+  echo "    构建：$MTIME"
+  echo "    sha256：$SHA"
+
+  # 产物是否早于源码：只提示，不判失败。
+  # 只看真正参与 APK 构建的 src（tests/ 改一百遍也不影响包内容）。
+  # 判据是 mtime 而非内容，所以「改了又改回来」也会命中 —— 要下结论得看
+  # `git diff`，别只看这里列出的文件名。
+  NEWER="$(
+    find "$REPO_ROOT/lib" -name '*.dart' -newer "$APK" 2>/dev/null
+    find "$REPO_ROOT/rust" -path '*/src/*' -name '*.rs' -newer "$APK" 2>/dev/null
+  )"
+  NEWER="$(printf '%s\n' "$NEWER" | grep -v '^$' | head -5)"
+  if [ -n "$NEWER" ]; then
+    echo "    注意：以下 src 文件的 mtime 比这个包新（不代表内容变过），请用 git diff 确认 ——"
+    printf '%s\n' "$NEWER" | sed 's/^/      /'
+    NOTES+=("APK 早于部分 src 的 mtime；若要用它下结论，先 git diff 确认内容是否真变了")
+  fi
+
+  LIBS="$(unzip -l "$APK" 2>/dev/null | awk '/lib\/.*\.so$/ {print $4}')"
   BAD=""
   case "$LIBS" in
     *armeabi-v7a*) BAD="出现了 armeabi-v7a（该 ABI 没有 Rust 库，装上会崩）" ;;
@@ -103,15 +422,67 @@ else
   fi
 fi
 
+else
+  heading "APK ABI 校验（本次未跑）"
+  echo "    build/app/outputs/flutter-apk/app-debug.apk 不存在（dist/ 里的历史归档不算数）"
+  echo "    → 这次没有「ABI 对不对」的结论，别把本轮当成 ABI 已验"
+  SKIP+=("APK ABI 校验（没有 build 产物，且改动不涉及打包）")
+fi
+
+# L3（真机层）本脚本跑不了。分流判定它该跑时，必须记成「未覆盖」并指明去哪跑，
+# 否则「这次改了 android/，verify.sh 全绿」就会变成一句很危险的结论。
+if [ "$CHANGED" -eq 1 ] && [ "$RUN_L3" -eq 1 ]; then
+  GAP+=("真机层 L3（改了 android / pubspec / FFI 绑定）→ bash tooling/g1.sh，需窗口")
+fi
+
 # ---------- 汇总 ----------
+# 三条硬规矩：
+#   1. 「未跑」必须永远打印（哪怕退出码 0）—— 它和「通过」是两件事
+#   2. 只有一项未跑项都没有时，才允许出现「全部通过」四个字
+#   3. 未覆盖项逐条列出，不挤成一行
 printf '\n\033[1m---- 汇总 ----\033[0m\n'
 printf '  通过 %d 项：%s\n' "${#PASS[@]}" "${PASS[*]:-—}"
 if [ "${#SKIP[@]}" -gt 0 ]; then
-  printf '  跳过 %d 项：%s\n' "${#SKIP[@]}" "${SKIP[*]}"
+  printf '  \033[36m未跑 %d 项（本次不涉及 / 主动跳过，**不等于通过**）：\033[0m\n' "${#SKIP[@]}"
+  for s in "${SKIP[@]}"; do printf '    - %s\n' "$s"; done
 fi
+if [ "${#GAP[@]}" -gt 0 ]; then
+  printf '  \033[33m未覆盖 %d 项（该验的本机没验到）：\033[0m\n' "${#GAP[@]}"
+  for g in "${GAP[@]}"; do printf '    - %s\n' "$g"; done
+fi
+if [ "${#NOTES[@]}" -gt 0 ]; then
+  printf '  口径说明：\n'
+  for n in "${NOTES[@]}"; do printf '    - %s\n' "$n"; done
+fi
+if [ "$CHANGED" -eq 1 ]; then
+  printf '  本次分流：%s（只跑了改动涉及的层）\n' "$(
+    s=""
+    [ "$RUN_RUST" -eq 1 ] && s="$s L1"
+    [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
+    if [ "$RUN_APK" -eq 1 ]; then s="$s 出包"; elif [ "$DO_APK" -eq 1 ]; then s="$s ABI(顺手)"; fi
+    printf '%s' "${s:- 无}"
+  )"
+  printf '  （分流是省时间，不是降标准；要一份完整结论就跑不带参数的全量）\n'
+fi
+printf '  （真机行为不在本脚本覆盖范围内：那 6 条在 tooling/g1.sh，需窗口）\n'
+
 if [ "${#FAIL[@]}" -gt 0 ]; then
-  printf '  \033[31m失败 %d 项：%s\033[0m\n' "${#FAIL[@]}" "${FAIL[*]}"
-  printf '\n注意：本脚本不覆盖真机行为（G1），也不覆盖桌面端 UI。\n'
+  printf '  \033[31m失败 %d 项：\033[0m\n' "${#FAIL[@]}"
+  for f in "${FAIL[@]}"; do printf '    - %s\n' "$f"; done
   exit 1
 fi
-printf '  \033[32m全部通过\033[0m（真机行为仍不在覆盖范围内，见 HANDOVER.md G1）\n'
+if [ "${#GAP[@]}" -gt 0 ]; then
+  printf '  \033[33m没有失败，但结论不完整 —— 上面 %d 项本机没验到\033[0m\n' "${#GAP[@]}"
+  if [ "$ALLOW_PARTIAL" -eq 1 ]; then
+    printf '  （--allow-partial：强行返回 0；这份结论仍然不覆盖上面那些项）\n'
+    exit 0
+  fi
+  exit 2
+fi
+# 走到这里没有失败、没有未覆盖。但如果还有「未跑」项，就不能说「全部通过」——
+# 那句话会被引用成「ABI 验过了」「analyze 过了」，而实际只是这次没轮到它。
+if [ "${#SKIP[@]}" -gt 0 ]; then
+  printf '  \033[32m实跑 %d 项全部通过\033[0m；另有 %d 项本次未跑（见上，不构成本轮结论）\n' "${#PASS[@]}" "${#SKIP[@]}"
+else
+  printf '  \033[32m全部通过\033[0m（本机可验的项已全部覆盖）\n'
+fi
