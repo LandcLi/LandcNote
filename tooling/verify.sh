@@ -4,7 +4,18 @@
 # 用法：
 #   bash tooling/verify.sh                  # 全量
 #   bash tooling/verify.sh --fast           # 跳过 flutter analyze（SMB 网络盘上它会卡死）
+#   bash tooling/verify.sh --changed        # 按「这次改了什么」决定跑哪层（见下）
+#   bash tooling/verify.sh --changed --since origin/feat/rust-core   # 与某个 ref 比
 #   bash tooling/verify.sh --allow-partial  # 有未覆盖项时也返回 0（给脚本/CI 之外的自动化用）
+#
+# 分流（--changed）依据 strategy/08-device-pipeline.md 第四节的表：
+#
+#   改了 rust/core-note/**            → L1 + L2
+#   改了 lib/**  test/**              → L2
+#   改了 rust/src/**  android/**  pubspec*  → L2 + L3
+#
+# L3 是「真机层」，本脚本跑不了 —— 它会记成「未覆盖」并指向 tooling/g1.sh，
+# 而不是假装跑过。这条比省时间重要：分流最容易变成「没跑 = 通过」。
 #
 # 退出码（三态，不要只看「有没有报错」）：
 #   0  全部通过，且没有未覆盖项 —— 本机结论完整
@@ -34,16 +45,25 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FAST=0
 ALLOW_PARTIAL=0
-for arg in "$@"; do
-  case "$arg" in
-    --fast) FAST=1 ;;
-    --allow-partial) ALLOW_PARTIAL=1 ;;
+CHANGED=0
+SINCE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fast) FAST=1; shift ;;
+    --allow-partial) ALLOW_PARTIAL=1; shift ;;
+    --changed) CHANGED=1; shift ;;
+    --since)
+      SINCE="${2:-}"
+      [ -n "$SINCE" ] || { echo "--since 需要一个 ref（例如 origin/feat/rust-core）" >&2; exit 2; }
+      CHANGED=1
+      shift 2
+      ;;
     -h | --help)
       awk 'NR>1 && /^set -uo/ {exit} NR>1 {sub(/^# ?/, ""); print}' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *)
-      echo "未知参数：$arg（可用：--fast / --allow-partial）" >&2
+      echo "未知参数：$1（可用：--fast / --changed / --since <ref> / --allow-partial）" >&2
       exit 2
       ;;
   esac
@@ -66,20 +86,131 @@ heading() {
   printf '\n\033[1m==> %s\033[0m\n' "$1"
 }
 
+# ---------- 0. 分流：这次到底该跑哪层 ----------
+RUN_RUST=1
+RUN_ANALYZE=1
+RUN_FLUTTER=1
+RUN_APK=1
+# L3 只有分流时才判得出来（要看改了哪些路径）；全量模式下它不参与，也就不该冒充「未覆盖」。
+RUN_L3=0
+
+if [ "$CHANGED" -eq 1 ]; then
+  RUN_RUST=0
+  RUN_ANALYZE=0
+  RUN_FLUTTER=0
+  RUN_APK=0
+  RUN_L3=0
+
+  cd "$REPO_ROOT" || exit 1
+  if [ -n "$SINCE" ]; then
+    git rev-parse --verify --quiet "$SINCE" >/dev/null || {
+      echo "找不到 ref：$SINCE" >&2
+      exit 2
+    }
+    CHANGED_FILES="$(git diff --name-only "$SINCE" --; git ls-files --others --exclude-standard)"
+  else
+    # 默认比「工作区 + 暂存区」对 HEAD —— 也就是「我刚改了什么」，这正是日常要判的。
+    CHANGED_FILES="$(git diff --name-only HEAD --; git ls-files --others --exclude-standard)"
+  fi
+  CHANGED_FILES="$(printf '%s\n' "$CHANGED_FILES" | grep -v '^$' | sort -u)"
+
+  if [ -z "$CHANGED_FILES" ]; then
+    printf '\n\033[1m==> 分流\033[0m\n'
+    echo "  工作区没有改动（与 HEAD 一致）—— 没有东西要验。"
+    echo "  要全量跑一次就去掉 --changed。"
+    exit 0
+  fi
+
+  N_RUST=0
+  N_DART=0
+  N_L3=0
+  OTHER=0
+  while IFS= read -r f; do
+    case "$f" in
+      rust/core-note/*)
+        RUN_RUST=1
+        RUN_FLUTTER=1
+        N_RUST=$((N_RUST + 1))
+        ;;
+      rust/note-cli/*)
+        RUN_RUST=1
+        N_RUST=$((N_RUST + 1))
+        ;;
+      rust/src/*)
+        # FFI 绑定层：Dart 侧要跟着改，且装进包才有意义 → L2 + L3
+        RUN_FLUTTER=1
+        RUN_L3=1
+        N_DART=$((N_DART + 1))
+        N_L3=$((N_L3 + 1))
+        ;;
+      lib/* | test/*)
+        RUN_FLUTTER=1
+        RUN_ANALYZE=1
+        N_DART=$((N_DART + 1))
+        ;;
+      android/* | pubspec.yaml | pubspec.lock)
+        RUN_FLUTTER=1
+        RUN_L3=1
+        RUN_APK=1
+        N_L3=$((N_L3 + 1))
+        ;;
+      tooling/* | *.md | .gitignore | .github/*)
+        # 脚本/文档不影响产物，但也不算「验过」—— 记一笔，免得以后以为是漏了。
+        OTHER=$((OTHER + 1))
+        ;;
+      *)
+        # 认不出来的路径按最保守的算：全跑。宁可多花 2 分钟，别漏一层。
+        RUN_RUST=1
+        RUN_ANALYZE=1
+        RUN_FLUTTER=1
+        RUN_APK=1
+        RUN_L3=1
+        OTHER=$((OTHER + 1))
+        ;;
+    esac
+  done <<<"$CHANGED_FILES"
+
+  printf '\n\033[1m==> 分流\033[0m（%s）\n' "${SINCE:-工作区 vs HEAD}"
+  printf '%s\n' "$CHANGED_FILES" | head -12 | sed 's/^/    /'
+  N_ALL="$(printf '%s\n' "$CHANGED_FILES" | wc -l)"
+  [ "$N_ALL" -gt 12 ] && echo "    …共 $N_ALL 个文件"
+  echo "    命中：rust $N_RUST / dart $N_DART / 打包相关 $N_L3 / 其它 $OTHER"
+  echo "    决定：$(
+    s=""
+    [ "$RUN_RUST" -eq 1 ] && s="$s L1"
+    [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
+    [ "$RUN_L3" -eq 1 ] && s="$s L3(需真机)"
+    printf '%s' "${s:- 无}"
+  )"
+  # 注意别写成 [ -z "$RUN_RUST$RUN_FLUTTER$RUN_APK" ] —— 三个 0 拼起来是 "000"，非空。
+  if [ "$RUN_RUST" -eq 0 ] && [ "$RUN_FLUTTER" -eq 0 ] && [ "$RUN_APK" -eq 0 ]; then
+    printf '\n\033[1m==> 无需本机检查\033[0m\n'
+    echo "  这次只动了脚本/文档，L1/L2/L3 都不会因为它改变。"
+    echo "  但注意：改了 tooling/ 里的脚本本身，理应跑一下它自己的自检（如 g1-selftest.sh）。"
+    exit 0
+  fi
+fi
+
 # ---------- 1. Rust core 测试 ----------
-heading "Rust 测试（core-note / FFI / CLI）"
-OUT="$(cd "$REPO_ROOT/rust" && cargo test --workspace --locked 2>&1)"
-RC=$?
-printf '%s\n' "$OUT" | tail -25
-if [ "$RC" -eq 0 ]; then
-  PASS+=("Rust 测试")
-else
-  FAIL+=("Rust 测试")
+if [ "$RUN_RUST" -eq 1 ]; then
+  heading "Rust 测试（core-note / FFI / CLI）"
+  OUT="$(cd "$REPO_ROOT/rust" && cargo test --workspace --locked 2>&1)"
+  RC=$?
+  printf '%s\n' "$OUT" | tail -25
+  if [ "$RC" -eq 0 ]; then
+    PASS+=("Rust 测试")
+  else
+    FAIL+=("Rust 测试")
+  fi
 fi
 
 # ---------- 2. Flutter 静态检查 ----------
 ANALYZE_TIMEOUT="${VERIFY_ANALYZE_TIMEOUT:-300}"
-if [ "$FAST" -eq 1 ]; then
+if [ "$RUN_ANALYZE" -eq 0 ]; then
+  # 分流模式下没动 Dart：跳过是**对的**，不该记成「未覆盖」——
+  # 否则每次改 Rust 都会多一条假缺口，久了就没人看这一栏了。
+  heading "Flutter 静态检查（本次改动不涉及 Dart，跳过）"
+elif [ "$FAST" -eq 1 ]; then
   heading "Flutter 静态检查（--fast 跳过）"
   UNCOVERED+=("Flutter analyze（--fast 跳过）")
 else
@@ -119,6 +250,7 @@ fi
 #
 # L2 依赖 note_ffi 动态库；缺库时测试自身会 skip（这是对的，CI 上不该红），
 # 所以这里先尝试增量构建一次，构建不出来才退回「未覆盖」。
+if [ "$RUN_FLUTTER" -eq 1 ]; then
 heading "Flutter 测试（L2：真实 core + UI 层）"
 TEST_TIMEOUT="${VERIFY_TEST_TIMEOUT:-300}"
 cd "$REPO_ROOT" || exit 1
@@ -175,6 +307,8 @@ else
   fi
 fi
 
+fi
+
 # ---------- 4. 出包 ABI 校验 ----------
 # 目的：arm64 与 x86_64 各自都必须带 Rust 库；armeabi-v7a 必须不出现
 # （cargokit 把 libnote_ffi.so 直接写进 jniLibs，flutter 的 --target-platform 管不到它）。
@@ -182,6 +316,7 @@ fi
 # 只认 tooling/build-apk.sh 的产物，**不回退到 dist/ 里的历史归档包**：
 # 那些包是旧构建流程留下的，不含后续修复，拿它校验会得出「ABI 全对」的假绿，
 # 而实际被测的代码早就换了（2026-11-28 的真实教训：dist/ 里躺着一个 11-25 的包）。
+if [ "$RUN_APK" -eq 1 ]; then
 heading "APK ABI 校验（只认 build 输出）"
 APK="$REPO_ROOT/build/app/outputs/flutter-apk/app-debug.apk"
 if [ ! -f "$APK" ]; then
@@ -233,6 +368,14 @@ else
   fi
 fi
 
+fi
+
+# L3（真机层）本脚本跑不了。分流判定它该跑时，必须记成「未覆盖」并指明去哪跑，
+# 否则「这次改了 android/，verify.sh 全绿」就会变成一句很危险的结论。
+if [ "$CHANGED" -eq 1 ] && [ "$RUN_L3" -eq 1 ]; then
+  UNCOVERED+=("真机层 L3（改了 android / pubspec / FFI 绑定）→ bash tooling/g1.sh，需窗口")
+fi
+
 # ---------- 汇总 ----------
 printf '\n\033[1m---- 汇总 ----\033[0m\n'
 printf '  通过 %d 项：%s\n' "${#PASS[@]}" "${PASS[*]:-—}"
@@ -243,7 +386,17 @@ if [ "${#NOTES[@]}" -gt 0 ]; then
   printf '  口径说明：\n'
   for n in "${NOTES[@]}"; do printf '    - %s\n' "$n"; done
 fi
-printf '  （真机行为不在本脚本覆盖范围内，见 G1 的 V01–V17）\n'
+if [ "$CHANGED" -eq 1 ]; then
+  printf '  本次分流：%s（只跑了改动涉及的层）\n' "$(
+    s=""
+    [ "$RUN_RUST" -eq 1 ] && s="$s L1"
+    [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
+    [ "$RUN_APK" -eq 1 ] && s="$s 出包"
+    printf '%s' "${s:- 无}"
+  )"
+  printf '  （分流是省时间，不是降标准；要一份完整结论就跑不带参数的全量）\n'
+fi
+printf '  （真机行为不在本脚本覆盖范围内：那 6 条在 tooling/g1.sh，需窗口）\n'
 
 if [ "${#FAIL[@]}" -gt 0 ]; then
   printf '  \033[31m失败 %d 项：%s\033[0m\n' "${#FAIL[@]}" "${FAIL[*]}"
