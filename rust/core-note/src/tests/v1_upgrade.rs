@@ -7,7 +7,7 @@
 //!
 //! 这里把整条链走一遍：v1 文件 → 打开 → 迁移 → 写入 → 落盘必须是合法的 v2。
 
-use core_note::NoteCore;
+use crate::NoteCore;
 use serde_json::Value;
 use std::path::PathBuf;
 

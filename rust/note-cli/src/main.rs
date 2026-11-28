@@ -15,7 +15,7 @@
 
 use std::process::ExitCode;
 
-use core_note::{CoreError, NoteCore, SearchKind, Task, TaskPriority};
+use core_note::{AuthContext, CoreError, NoteCore, ReadView, SearchKind, Task, TaskPriority};
 use serde_json::{json, Value};
 
 /// 退出码。这是对外契约（MCP 要据此分流），不要随手指改。
@@ -130,8 +130,10 @@ fn print_json(v: &Value) {
 }
 
 fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
+    // 批 1：业务方法已降 pub(crate)，只能经带票视图调。本地单用户，票暂为占位。
+    let ctx = AuthContext::local();
     let Some(cmd) = rest.first().map(|s| s.as_str()) else {
-        print_all(core);
+        print_all(core.read_as(&ctx));
         return Outcome::Done;
     };
     let tail = &rest[1..];
@@ -146,7 +148,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     "list 是待弃用命令，不产结构化输出；请改用 lists / tasks / show / search".into(),
                 );
             }
-            print_all(core);
+            print_all(core.read_as(&ctx));
             Outcome::Done
         }
         "show" => {
@@ -157,7 +159,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let Some(id) = p.pos.first().map(|s| s.as_str()) else {
                 return Outcome::Usage("show 需要文档 id".into());
             };
-            match core.document(id) {
+            match core.read_as(&ctx).document(id) {
                 None => Outcome::Err {
                     kind: "not_found",
                     msg: format!("文档不存在：{id}"),
@@ -204,7 +206,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 },
             };
             let query = p.pos.join(" ");
-            let hits: Vec<_> = core
+            let hits: Vec<_> = core.read_as(&ctx)
                 .search(query, None)
                 .into_iter()
                 .filter(|h| kind.map_or(true, |k| h.kind == k))
@@ -240,11 +242,11 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 .or_else(|| p.pos.first().cloned());
 
             if !json {
-                print_tasks(core, only.as_deref(), &filter);
+                print_tasks(core.read_as(&ctx), only.as_deref(), &filter);
                 return Outcome::Done;
             }
 
-            let lists: Vec<_> = core
+            let lists: Vec<_> = core.read_as(&ctx)
                 .task_lists()
                 .into_iter()
                 .filter(|l| only.as_deref().map_or(true, |id| l.id == id))
@@ -265,14 +267,14 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let mut out = Vec::new();
             for list in lists {
                 if tree {
-                    let tasks = task_subtree(core, &list.id, None, &filter);
+                    let tasks = task_subtree(core.read_as(&ctx), &list.id, None, &filter);
                     out.push(json!({
                         "id": list.id, "name": list.name, "is_default": list.is_default,
-                        "open_count": count_open(core, &list.id, None, &filter),
+                        "open_count": count_open(core.read_as(&ctx), &list.id, None, &filter),
                         "tasks": tasks,
                     }));
                 } else {
-                    for t in flat_tasks(core, &list.id, &filter) {
+                    for t in flat_tasks(core.read_as(&ctx), &list.id, &filter) {
                         out.push(json!(t));
                     }
                 }
@@ -294,11 +296,11 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let _ = p;
             let all = TaskFilter::default();
             if json {
-                let lists: Vec<_> = core
+                let lists: Vec<_> = core.read_as(&ctx)
                     .task_lists()
                     .into_iter()
                     .map(|l| {
-                        let open = count_open(core, &l.id, None, &all);
+                        let open = count_open(core.read_as(&ctx), &l.id, None, &all);
                         // 这里用显式字段而不是 json!(l)：open_count 是派生值，
                         // 直接序列化 TaskList 会漏掉它。
                         json!({
@@ -314,8 +316,8 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     data: json!({"lists": lists}),
                 };
             }
-            for list in core.task_lists() {
-                let total = core.tasks(Some(list.id.clone()), None).len();
+            for list in core.read_as(&ctx).task_lists() {
+                let total = core.read_as(&ctx).tasks(Some(list.id.clone()), None).len();
                 let marker = if list.is_default { "*" } else { " " };
                 println!("{marker} {}（顶层 {total} 项）", list.name);
             }
@@ -327,7 +329,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 Err(m) => return Outcome::Usage(m),
             };
             let _ = p;
-            let s = core.stats();
+            let s = core.read_as(&ctx).stats();
             if json {
                 return Outcome::Data {
                     text: vec![],
@@ -353,12 +355,12 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 Ok(b) => b,
                 Err(m) => return Outcome::Usage(m),
             };
-            let notebook = core
+            let notebook = core.read_as(&ctx)
                 .notebooks()
                 .first()
                 .map(|n| n.id.clone())
                 .unwrap_or_else(|| "default".into());
-            match core.create_document(&notebook, title, body, None) {
+            match core.write_as(&ctx).create_document(&notebook, title, body, None) {
                 Ok(d) => Outcome::Data {
                     text: vec![format!("已创建：{}  {}", d.id, d.title)],
                     data: json!(d),
@@ -384,7 +386,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 Ok(b) => b,
                 Err(m) => return Outcome::Usage(m),
             };
-            match core.update_document_content(&id, body) {
+            match core.write_as(&ctx).update_document_content(&id, body) {
                 Ok(d) => Outcome::Data {
                     text: vec![format!("已更新正文：{}  {}", d.id, d.title)],
                     data: json!(d),
@@ -404,7 +406,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 return Outcome::Usage("note-rename 需要 <id> <新标题>".into());
             }
             let (id, title) = (p.pos[0].clone(), p.pos[1..].join(" "));
-            match core.rename_document(&id, title) {
+            match core.write_as(&ctx).rename_document(&id, title) {
                 Ok(d) => Outcome::Data {
                     text: vec![format!("已重命名：{}  {}", d.id, d.title)],
                     data: json!(d),
@@ -429,7 +431,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             if !p.flag("--yes") {
                 return Outcome::Usage(format!("note-rm 会不可逆地删除 {id}；确认请加 --yes"));
             }
-            match core.delete_document(&id) {
+            match core.write_as(&ctx).delete_document(&id) {
                 Ok(()) => Outcome::Data {
                     text: vec![format!("已删除：{id}")],
                     data: json!({"deleted": id}),
@@ -449,7 +451,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             };
             let title = p.pos.join(" ");
             let list = p.value("--list").map(|s| s.to_string());
-            match core.create_task(list, title, String::new(), TaskPriority::Normal, None, None, None) {
+            match core.write_as(&ctx).create_task(list, title, String::new(), TaskPriority::Normal, None, None, None) {
                 Ok(t) => Outcome::Data {
                     text: vec![format!("已创建任务：{}  {}", t.id, t.title)],
                     data: json!(t),
@@ -478,7 +480,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             let parent = p.value("--parent").map(|s| s.to_string());
             // 未指定优先级时用 Normal，与老 `task` 命令保持一致
             let priority = priority.unwrap_or(TaskPriority::Normal);
-            match core.create_task(list, title, String::new(), priority, due, None, parent) {
+            match core.write_as(&ctx).create_task(list, title, String::new(), priority, due, None, parent) {
                 Ok(t) => Outcome::Data {
                     text: vec![format!("已创建任务：{}  {}", t.id, t.title)],
                     data: json!(t),
@@ -498,7 +500,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 return Outcome::Usage("task-done 需要任务 id".into());
             };
             let done = !p.flag("--undo");
-            match core.set_task_done(&id, done) {
+            match core.write_as(&ctx).set_task_done(&id, done) {
                 Ok(t) => Outcome::Data {
                     text: vec![format!(
                         "已{}：{}  {}",
@@ -536,7 +538,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     "task-update 至少要改一项：--title / --priority / --due / --clear-due".into(),
                 );
             }
-            match core.update_task(
+            match core.write_as(&ctx).update_task(
                 &id,
                 None,
                 title,
@@ -570,7 +572,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                     "task-rm 会连同子任务一起不可逆删除（{id}）；确认请加 --yes"
                 ));
             }
-            match core.delete_task(&id) {
+            match core.write_as(&ctx).delete_task(&id) {
                 Ok(()) => Outcome::Data {
                     text: vec![format!("已删除任务：{id}")],
                     data: json!({"deleted": id}),
@@ -592,7 +594,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             if name.trim().is_empty() {
                 return Outcome::Usage("list-add 需要清单名".into());
             }
-            match core.create_task_list(name, None) {
+            match core.write_as(&ctx).create_task_list(name, None) {
                 Ok(l) => Outcome::Data {
                     text: vec![format!("已创建清单：{}  {}", l.id, l.name)],
                     data: json!(l),
@@ -612,7 +614,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
                 return Outcome::Usage("list-rename 需要 <id> <新名字>".into());
             }
             let (id, name) = (p.pos[0].clone(), p.pos[1..].join(" "));
-            match core.rename_task_list(&id, name) {
+            match core.write_as(&ctx).rename_task_list(&id, name) {
                 Ok(l) => Outcome::Data {
                     text: vec![format!("已重命名清单：{}  {}", l.id, l.name)],
                     data: json!(l),
@@ -634,7 +636,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool) -> Outcome {
             if !p.flag("--yes") {
                 return Outcome::Usage(format!("list-rm 会删除清单内的任务；确认请加 --yes"));
             }
-            match core.delete_task_list(&id) {
+            match core.write_as(&ctx).delete_task_list(&id) {
                 Ok(()) => Outcome::Data {
                     text: vec![format!("已删除清单：{id}")],
                     data: json!({"deleted": id}),
@@ -906,7 +908,7 @@ fn kind_label(kind: core_note::SearchKind) -> &'static str {
     }
 }
 
-fn print_all(core: &NoteCore) {
+fn print_all(core: ReadView<'_>) {
     for notebook in core.notebooks() {
         println!("📓 {}", notebook.name);
         for folder in core.child_folders(&notebook.id, None) {
@@ -921,7 +923,7 @@ fn print_all(core: &NoteCore) {
 /// 按清单分组打印任务树；`only` 为清单 id 时只看该清单。
 ///
 /// `filter` 默认全放行 —— 不加任何开关时，输出与加 `--json` 之前逐字一致。
-fn print_tasks(core: &NoteCore, only: Option<&str>, filter: &TaskFilter) {
+fn print_tasks(core: ReadView<'_>, only: Option<&str>, filter: &TaskFilter) {
     let lists: Vec<_> = core
         .task_lists()
         .into_iter()
@@ -951,7 +953,7 @@ fn print_tasks(core: &NoteCore, only: Option<&str>, filter: &TaskFilter) {
 }
 
 fn print_task_tree(
-    core: &NoteCore,
+    core: ReadView<'_>,
     list_id: &str,
     parent: Option<&str>,
     depth: usize,
@@ -983,7 +985,7 @@ fn print_task_tree(
     }
 }
 
-fn count_open(core: &NoteCore, list_id: &str, parent: Option<&str>, filter: &TaskFilter) -> usize {
+fn count_open(core: ReadView<'_>, list_id: &str, parent: Option<&str>, filter: &TaskFilter) -> usize {
     core.tasks(Some(list_id.to_string()), parent.map(|s| s.to_string()))
         .into_iter()
         .filter(|t| filter.keep(t))
@@ -992,7 +994,7 @@ fn count_open(core: &NoteCore, list_id: &str, parent: Option<&str>, filter: &Tas
 }
 
 /// 过滤后该清单下还剩多少条（含子孙）。用来判断「（空）」。
-fn count_matching(core: &NoteCore, list_id: &str, parent: Option<&str>, filter: &TaskFilter) -> usize {
+fn count_matching(core: ReadView<'_>, list_id: &str, parent: Option<&str>, filter: &TaskFilter) -> usize {
     core.tasks(Some(list_id.to_string()), parent.map(|s| s.to_string()))
         .into_iter()
         .filter(|t| filter.keep(t))
@@ -1003,8 +1005,8 @@ fn count_matching(core: &NoteCore, list_id: &str, parent: Option<&str>, filter: 
 /// `--json` 的扁平输出：整棵树按先序摊平，父子关系靠 `parent_id` 表达。
 ///
 /// 不给嵌套结构，是因为 agent 处理扁平数组不用递归；给了 `parent_id` 就够它自己还原层级。
-fn flat_tasks(core: &NoteCore, list_id: &str, filter: &TaskFilter) -> Vec<Task> {
-    fn walk(core: &NoteCore, list_id: &str, parent: Option<&str>, filter: &TaskFilter, out: &mut Vec<Task>) {
+fn flat_tasks(core: ReadView<'_>, list_id: &str, filter: &TaskFilter) -> Vec<Task> {
+    fn walk(core: ReadView<'_>, list_id: &str, parent: Option<&str>, filter: &TaskFilter, out: &mut Vec<Task>) {
         for t in core.tasks(Some(list_id.to_string()), parent.map(|s| s.to_string())) {
             if !filter.keep(&t) {
                 continue;
@@ -1020,7 +1022,7 @@ fn flat_tasks(core: &NoteCore, list_id: &str, filter: &TaskFilter) -> Vec<Task> 
 }
 
 /// `--json --tree` 的嵌套输出。
-fn task_subtree(core: &NoteCore, list_id: &str, parent: Option<&str>, filter: &TaskFilter) -> Vec<Value> {
+fn task_subtree(core: ReadView<'_>, list_id: &str, parent: Option<&str>, filter: &TaskFilter) -> Vec<Value> {
     core.tasks(Some(list_id.to_string()), parent.map(|s| s.to_string()))
         .into_iter()
         .filter(|t| filter.keep(t))

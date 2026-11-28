@@ -277,6 +277,11 @@ fn map<T>(r: core::CoreResult<T>) -> Res<T> {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct NoteApp {
     inner: Mutex<core::NoteCore>,
+    /// 本端的主体身份。批 1 的接口占位：票机制落地后由 Dart 侧传入并验签。
+    ///
+    /// `NoteCore` 的业务方法已降 `pub(crate)`，只能经 `read_as` / `write_as` 调到，
+    /// 所以「忘带票」在这里是编译错误，不是运行时错误。
+    ctx: core::AuthContext,
 }
 
 impl NoteApp {
@@ -286,6 +291,7 @@ impl NoteApp {
         let core = map(core::NoteCore::open(PathBuf::from(path)))?;
         Ok(NoteApp {
             inner: Mutex::new(core),
+            ctx: core::AuthContext::local(),
         })
     }
 
@@ -303,28 +309,29 @@ impl NoteApp {
 
     // ---- 笔记本 ----
     pub fn notebooks(&self) -> Vec<NotebookDto> {
-        self.with(|c| c.notebooks().into_iter().map(Into::into).collect())
+        self.with(|c| c.read_as(&self.ctx).notebooks().into_iter().map(Into::into).collect())
     }
 
     pub fn notebook(&self, id: String) -> Option<NotebookDto> {
-        self.with(|c| c.notebook(id.as_str()).map(Into::into))
+        self.with(|c| c.read_as(&self.ctx).notebook(id.as_str()).map(Into::into))
     }
 
     pub fn create_notebook(&self, name: String, color: Option<String>) -> Res<NotebookDto> {
-        self.with_mut(|c| c.create_notebook(name, color)).map(Into::into)
+        self.with_mut(|c| c.write_as(&self.ctx).create_notebook(name, color)).map(Into::into)
     }
 
     pub fn rename_notebook(&self, id: String, name: String) -> Res<NotebookDto> {
-        self.with_mut(|c| c.rename_notebook(&id, name)).map(Into::into)
+        self.with_mut(|c| c.write_as(&self.ctx).rename_notebook(&id, name)).map(Into::into)
     }
 
     pub fn delete_notebook(&self, id: String) -> Res<()> {
-        self.with_mut(|c| c.delete_notebook(&id))
+        self.with_mut(|c| c.write_as(&self.ctx).delete_notebook(&id))
     }
 
     // ---- 文件夹 ----
     pub fn child_folders(&self, notebook_id: String, parent_id: Option<String>) -> Vec<FolderDto> {
         self.with(|c| {
+            let c = c.read_as(&self.ctx);
             c.child_folders(&notebook_id, parent_id)
                 .into_iter()
                 .map(Into::into)
@@ -338,20 +345,20 @@ impl NoteApp {
         name: String,
         parent_id: Option<String>,
     ) -> Res<FolderDto> {
-        self.with_mut(|c| c.create_folder(&notebook_id, name, parent_id))
+        self.with_mut(|c| c.write_as(&self.ctx).create_folder(&notebook_id, name, parent_id))
             .map(Into::into)
     }
 
     pub fn rename_folder(&self, id: String, name: String) -> Res<FolderDto> {
-        self.with_mut(|c| c.rename_folder(&id, name)).map(Into::into)
+        self.with_mut(|c| c.write_as(&self.ctx).rename_folder(&id, name)).map(Into::into)
     }
 
     pub fn delete_folder(&self, id: String, recursive: bool) -> Res<()> {
-        self.with_mut(|c| c.delete_folder(&id, recursive))
+        self.with_mut(|c| c.write_as(&self.ctx).delete_folder(&id, recursive))
     }
 
     pub fn folder_depth(&self, id: String) -> u32 {
-        self.with(|c| c.folder_depth(&id))
+        self.with(|c| c.read_as(&self.ctx).folder_depth(&id))
     }
 
     // ---- 文档 ----
@@ -361,6 +368,7 @@ impl NoteApp {
         folder_id: Option<String>,
     ) -> Vec<DocumentDto> {
         self.with(|c| {
+            let c = c.read_as(&self.ctx);
             c.documents_in_folder(&notebook_id, folder_id)
                 .into_iter()
                 .map(Into::into)
@@ -369,7 +377,7 @@ impl NoteApp {
     }
 
     pub fn document(&self, id: String) -> Option<DocumentDto> {
-        self.with(|c| c.document(&id).map(Into::into))
+        self.with(|c| c.read_as(&self.ctx).document(&id).map(Into::into))
     }
 
     pub fn create_document(
@@ -379,61 +387,62 @@ impl NoteApp {
         content: String,
         folder_id: Option<String>,
     ) -> Res<DocumentDto> {
-        self.with_mut(|c| c.create_document(&notebook_id, title, content, folder_id))
+        self.with_mut(|c| c.write_as(&self.ctx).create_document(&notebook_id, title, content, folder_id))
             .map(Into::into)
     }
 
     pub fn update_document_content(&self, id: String, content: String) -> Res<DocumentDto> {
-        self.with_mut(|c| c.update_document_content(&id, content))
+        self.with_mut(|c| c.write_as(&self.ctx).update_document_content(&id, content))
             .map(Into::into)
     }
 
     pub fn rename_document(&self, id: String, title: String) -> Res<DocumentDto> {
-        self.with_mut(|c| c.rename_document(&id, title)).map(Into::into)
+        self.with_mut(|c| c.write_as(&self.ctx).rename_document(&id, title)).map(Into::into)
     }
 
     pub fn toggle_favorite(&self, id: String) -> Res<DocumentDto> {
-        self.with_mut(|c| c.toggle_favorite(&id)).map(Into::into)
+        self.with_mut(|c| c.write_as(&self.ctx).toggle_favorite(&id)).map(Into::into)
     }
 
     pub fn move_document(&self, id: String, folder_id: Option<String>) -> Res<DocumentDto> {
-        self.with_mut(|c| c.move_document(&id, folder_id)).map(Into::into)
+        self.with_mut(|c| c.write_as(&self.ctx).move_document(&id, folder_id)).map(Into::into)
     }
 
     pub fn delete_document(&self, id: String) -> Res<()> {
-        self.with_mut(|c| c.delete_document(&id))
+        self.with_mut(|c| c.write_as(&self.ctx).delete_document(&id))
     }
 
     pub fn favorites(&self) -> Vec<DocumentDto> {
-        self.with(|c| c.favorites().into_iter().map(Into::into).collect())
+        self.with(|c| c.read_as(&self.ctx).favorites().into_iter().map(Into::into).collect())
     }
 
     pub fn recent_documents(&self, limit: u32) -> Vec<DocumentDto> {
-        self.with(|c| c.recent_documents(limit).into_iter().map(Into::into).collect())
+        self.with(|c| c.read_as(&self.ctx).recent_documents(limit).into_iter().map(Into::into).collect())
     }
 
     // ---- 任务清单 ----
     pub fn task_lists(&self) -> Vec<TaskListDto> {
-        self.with(|c| c.task_lists().into_iter().map(Into::into).collect())
+        self.with(|c| c.read_as(&self.ctx).task_lists().into_iter().map(Into::into).collect())
     }
 
     pub fn create_task_list(&self, name: String, color: Option<String>) -> Res<TaskListDto> {
-        self.with_mut(|c| c.create_task_list(name, color))
+        self.with_mut(|c| c.write_as(&self.ctx).create_task_list(name, color))
             .map(Into::into)
     }
 
     pub fn rename_task_list(&self, id: String, name: String) -> Res<TaskListDto> {
-        self.with_mut(|c| c.rename_task_list(&id, name))
+        self.with_mut(|c| c.write_as(&self.ctx).rename_task_list(&id, name))
             .map(Into::into)
     }
 
     pub fn delete_task_list(&self, id: String) -> Res<()> {
-        self.with_mut(|c| c.delete_task_list(&id))
+        self.with_mut(|c| c.write_as(&self.ctx).delete_task_list(&id))
     }
 
     // ---- 待办 ----
     pub fn tasks(&self, list_id: Option<String>, parent_id: Option<String>) -> Vec<TaskDto> {
         self.with(|c| {
+            let c = c.read_as(&self.ctx);
             c.tasks(list_id, parent_id)
                 .into_iter()
                 .map(Into::into)
@@ -453,13 +462,14 @@ impl NoteApp {
         parent_id: Option<String>,
     ) -> Res<TaskDto> {
         self.with_mut(|c| {
+            let mut c = c.write_as(&self.ctx);
             c.create_task(list_id, title, note, priority.into(), due_at, reminder_at, parent_id)
         })
         .map(Into::into)
     }
 
     pub fn set_task_done(&self, id: String, done: bool) -> Res<TaskDto> {
-        self.with_mut(|c| c.set_task_done(&id, done)).map(Into::into)
+        self.with_mut(|c| c.write_as(&self.ctx).set_task_done(&id, done)).map(Into::into)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -476,6 +486,7 @@ impl NoteApp {
         clear_reminder: bool,
     ) -> Res<TaskDto> {
         self.with_mut(|c| {
+            let mut c = c.write_as(&self.ctx);
             c.update_task(
                 &id,
                 list_id,
@@ -492,7 +503,7 @@ impl NoteApp {
     }
 
     pub fn delete_task(&self, id: String) -> Res<()> {
-        self.with_mut(|c| c.delete_task(&id))
+        self.with_mut(|c| c.write_as(&self.ctx).delete_task(&id))
     }
 
     // ---- 搜索 / 统计 ----
@@ -500,6 +511,7 @@ impl NoteApp {
     #[flutter_rust_bridge::frb(sync)]
     pub fn search(&self, query: String, notebook_id: Option<String>) -> Vec<SearchHitDto> {
         self.with(|c| {
+            let c = c.read_as(&self.ctx);
             c.search(query, notebook_id)
                 .into_iter()
                 .map(Into::into)
@@ -508,17 +520,22 @@ impl NoteApp {
     }
 
     pub fn stats(&self) -> CoreStatsDto {
-        self.with(|c| c.stats()).into()
+        self.with(|c| c.read_as(&self.ctx).stats()).into()
     }
 
     /// 全量快照。Dart 侧只在写操作后调用一次，然后本地缓存。
     pub fn snapshot(&self) -> SnapshotDto {
-        self.with(|c| SnapshotDto {
-            notebooks: c.notebooks().into_iter().map(Into::into).collect(),
-            folders: c.store().folders.clone().into_iter().map(Into::into).collect(),
-            documents: c.store().documents.clone().into_iter().map(Into::into).collect(),
-            task_lists: c.task_lists().into_iter().map(Into::into).collect(),
-            tasks: c.store().tasks.clone().into_iter().map(Into::into).collect(),
+        self.with(|c| {
+            // 这里要同时用业务方法（须带票）和 `store()`（辅助方法，仍在 NoteCore 上），
+            // 所以不能 shadow 掉 `c`，另起一个名字。
+            let v = c.read_as(&self.ctx);
+            SnapshotDto {
+                notebooks: v.notebooks().into_iter().map(Into::into).collect(),
+                folders: c.store().folders.clone().into_iter().map(Into::into).collect(),
+                documents: c.store().documents.clone().into_iter().map(Into::into).collect(),
+                task_lists: v.task_lists().into_iter().map(Into::into).collect(),
+                tasks: c.store().tasks.clone().into_iter().map(Into::into).collect(),
+            }
         })
     }
 }

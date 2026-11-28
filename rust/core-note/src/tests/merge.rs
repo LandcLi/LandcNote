@@ -7,7 +7,7 @@
 //! - `merge_stores` 的语义（字段级、冲突裁决、删除优先、双方新增）
 //! - 两个 `NoteCore` 交替写的端到端行为（含锁）
 
-use core_note::{persist, Document, NoteCore, NoteStore};
+use crate::{persist, Document, NoteCore, NoteStore};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -72,7 +72,7 @@ fn field_level_merge_keeps_both_sides() {
     let disk = store_with(vec![doc("d1", "磁盘新标题", "旧正文", 150)]);
 
     let (merged, report) =
-        core_note::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
+        crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
     assert_eq!(title_of(&merged, "d1").as_deref(), Some("磁盘新标题"));
@@ -89,7 +89,7 @@ fn conflicting_field_takes_later_updated_at() {
     let disk = store_with(vec![doc("d1", "磁盘改的", "正文", 300)]);
 
     let (merged, report) =
-        core_note::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
+        crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
     assert_eq!(
@@ -111,7 +111,7 @@ fn local_wins_when_local_is_newer() {
     let disk = store_with(vec![doc("d1", "磁盘改的", "正文", 300)]);
 
     let (merged, report) =
-        core_note::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
+        crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
     assert_eq!(title_of(&merged, "d1").as_deref(), Some("本地改的"));
@@ -132,7 +132,7 @@ fn remote_delete_wins_over_local_edit() {
     let disk = store_with(vec![doc("d2", "留着", "", 100)]);
 
     let (merged, report) =
-        core_note::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
+        crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
     assert!(
@@ -152,7 +152,7 @@ fn local_delete_wins_over_remote_edit() {
     let disk = store_with(vec![doc("d1", "磁盘改了", "正文", 200)]);
 
     let (merged, report) =
-        core_note::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
+        crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
     assert!(merged.documents.is_empty(), "本地删除优先，磁盘的修改不复活它");
@@ -168,7 +168,7 @@ fn both_sides_additions_survive() {
     let disk = store_with(vec![doc("r1", "磁盘加的", "", 200)]);
 
     let (merged, report) =
-        core_note::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
+        crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
     assert!(title_of(&merged, "l1").is_some());

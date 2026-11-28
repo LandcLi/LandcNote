@@ -15,6 +15,8 @@ use tauri::{Manager, State};
 struct AppState {
     core: Mutex<NoteCore>,
     db_path: PathBuf,
+    /// 本端主体身份。批 1 的接口占位：票机制落地后由前端传入并验签。
+    ctx: core_note::AuthContext,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -33,7 +35,7 @@ fn lock<'a>(state: &'a State<'_, AppState>) -> CmdResult<std::sync::MutexGuard<'
 
 #[tauri::command]
 fn list_notebooks(state: State<'_, AppState>) -> CmdResult<Vec<Notebook>> {
-    Ok(lock(&state)?.notebooks())
+    Ok(lock(&state)?.read_as(&state.ctx).notebooks())
 }
 
 #[tauri::command]
@@ -42,7 +44,7 @@ fn list_folders(
     notebook_id: String,
     parent_id: Option<String>,
 ) -> CmdResult<Vec<Folder>> {
-    Ok(lock(&state)?.child_folders(&notebook_id, parent_id))
+    Ok(lock(&state)?.read_as(&state.ctx).child_folders(&notebook_id, parent_id))
 }
 
 #[tauri::command]
@@ -51,17 +53,17 @@ fn list_documents(
     notebook_id: String,
     folder_id: Option<String>,
 ) -> CmdResult<Vec<Document>> {
-    Ok(lock(&state)?.documents_in_folder(&notebook_id, folder_id))
+    Ok(lock(&state)?.read_as(&state.ctx).documents_in_folder(&notebook_id, folder_id))
 }
 
 #[tauri::command]
 fn get_document(state: State<'_, AppState>, id: String) -> CmdResult<Option<Document>> {
-    Ok(lock(&state)?.document(&id))
+    Ok(lock(&state)?.read_as(&state.ctx).document(&id))
 }
 
 #[tauri::command]
 fn create_notebook(state: State<'_, AppState>, name: String) -> CmdResult<Notebook> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .create_notebook(name, None)
         .map_err(|e| e.to_string())
 }
@@ -73,26 +75,26 @@ fn create_document(
     title: String,
     folder_id: Option<String>,
 ) -> CmdResult<Document> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .create_document(&notebook_id, title, String::new(), folder_id)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn save_document(state: State<'_, AppState>, id: String, content: String) -> CmdResult<Document> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .update_document_content(&id, content)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn delete_document(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    lock(&state)?.delete_document(&id).map_err(|e| e.to_string())
+    lock(&state)?.write_as(&state.ctx).delete_document(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn search(state: State<'_, AppState>, query: String) -> CmdResult<Vec<core_note::SearchHit>> {
-    Ok(lock(&state)?.search(query, None))
+    Ok(lock(&state)?.read_as(&state.ctx).search(query, None))
 }
 
 // ---------- 待办 ----------
@@ -101,12 +103,12 @@ fn search(state: State<'_, AppState>, query: String) -> CmdResult<Vec<core_note:
 
 #[tauri::command]
 fn list_task_lists(state: State<'_, AppState>) -> CmdResult<Vec<core_note::TaskList>> {
-    Ok(lock(&state)?.task_lists())
+    Ok(lock(&state)?.read_as(&state.ctx).task_lists())
 }
 
 #[tauri::command]
 fn create_task_list(state: State<'_, AppState>, name: String) -> CmdResult<core_note::TaskList> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .create_task_list(name, None)
         .map_err(|e| e.to_string())
 }
@@ -117,14 +119,14 @@ fn rename_task_list(
     id: String,
     name: String,
 ) -> CmdResult<core_note::TaskList> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .rename_task_list(&id, name)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn delete_task_list(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .delete_task_list(&id)
         .map_err(|e| e.to_string())
 }
@@ -136,7 +138,7 @@ fn list_tasks(
     list_id: Option<String>,
     parent_id: Option<String>,
 ) -> CmdResult<Vec<Task>> {
-    Ok(lock(&state)?.tasks(list_id, parent_id))
+    Ok(lock(&state)?.read_as(&state.ctx).tasks(list_id, parent_id))
 }
 
 #[tauri::command]
@@ -150,14 +152,14 @@ fn create_task(
     due_at: Option<i64>,
     parent_id: Option<String>,
 ) -> CmdResult<Task> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .create_task(list_id, title, note, priority, due_at, None, parent_id)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_task_done(state: State<'_, AppState>, id: String, done: bool) -> CmdResult<Task> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .set_task_done(&id, done)
         .map_err(|e| e.to_string())
 }
@@ -173,19 +175,19 @@ fn update_task(
     due_at: Option<i64>,
     clear_due: bool,
 ) -> CmdResult<Task> {
-    lock(&state)?
+    lock(&state)?.write_as(&state.ctx)
         .update_task(&id, None, title, note, priority, due_at, clear_due, None, false)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn delete_task(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    lock(&state)?.delete_task(&id).map_err(|e| e.to_string())
+    lock(&state)?.write_as(&state.ctx).delete_task(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn stats(state: State<'_, AppState>) -> CmdResult<core_note::CoreStats> {
-    Ok(lock(&state)?.stats())
+    Ok(lock(&state)?.read_as(&state.ctx).stats())
 }
 
 #[tauri::command]
@@ -206,6 +208,7 @@ fn main() {
             app.manage(AppState {
                 core: Mutex::new(core),
                 db_path,
+                ctx: core_note::AuthContext::local(),
             });
             Ok(())
         })

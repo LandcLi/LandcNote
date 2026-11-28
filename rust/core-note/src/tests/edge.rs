@@ -6,7 +6,7 @@
 //!
 //! 判据统一为「不 panic、不静默丢数据、给出可读错误」。
 
-use core_note::{persist, auto_title, strip_html, NoteCore, NoteStore, Task, TaskList, TaskPriority};
+use crate::{persist, auto_title, strip_html, NoteCore, NoteStore, Task, TaskList, TaskPriority};
 use std::path::PathBuf;
 
 fn temp_path(name: &str) -> PathBuf {

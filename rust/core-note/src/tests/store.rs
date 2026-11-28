@@ -1,4 +1,4 @@
-use core_note::{persist, Document, NoteCore, NoteStore, TaskPriority};
+use crate::{persist, Document, NoteCore, NoteStore, TaskPriority};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let mut p = std::env::temp_dir();
@@ -105,7 +105,7 @@ fn search_hits_title_and_body() {
     assert_eq!(scoped.len(), 1);
     assert!(matches!(
         scoped[0].kind,
-        core_note::SearchKind::Document
+        crate::SearchKind::Document
     ));
 }
 
