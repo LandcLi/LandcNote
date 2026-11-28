@@ -105,7 +105,8 @@ steps/
 .packages
 .pub-cache/
 .pub/
-pubspec.lock
+# pubspec.lock 不忽略：这是应用，不是库。CI 的 `flutter pub get` 没有锁文件就会
+# 解析当时的最新版本，本地绿、CI 红最常见的成因就是这个（见 03-now.md N0.2）。
 
 # Flutter build
 build/
