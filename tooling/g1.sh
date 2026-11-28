@@ -481,8 +481,18 @@ else
   cp "$DB1" "$PHONE0"
   SAFE_TO_PUSH=1
 
+  # 读库只用一条命令：`lists`。2026-11-28 逐字核对过，实现分支与
+  # test/g1-device 上的 CLI 都有这个命令（旧版还有 stats），所以脚本跟着
+  # 测试分支走也能跑。
+  #
+  # **不要写成「lists 失败就试 list/tasks」的重试**：CLI 打开解析不了的库时会
+  # 先把它另存成 .corrupt、再建一个空库（见下面的刹车注释）。第一次尝试已经把
+  # 文件换成了空库，第二次重试就会在那个空库上「成功」—— 护栏当场失效，
+  # 自检场景 5 抓到过（库被改写、还推出了空库）。
   if "$CLI" --db "$PHONE0" lists >"$OUT/evidence-V16-lists.txt" 2>&1; then
-    ok "V16-CLI 读手机库" "$("$CLI" --db "$PHONE0" stats 2>&1 | tr -d '\r' | head -1)"
+    DETAIL="$("$CLI" --db "$PHONE0" stats 2>&1 | tr -d '\r' | head -1)"
+    [ -n "$DETAIL" ] || DETAIL="（这版 CLI 没有 stats）"
+    ok "V16-CLI 读手机库" "$DETAIL"
   else
     bad "V16-CLI 读手机库" "note-cli 读这份库失败：$(tail -2 "$OUT/evidence-V16-lists.txt" | tr '\n' ' ')"
     # 这里必须刹车，理由实测过：CLI 遇到解析不了的库不是报错退出，而是
