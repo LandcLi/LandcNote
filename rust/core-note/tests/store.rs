@@ -1,4 +1,4 @@
-use core_note::{persist, NoteCore, NoteStore, TaskPriority};
+use core_note::{persist, Document, NoteCore, NoteStore, TaskPriority};
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     let mut p = std::env::temp_dir();
@@ -107,6 +107,55 @@ fn search_hits_title_and_body() {
         scoped[0].kind,
         core_note::SearchKind::Document
     ));
+}
+
+/// 造一个指定 updated_at 的文档，用来精确控制排序输入。
+fn doc_with(id: &str, title: &str, updated_at: i64, is_favorite: bool) -> Document {
+    Document {
+        id: id.to_string(),
+        notebook_id: "nb_default".to_string(),
+        folder_id: None,
+        title: title.to_string(),
+        content: String::new(),
+        is_favorite,
+        sort_order: 0,
+        created_at: 1,
+        updated_at,
+    }
+}
+
+/// 判据 V06：收藏要生效、最近文档要出现该笔记。
+///
+/// 此前 `recent_documents` 与 `favorites` **零覆盖** —— 它们只有「按 updated_at
+/// 倒序 + take(limit)」两行，看着不会错，但排序方向反了、limit 没截断，
+/// 都只会表现为「最近文档列表看着怪」，不会报错。
+#[test]
+fn recent_documents_and_favorites_order_by_updated_at_desc() {
+    let path = temp_path("recent_order");
+    let mut store = NoteStore::bootstrap();
+    // 故意不按时间顺序放入，证明排序真的在看 updated_at 而不是插入序
+    store.documents = vec![
+        doc_with("d_old", "旧", 1_000, true),
+        doc_with("d_new", "新", 3_000, true),
+        doc_with("d_mid", "中", 2_000, false),
+    ];
+    persist::save(&path, &store).unwrap();
+
+    let core = NoteCore::open(&path).unwrap();
+    let recent = core.recent_documents(10);
+    let ids: Vec<&str> = recent.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(ids, vec!["d_new", "d_mid", "d_old"], "按 updated_at 倒序");
+
+    // limit 必须真的截断：判据里 UI 只取前 5 条
+    let top1 = core.recent_documents(1);
+    assert_eq!(top1.len(), 1, "limit 要生效");
+    assert_eq!(top1[0].id, "d_new");
+
+    let favorite_docs = core.favorites();
+    let favs: Vec<&str> = favorite_docs.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(favs, vec!["d_new", "d_old"], "只含收藏项，且同样倒序");
+
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]

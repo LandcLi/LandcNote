@@ -157,7 +157,14 @@ fn task_depth_limit_is_three_and_message_is_readable() {
         .create_task(None, "四".into(), String::new(), TaskPriority::Normal, None, None, Some(t3.id.clone()))
         .err()
         .expect("第 4 层必须被拒绝");
-    assert!(err.to_string().contains("最大层级限制"), "错误信息要能给人看：{err}");
+    // 判据 V09 要求显示「（4层）」：限制是 3 层父链，被拒的是第 4 层。
+    // 这个 +1 在 store.rs 里是手写的，且与 folder 侧写法不同（那边不加），
+    // 必须有断言把两边的差异钉住，否则改常量时文案会静默错位。
+    assert_eq!(
+        err.to_string(),
+        "参数错误：已达到最大层级限制（4层）",
+        "错误信息会被 UI 原样显示，层数不能与 folder 侧混同"
+    );
 }
 
 #[test]
@@ -171,7 +178,13 @@ fn folder_depth_limit_is_three() {
         .create_folder(&nb, "四".into(), Some(f3.id.clone()))
         .err()
         .expect("第 4 层文件夹必须被拒绝");
-    assert!(err.to_string().contains("最大层级限制"));
+    // 判据 V05 要求 UI **原样显示** core 的这句话，所以逐字锁住而不是 contains。
+    // 此前只断言 contains("最大层级限制")，层数写错（3 写成 4）测试照样绿。
+    assert_eq!(
+        err.to_string(),
+        "参数错误：已达到最大层级限制（3层）",
+        "文案会被 UI 直接展示给用户"
+    );
 }
 
 // ---------- 空标题 / 不存在的 id ----------

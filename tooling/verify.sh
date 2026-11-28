@@ -15,8 +15,14 @@
 # 成功/失败两态，那么「本机跑不了的检查」就会被悄悄算成通过。2 就是那个
 # 「我没验，别说我验了」的出口。
 #
+# 四步：Rust 测试 / Flutter 静态检查 / Flutter 测试（L2）/ 出包 ABI 校验。
+#
 # 与 CI（.github/workflows/ci.yml）的关系：
-#   CI 跑第 1、2 项（Linux 上很快）；第 3 项只能在本机跑，因为要有一个真出过的包。
+#   CI 跑第 1、2 项（Linux 上很快）；第 3 项要一个可加载的 native 库、
+#   第 4 项要一个真出过的包，都只能在本机跑。
+#
+# 注意第 3 项：`flutter test` 全 skip 时退出码是 0，所以脚本解析 `+N ~M` 计数，
+# 有 skip 就归「未覆盖」而不是「通过」。
 #
 # 本机限制（2026-11-28 实测，有证据）：`flutter analyze` 会打印
 # "Analyzing LandcNote..." 与 analysis server 的 LSP 握手结果之后再无输出，
@@ -103,7 +109,73 @@ else
   fi
 fi
 
-# ---------- 3. 出包 ABI 校验 ----------
+# ---------- 3. Flutter 测试（L2：真实 core + UI 层） ----------
+# 这一层是 V12（Urgent 并入 high）、V13（逾期标红）等判据的本机出口。
+#
+# **不能只看退出码**：`flutter test` 在「全部 skip」时退出码是 0，输出
+#   "00:00 +0 ~2: All tests skipped."
+# 也就是说「L2 根本没跑」在外层看来等于「通过」—— 与本脚本反对的假绿同源。
+# 所以必须解析 `+N ~M` 里的 skip 计数，有任何 skip 就归入「未覆盖」。
+#
+# L2 依赖 note_ffi 动态库；缺库时测试自身会 skip（这是对的，CI 上不该红），
+# 所以这里先尝试增量构建一次，构建不出来才退回「未覆盖」。
+heading "Flutter 测试（L2：真实 core + UI 层）"
+TEST_TIMEOUT="${VERIFY_TEST_TIMEOUT:-300}"
+cd "$REPO_ROOT" || exit 1
+
+if [ ! -f "$REPO_ROOT/.dart_tool/package_config.json" ]; then
+  echo "    没有 .dart_tool/package_config.json，依赖未解析"
+  echo "    先跑：flutter pub get（本机代理会 502，需 --offline 或走镜像）"
+  UNCOVERED+=("Flutter 测试（依赖未解析）")
+else
+  # note_ffi 是 cdylib，`cargo test` 不产出它，要单独 build。
+  NATIVE=""
+  for cand in "$REPO_ROOT/rust/target/debug/note_ffi.dll" "$REPO_ROOT/rust/target/debug/libnote_ffi.so"; do
+    [ -f "$cand" ] && NATIVE="$cand" && break
+  done
+  if [ -z "$NATIVE" ]; then
+    echo "    note_ffi 动态库不存在，尝试增量构建（L2 需要它才能连上真实 core）…"
+    BUILT="$(cd "$REPO_ROOT/rust" && cargo build -p note_ffi 2>&1)"
+    BRC=$?
+    if [ "$BRC" -ne 0 ]; then
+      printf '%s\n' "$BUILT" | tail -8
+      echo "    构建失败：L2 将整体跳过（Rust 侧问题应已在上一步暴露）"
+    fi
+    for cand in "$REPO_ROOT/rust/target/debug/note_ffi.dll" "$REPO_ROOT/rust/target/debug/libnote_ffi.so"; do
+      [ -f "$cand" ] && NATIVE="$cand" && break
+    done
+  fi
+
+  OUT="$(timeout "$TEST_TIMEOUT" flutter test --no-pub 2>&1)"
+  RC=$?
+  printf '%s\n' "$OUT" | grep -E '^[0-9]{2}:[0-9]{2} ' | tail -6
+  printf '%s\n' "$OUT" | grep -vE '^[0-9]{2}:[0-9]{2} ' | tail -6
+
+  if [ "$RC" -eq 124 ]; then
+    FAIL+=("Flutter 测试（${TEST_TIMEOUT}s 超时）")
+  elif [ "$RC" -ne 0 ]; then
+    FAIL+=("Flutter 测试")
+  else
+    # 取最后一行形如 "00:09 +8: All tests passed!" / "00:00 +0 ~2: All tests skipped."
+    SUMMARY="$(printf '%s\n' "$OUT" | grep -E '^[0-9]{2}:[0-9]{2} ' | tail -1)"
+    PASSED_N="$(printf '%s' "$SUMMARY" | sed -n 's/.*+\([0-9]\+\)\( ~[0-9]\+\)\?:.*/\1/p')"
+    SKIP_N="$(printf '%s' "$SUMMARY" | sed -n 's/.* ~\([0-9]\+\):.*/\1/p')"
+    PASSED_N="${PASSED_N:-0}"
+    SKIP_N="${SKIP_N:-0}"
+    if [ "$SKIP_N" -gt 0 ]; then
+      # 有 skip 就说明 L2 没全跑，无论通过多少条都不算「覆盖」。
+      UNCOVERED+=("Flutter 测试（${PASSED_N} 条通过、${SKIP_N} 条跳过，L2 未全跑）")
+      if [ -z "$NATIVE" ]; then
+        NOTES+=("L2 跳过是因为缺 note_ffi 动态库；先 cargo build -p note_ffi")
+      fi
+    else
+      echo "    ${PASSED_N} 条通过，无跳过"
+      PASS+=("Flutter 测试（${PASSED_N} 条）")
+    fi
+  fi
+fi
+
+# ---------- 4. 出包 ABI 校验 ----------
 # 目的：arm64 与 x86_64 各自都必须带 Rust 库；armeabi-v7a 必须不出现
 # （cargokit 把 libnote_ffi.so 直接写进 jniLibs，flutter 的 --target-platform 管不到它）。
 #
@@ -126,13 +198,19 @@ else
   echo "    构建：$MTIME"
   echo "    sha256：$SHA"
 
-  # 产物是否早于源码：只提示，不判失败（改注释也会命中，判失败会误伤）。
-  NEWER="$(find "$REPO_ROOT/lib" "$REPO_ROOT/rust" -newer "$APK" \
-    \( -name '*.dart' -o -name '*.rs' \) 2>/dev/null | head -5)"
+  # 产物是否早于源码：只提示，不判失败。
+  # 只看真正参与 APK 构建的 src（tests/ 改一百遍也不影响包内容）。
+  # 判据是 mtime 而非内容，所以「改了又改回来」也会命中 —— 要下结论得看
+  # `git diff`，别只看这里列出的文件名。
+  NEWER="$(
+    find "$REPO_ROOT/lib" -name '*.dart' -newer "$APK" 2>/dev/null
+    find "$REPO_ROOT/rust" -path '*/src/*' -name '*.rs' -newer "$APK" 2>/dev/null
+  )"
+  NEWER="$(printf '%s\n' "$NEWER" | grep -v '^$' | head -5)"
   if [ -n "$NEWER" ]; then
-    echo "    注意：以下源码比这个包新，包可能不代表当前代码 ——"
+    echo "    注意：以下 src 文件的 mtime 比这个包新（不代表内容变过），请用 git diff 确认 ——"
     printf '%s\n' "$NEWER" | sed 's/^/      /'
-    NOTES+=("APK 早于部分源码，若要用它下结论请先确认是否需重出包")
+    NOTES+=("APK 早于部分 src 的 mtime；若要用它下结论，先 git diff 确认内容是否真变了")
   fi
 
   LIBS="$(unzip -l "$APK" 2>/dev/null | awk '/lib\/.*\.so$/ {print $4}')"
