@@ -136,10 +136,11 @@ pub fn merge_stores(
     let mut ctx = Ctx::default();
     let mut merged = merge_value(base, local, disk, Side::Local, "", &mut ctx);
 
-    // 这两个不是「内容」，不能按谁更新来取：合并后倒退会让迁移/序号复用出问题，一律取大值。
+    // 这不是「内容」，不能按谁更新来取：合并后倒退会让迁移版本号回退，一律取大值。
+    // （曾经这里还有 `next_seq`：它是 id 的计数器，2026-11-28 因为「跨实例会撞 id」
+    // 改成了 `毫秒_pid_进程内序号`，计数器不再落盘，这一行也随之删掉。）
     if let Value::Object(map) = &mut merged {
         take_max(map, "schema_version", local, disk);
-        take_max(map, "next_seq", local, disk);
     }
 
     let store: NoteStore = serde_json::from_value(merged)?;

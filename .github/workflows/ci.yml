@@ -30,6 +30,19 @@ jobs:
       - name: cargo test --workspace
         run: cargo test --workspace --locked
 
+      # 同一份测试，把时钟冻住再跑一遍：所有操作都发生在「同一毫秒」。
+      #
+      # 这个项目两次栽在同一件事上，两次都是本机绿、这里红：
+      # 1. 截止排序用 `due_at.unwrap_or(i64::MAX)` 当哨兵，「无截止」与真值打平后
+      #    靠 `updated_at` 决胜 —— 同一毫秒建的任务连这个也打平，顺序退回文件顺序；
+      # 2. 记录 id 是 `{毫秒}_{本实例序号}`，两个实例同一毫秒各建一条就撞 id，
+      #    合并层按 id 认记录，一条静默覆盖另一条。
+      # 这两条都不是「某个用例写坏了」，而是**同一类时序假设**：默认两次操作的时间戳
+      # 一定不同。单条用例很难覆盖这种时序，整进程冻结可以一次扫出这一类。
+      # 正常情况下它必须全绿；红了就说明又有人默认「时间戳会变」。
+      - name: cargo test（时钟冻结，模拟全同毫秒）
+        run: LANDCNOTE_FREEZE_NOW_MS=1764460000000 cargo test --workspace --locked
+
   flutter:
     name: Flutter 静态检查
     runs-on: ubuntu-latest

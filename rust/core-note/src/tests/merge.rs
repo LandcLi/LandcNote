@@ -212,6 +212,47 @@ fn two_instances_do_not_overwrite_each_other() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// CI 第二次红的根因：两个实例在同一毫秒各建一条，**id 撞了**。
+///
+/// `next_id` 原来是 `{毫秒}_{本实例的 next_seq}`：两个实例从同一份文件读到同一个
+/// `next_seq`，同一毫秒各建一条 → id 逐字相同 → 合并把它们当成**同一条记录**
+/// （`lmap.contains_key(id)` 命中 → 磁盘那条被 `continue` 跳过，`report.added = 0`），
+/// 于是一条静默覆盖另一条 —— 正是合并层要防的事故，却由 id 生成引入。
+///
+/// 本机两次写盘差 1 ms 所以这条路径从来没被走到。这里把时钟冻住，
+/// 「同一毫秒」在任何机器上都成立，且不依赖跑得多快。
+#[test]
+fn two_instances_creating_in_the_same_millisecond_do_not_collide() {
+    let path = temp_path("same_ms");
+    let (id_a, id_b, added, titles) = crate::store::with_frozen_now(1_764_460_000_000, || {
+        let mut a = NoteCore::open(&path).unwrap();
+        let nb = a.notebooks()[0].id.clone();
+        // b 在 A 写之前就打开了：它的内存快照里没有 A 那条
+        let mut b = NoteCore::open(&path).unwrap();
+
+        let da = a
+            .create_document(&nb, "A 写的".into(), "正文".into(), None)
+            .unwrap();
+        let db = b
+            .create_document(&nb, "B 写的".into(), "正文".into(), None)
+            .unwrap();
+        let added = b.last_merge_report().added;
+
+        let reloaded = NoteCore::open(&path).unwrap();
+        let titles: Vec<String> = reloaded
+            .documents_in_folder(&nb, None)
+            .into_iter()
+            .map(|d| d.title)
+            .collect();
+        (da.id, db.id, added, titles)
+    });
+
+    assert_ne!(id_a, id_b, "同一毫秒建的两条不能拿到同一个 id");
+    assert_eq!(added, 1, "B 落盘时应当把 A 的记录合并进来");
+    assert_eq!(titles.len(), 2, "两条笔记都得在：{titles:?}");
+    let _ = std::fs::remove_file(&path);
+}
+
 // ---------- 只读刷新 ----------
 
 #[test]

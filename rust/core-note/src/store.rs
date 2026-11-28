@@ -9,11 +9,67 @@ use crate::error::{CoreError, CoreResult};
 use crate::model::*;
 
 pub fn now_ms() -> i64 {
+    #[cfg(test)]
+    if let Some(frozen) = frozen_now() {
+        return frozen;
+    }
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+// 测试专用的时钟钩子。**只存在于 `cfg(test)`**，不进产物。
+//
+// 为什么需要它：这个项目已经两次栽在「本机绿、CI 红」上，两次的根因都是
+// 「两次操作在本机差 1 ms、在 CI 上同一毫秒」（排序键、id 生成）。这类 bug
+// 没法靠「多跑几次」证明修好了 —— 必须能把时钟按住，稳定复现同一个毫秒。
+//
+// 用 thread_local：`cargo test` 每个用例一个线程，互不干扰。
+thread_local! {
+    #[cfg(test)]
+    static FROZEN_NOW: std::cell::Cell<Option<i64>> = std::cell::Cell::new(None);
+}
+
+/// 测试里「现在几点」。两级：
+///
+/// 1. `with_frozen_now(..)` 按线程冻（一个用例一个线程，互不干扰）；
+/// 2. 环境变量 `LANDCNOTE_FREEZE_NOW_MS` 冻**整个进程**——用来模拟「所有操作
+///    都落在同一毫秒」的极端时序，排查「本机绿、快机器红」那类 bug：
+///
+///    ```text
+///    LANDCNOTE_FREEZE_NOW_MS=1764460000000 cargo test --workspace
+///    ```
+///
+///    这是**诊断模式**，不是日常门禁：正常情况下它应该全绿，红了就说明代码
+///    在某处默认「两次操作的时间戳一定不同」。
+#[cfg(test)]
+fn frozen_now() -> Option<i64> {
+    use std::sync::OnceLock;
+    static FROM_ENV: OnceLock<Option<i64>> = OnceLock::new();
+    if let Some(v) = FROZEN_NOW.with(|c| c.get()) {
+        return Some(v);
+    }
+    *FROM_ENV.get_or_init(|| {
+        std::env::var("LANDCNOTE_FREEZE_NOW_MS")
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+    })
+}
+
+/// 测试专用：把 [`now_ms`] 冻在 `ms` 上执行 `f`，结束（含 panic）后自动恢复。
+#[cfg(test)]
+pub(crate) fn with_frozen_now<T>(ms: i64, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<i64>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FROZEN_NOW.with(|c| c.set(self.0));
+        }
+    }
+    let prev = FROZEN_NOW.with(|c| c.replace(Some(ms)));
+    let _restore = Restore(prev);
+    f()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,8 +82,6 @@ pub struct NoteStore {
     #[serde(default)]
     pub task_lists: Vec<TaskList>,
     pub tasks: Vec<Task>,
-    #[serde(default)]
-    next_seq: u64,
 }
 
 impl Default for NoteStore {
@@ -39,7 +93,6 @@ impl Default for NoteStore {
             documents: Vec::new(),
             task_lists: Vec::new(),
             tasks: Vec::new(),
-            next_seq: 0,
         }
     }
 }
@@ -121,9 +174,23 @@ impl NoteStore {
             .unwrap_or_else(|| DEFAULT_TASK_LIST_ID.to_string())
     }
 
+    /// 生成记录 id：`{prefix}{毫秒}_{pid}_{进程内序号}`。
+    ///
+    /// **唯一性不能只靠「毫秒 + 本实例的计数器」。** 两个实例（桌面端 + CLI，
+    /// 或者测试里的两个 `NoteCore`）从同一份文件读到同一个计数器，在同一毫秒
+    /// 各建一条，就会拿到完全相同的 id；合并层按 id 认记录，于是后写的那条
+    /// 静默覆盖先写的 —— 正是合并层要防的事故，却由 id 生成引入。
+    /// 2026-11-28 CI 就是这么红的（`report.added = 0`，本机两次写盘差 1 ms 看不见）。
+    ///
+    /// 三个成分各管一件事：
+    /// - 毫秒：id 大致按时间递增，排查时能看出先后；
+    /// - `pid`：区分进程（CLI 与桌面端是两个进程）；
+    /// - 进程内全局序号：区分**同一个进程里的多个实例**，pid 管不了这一层。
     fn next_id(&mut self, prefix: &str) -> String {
-        self.next_seq += 1;
-        format!("{prefix}{}_{}", now_ms(), self.next_seq)
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static PROCESS_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = PROCESS_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+        format!("{prefix}{}_{}_{}", now_ms(), std::process::id(), seq)
     }
 
     // ---------- 笔记本 ----------
