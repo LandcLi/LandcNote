@@ -273,7 +273,47 @@ fn extreme_due_dates_do_not_overflow_sorting() {
     let tasks = core.tasks(None, None);
     assert_eq!(tasks.len(), 3);
     assert_eq!(tasks[0].title, "最早");
-    assert_eq!(tasks[2].title, "无截止", "无截止排在最后（按 i64::MAX 参与比较）");
+    // 这条曾经是**侥幸绿**：早先截止键写成 `due_at.unwrap_or(i64::MAX)`，
+    // 「无截止」与「截止在 i64::MAX」打平，靠 updated_at 决胜；本机每条都写一次
+    // 盘、时间戳差 1 ms 所以顺序碰巧对，CI（Linux/tmpfs，同一毫秒建完）就翻了。
+    // 现在截止键是 `(is_none, 值)`，「无截止」严格在最后，与时钟无关。
+    // 同时间戳的确定性复现见 no_due_sorts_last_even_when_timestamps_collide。
+    assert_eq!(tasks[2].title, "无截止", "无截止排在所有有截止的任务之后");
+}
+
+#[test]
+fn no_due_sorts_last_even_when_timestamps_collide() {
+    // CI（Linux，tmpfs）上连续 create_task 三条会在同一毫秒内写完，三条的
+    // updated_at 完全相同。此时若 due 键把「无截止」当成 i64::MAX，它就和真把
+    // 截止设在 i64::MAX 的任务在这个键上打平；往下唯一能决胜的 updated_at 也打平
+    // —— 顺序退回稳定排序的落盘顺序，「无截止」于是排到最后。
+    // 本机 Windows 每条都写一次盘、时间戳刚好差 1 ms，所以那条极端截止的用例
+    // 一直是**侥幸**绿的（CI 2026-11-28 实测：left "最晚" / right "无截止"）。
+    // 这里直接捏出三条同时间戳的任务复现 CI 的输入，不再依赖时钟粒度。
+    let mut store = NoteStore::bootstrap();
+    let now = 1_764_000_000_000i64;
+    let mk = |id: &str, title: &str, due: Option<i64>| Task {
+        id: id.into(),
+        list_id: "default".into(),
+        title: title.into(),
+        note: String::new(),
+        done: false,
+        completed_at: None,
+        reminder_at: None,
+        priority: TaskPriority::Normal,
+        due_at: due,
+        parent_id: None,
+        sort_order: 0,
+        created_at: now,
+        updated_at: now,
+    };
+    store.tasks.push(mk("t1", "无截止", None));
+    store.tasks.push(mk("t2", "最早", Some(i64::MIN)));
+    store.tasks.push(mk("t3", "最晚", Some(i64::MAX)));
+
+    let sorted = store.tasks_for(None);
+    let titles: Vec<&str> = sorted.iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(titles, vec!["最早", "最晚", "无截止"], "时间戳全打平时顺序也必须确定");
 }
 
 #[test]

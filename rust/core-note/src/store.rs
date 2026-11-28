@@ -757,6 +757,14 @@ impl NoteStore {
         self.filter_tasks(Some(list_id), parent_id)
     }
 
+    /// 排序用的截止时间键：`(是否没有截止, 截止毫秒)`。
+    ///
+    /// 元组比较下 `(true, _)` 恒大于任何 `(false, _)`，所以「无截止」严格排在
+    /// 所有有截止的任务之后 —— 不依赖另一个决胜键，也不受时钟粒度影响。
+    fn due_key(t: &Task) -> (bool, i64) {
+        (t.due_at.is_none(), t.due_at.unwrap_or(0))
+    }
+
     fn filter_tasks(&self, list_id: Option<&str>, parent_id: Option<&str>) -> Vec<Task> {
         let mut list: Vec<Task> = self
             .tasks
@@ -769,7 +777,14 @@ impl NoteStore {
             a.done
                 .cmp(&b.done)
                 .then(b.priority_rank().cmp(&a.priority_rank()))
-                .then(a.due_at.unwrap_or(i64::MAX).cmp(&b.due_at.unwrap_or(i64::MAX)))
+                // 无截止 → 排在所有有截止的后面，用 (is_none, 值) 两段比较。
+                //
+                // 不能写 `unwrap_or(i64::MAX)`：那会让「无截止」和「截止时间恰好是
+                // i64::MAX」在这个键上打平，于是决胜落到 updated_at；而同一毫秒内
+                // 建出来的两个任务连 updated_at 都相同，最后退回稳定排序的落盘顺序
+                // —— 同一个库在不同机器上可能排出不同顺序（CI 2026-11-28 因此红了
+                // 一条边界用例，本机因为每条写盘差 1 ms 而侥幸绿）。
+                .then(Self::due_key(a).cmp(&Self::due_key(b)))
                 .then(b.updated_at.cmp(&a.updated_at))
         });
         list
