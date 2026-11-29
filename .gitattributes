@@ -2,3 +2,7 @@
 # 本机 core.autocrlf=true，若不固定，重新 clone 后脚本会带 \r 而报奇怪的语法错误。
 .gitattributes text eol=lf
 *.sh text eol=lf
+
+# 跨语言夹具必须与 Go 侧逐字节对齐：换行被 autocrlf 改写成 CRLF 后，
+# `\r` 会混进 payload 行，而那条断言是「重新序列化后与 Go 的字节相同」。
+rust/core-note/tests/fixtures/*.txt text eol=lf
