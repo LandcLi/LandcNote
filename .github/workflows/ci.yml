@@ -116,13 +116,39 @@ jobs:
         working-directory: rust
         run: cargo fetch --locked
 
-      - name: 票据端到端（45 项）
+      - name: 票据端到端（53 项）
         run: |
           # CARGO_FLAGS 覆盖脚本默认的 --offline：干净的 runner 上没有 cargo 缓存。
           # 用 --locked 而不是留空 —— 依赖版本要跟 Cargo.lock 完全一致，否则
           # 「本机绿、CI 红」会变成「同一份代码昨天绿、今天红」。
           LANDCNOTE_NOTE_REPO="$GITHUB_WORKSPACE" CARGO_FLAGS=--locked \
             bash "$RUNNER_TEMP/LandcPermission/tooling/e2e-ticket.sh"
+
+      # 一键部署脚本（阶跃 2 出口条件五：别人能跑起来）。
+      #
+      # 为什么放在这里而不是只写文档：这个脚本咬着配置字段名（`private_key_file`、
+      # `revocation_file`、`sso_base_url`），代码改了字段名而脚本没跟，
+      # 症状是「部署到一半才报错」—— 那属于「写了但不生效」，只能靠每次跑一遍挡住。
+      # fakesso 只在这里充当「一个能自省的 SSO」，签发断言不在这里做（e2e 那步做了）。
+      - name: 一键部署脚本（起得来、发公钥、停得掉）
+        working-directory: ${{ runner.temp }}/LandcPermission
+        run: |
+          set -uo pipefail
+          go build -o /tmp/fakesso ./tests/e2e/fakesso
+          /tmp/fakesso -addr 127.0.0.1:18099 >/tmp/sso.log 2>&1 &
+          sleep 2
+          bash tooling/deploy-local.sh --sso http://127.0.0.1:18099 \
+            --port 18098 --dir /tmp/deploy-smoke | tee /tmp/deploy.log
+          # 断言「真的起来了」：公钥文件非空且是 64 个 hex（单把时）。
+          test -s /tmp/deploy-smoke/pubkey.txt
+          grep -Eq '^[0-9a-f]{64}(,[0-9a-f]{64})*$' /tmp/deploy-smoke/pubkey.txt
+          # 幂等：再跑一次不能换掉私钥（换钥匙 = 旧票全废，不该是部署的副作用）
+          before=$(md5sum /tmp/deploy-smoke/ticket.key | cut -d' ' -f1)
+          bash tooling/deploy-local.sh --sso http://127.0.0.1:18099 \
+            --port 18098 --dir /tmp/deploy-smoke >/tmp/deploy2.log
+          after=$(md5sum /tmp/deploy-smoke/ticket.key | cut -d' ' -f1)
+          test "$before" = "$after" || { echo "::error::重复部署换了私钥，旧票会全部作废"; exit 1; }
+          bash tooling/deploy-local.sh --dir /tmp/deploy-smoke --stop
 
   flutter:
     name: Flutter 静态检查
