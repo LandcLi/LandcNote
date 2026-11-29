@@ -170,7 +170,7 @@ jobs:
   # 这件事在 Linux 上无解 —— Tauri 的 WebView2 只有 Windows 有。
   #
   # 为什么值得一个 40 分钟预算的 job：桌面端是唯一「编译通过但起不来」也算绿的地方。
-  # mac 那台机器上 `cargo build` 全绿、双击没反应的情况发生过（缺 WebView2 运行时），
+  # 缺 WebView2 运行时的时候就是这样：`cargo build` 全绿、双击没反应、日志里什么都没有，
   # 而 build-desktop.ps1 结尾只能打印一句「GUI 启动未被自动化验证」——
   # 那句注释就是这条 job 存在的理由。
   windows-desktop:
