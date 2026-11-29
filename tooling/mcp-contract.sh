@@ -295,6 +295,42 @@ check "request_id 带 mcp 前缀（一眼看出是谁发的）" "yes" "$(case "$
 unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
 
 echo
+echo "5b) 身份声明（LANDCNOTE_ACT_AS = 05 要素二 on_behalf_of 的 MCP 入口）"
+# 身份是**宿主的配置**，不是 tool 参数：模型一次 arguments 就能改写审计的话，
+# 「代谁操作」就失去意义了。这一组同时验「配错被拒」和「模型改不了」。
+export LANDCNOTE_PUBKEY="$PUB"
+export LANDC_REVOCATIONS="$W/rev.txt"
+# 票：agent-a 代 user-b 操作（签发器早就能签，数据平面入口是 2026-11-29 才通的）
+TB="$("$ISSUE" issue --key "$W/k.key" --subject agent-a --kind agent \
+       --on-behalf-of user-b --cap "note:read" --nonce n-as 2>/dev/null)"
+export LANDCNOTE_TICKET="$TB"
+
+export LANDCNOTE_ACT_AS=user-c
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TB" --as user-c)
+cmp_tool "配错身份（--as user-c）被拒，且两端逐字节相同" \
+  "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
+check "配错身份 → subject_mismatch" "subject_mismatch" \
+  "$(jget "d['error']['denied']['reason']" <"$W/a.txt")"
+
+export LANDCNOTE_ACT_AS=user-b
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TB" --as user-b)
+cmp_tool "代操身份（--as user-b）读得到，且两端逐字节相同" \
+  "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
+check "代操身份下 ok=true" "True" "$(jget "d['ok']" <"$W/a.txt")"
+
+# 这条是防「身份从参数走」的回归：工具只读自己 schema 里的字段，
+# 多给的 `as` 被丢掉，所以结果必须仍是 user-b 的行为（读到），而不是切到 user-c（被拒）。
+cmp_tool "tool 参数里塞 as 不提权（仍按 LANDCNOTE_ACT_AS）" \
+  "$(req note_read "{\"id\":\"$DID\",\"as\":\"user-c\"}")" -- show "$DID"
+check "塞了 as=user-c 仍读到（参数被忽略）" "True" "$(jget "d['ok']" <"$W/a.txt")"
+
+check "无票 + LANDCNOTE_ACT_AS → 启动失败（身份来自票，不来自环境变量）" "1" \
+  "$( (unset LANDCNOTE_TICKET; "$MCP" </dev/null >/dev/null 2>&1); echo $? )"
+
+CLI_AUTH=()
+unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS LANDCNOTE_ACT_AS
+
+echo
 echo "6) 错误形状（MCP 只造一种错：-32602）"
 jcode() { jget "d['error']['code']"; }
 check "坏 JSON → -32700" "-32700" "$(printf '%s\n' '{坏' | "$MCP" 2>/dev/null | jcode)"

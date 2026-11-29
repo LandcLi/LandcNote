@@ -309,6 +309,38 @@ PY
     note-rm "$DID" --yes 2>/dev/null | jget "d['error']['denied']['request_id']")"
   check "不传 --request-id 时仍自己生成（req- 前缀）" "yes" \
     "$(printf '%s' "$RID_DEFAULT" | grep -q '^req-' && echo yes || echo no)"
+
+  # --as：05 要素二 `on_behalf_of` 的入口。
+  #
+  # 这一组盯的是「票上写了代谁，校验就得认谁」。它抓的是**曾经真实存在**的错：
+  # `assert_subject` 只比 `subject.id`，于是 `{agent, agent-a, on_behalf_of: user-b}`
+  # 这张票永远无法以 user-b 的身份通过 —— 签发器能签、票里有这个字段、校验不认，
+  # 而且因为没有调用方（CLI 没有 --as），两天没人发现。
+  #
+  # 用 `search` 而不是 `lists` 验：后者还要 `task_list:read`，票上没这条会被
+  # NotCovered 挡住（那是另一个正确的拒，但会把主体校验的结果盖住）。
+  TB="$(  "$ISSUE" issue --key "$W/k.key" --subject agent-a --kind agent \
+            --on-behalf-of user-b --cap "note:read" --nonce n-as 2>/dev/null)"
+  asb() { "$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$TB" "$@"; }
+  check "--as 票上的 on_behalf_of → 通过" "0" \
+    "$(asb --as user-b --json search 笔记 >/dev/null 2>&1; echo $?)"
+  check "--as 票自己的 id → 通过" "0" \
+    "$(asb --as agent-a --json search 笔记 >/dev/null 2>&1; echo $?)"
+  check "--as 票里没有的身份 → 2 且是 subject_mismatch" "subject_mismatch" \
+    "$(asb --as user-c --json search 笔记 2>/dev/null | jget "d['error']['denied']['reason']")"
+  check "--as 不传 → 照常以票声明的身份行事" "0" \
+    "$(asb --json search 笔记 >/dev/null 2>&1; echo $?)"
+  # 无票时 --as 是**用法**错误（3）不是权限拒绝（2）：系统身份没有「代谁」这回事。
+  # 混成 2 会让调用方以为「换张票就能过」。
+  check "无票 + --as → 3（用法错误，不是 2）" "3" \
+    "$("$CLI" --db "$DB" --as x lists >/dev/null 2>&1; echo $?)"
+  # 主体校验先于能力校验：用一张连 note 都不覆盖的票配错 --as，
+  # 应该报 subject_mismatch 而不是 not_covered（否则调用方会去申请更多权限）
+  TN="$(  "$ISSUE" issue --key "$W/k.key" --subject agent-a --kind agent \
+            --on-behalf-of user-b --cap "task:read" --nonce n-as2 2>/dev/null)"
+  check "主体先于能力：配错 --as 时报 subject_mismatch 而非 not_covered" "subject_mismatch" \
+    "$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$TN" --json --as user-c \
+        search 笔记 2>/dev/null | jget "d['error']['denied']['reason']")"
 fi
 
 echo

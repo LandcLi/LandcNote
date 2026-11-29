@@ -105,6 +105,18 @@ impl AuthContext {
         }
     }
 
+    /// 本次调用声称代表 `acting_id`。CLI 的 `--as` / MCP 的 `LANDCNOTE_ACT_AS` 落到这里。
+    ///
+    /// 不带票（系统身份）一律拒：`--as` 的语义是「代别人操作」，系统身份没有「别人」
+    /// 可代。CLI 层在参数校验时就拒了（exit 3 而不是 2），这里的拒是深层兜底 ——
+    /// 将来别的宿主接进来时，别指望「系统身份可以随便声明名字」。
+    pub fn assert_acting_as(&self, acting_id: &str) -> Result<(), Denied> {
+        let Some(t) = &self.ticket else {
+            return Err(Denied::new(DenyReason::SubjectMismatch));
+        };
+        t.assert_subject(acting_id)
+    }
+
     /// 各资源的读边界。系统身份 = 全 `None`（[`ReadBounds::default`]）。
     pub fn read_bounds(&self, now_millis: i64) -> ReadBounds {
         match &self.ticket {

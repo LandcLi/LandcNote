@@ -65,7 +65,10 @@ fn main() -> ExitCode {
     // 那它就该由请求方给**；数据平面自己造一个，对齐就只能靠时间戳猜。
     // 不给时仍自己生成（桌面端、手工命令走这条路，行为不变）。
     let (request_id, raw) = take_option(&raw, "--request-id");
-
+    // 本次调用声称代表谁（05 要素二的 `on_behalf_of` 入口）。
+    // 不给时以票声明的身份行事 —— 票本身就是真相，`--as` 是**额外的**声明，
+    // 用来把「调用方以为代的是谁」与「票上写的是谁」对齐。
+    let (act_as, raw) = take_option(&raw, "--as");
 
     let (db, rest) = match parse_db(&raw) {
         Some(v) => v,
@@ -76,7 +79,7 @@ fn main() -> ExitCode {
     };
 
     // 票先验，再开库。顺序有意：一张无效的票不该先碰一次磁盘。
-    let ctx = match build_ctx(ticket, pubkey, revocations, &db) {
+    let ctx = match build_ctx(ticket, pubkey, revocations, act_as, &db) {
         Ok(c) => c,
         Err(Fail::Usage(m)) => return finish(Outcome::Usage(m), json, request_id.as_deref()),
         Err(Fail::Denied(d)) => return finish(Outcome::Denied(d), json, request_id.as_deref()),
@@ -808,11 +811,20 @@ fn build_ctx(
     ticket: Option<String>,
     pubkey: Option<String>,
     revocations: Option<String>,
+    act_as: Option<String>,
     db: &str,
 ) -> Result<AuthContext, Fail> {
     let Some(raw) = ticket else {
         // 没带票 = 本地系统身份（全权）。这不是「票没做完先放行」，是 05 要素二
         // `Subject.ticket` 对 System 内部调用可为空；见 `ticket.rs` 模块文档。
+        //
+        // `--as` 只能配 `--ticket`：系统身份没有「别人」可代，接受它等于让
+        // `--as` 变成「随便改名字」。这是**参数用法**错误（3），不是权限拒绝（2）。
+        if let Some(who) = act_as {
+            return Err(Fail::Usage(format!(
+                "--as {who} 只能配 --ticket 用：不带票时是本地系统身份，没有「代谁」这回事"
+            )));
+        }
         return Ok(AuthContext::local());
     };
 
@@ -840,7 +852,19 @@ fn build_ctx(
             ))
         })?;
 
-    AuthContext::from_ticket(verified, &FileRevocations::new(path)).map_err(Fail::Denied)
+    let ctx = AuthContext::from_ticket(verified, &FileRevocations::new(path)).map_err(Fail::Denied)?;
+
+    // 主体对齐**放在撤销检查之后**：票都废了就不必再谈「代谁」，
+    // 先报 Revoked 比先报 SubjectMismatch 对调用方有用（前者让它别再试，后者让它改参数）。
+    if let Some(who) = act_as {
+        let who = indirect(&who).map_err(Fail::Usage)?;
+        let who = who.trim();
+        if who.is_empty() {
+            return Err(Fail::Usage("--as 是空的".into()));
+        }
+        ctx.assert_acting_as(who).map_err(Fail::Denied)?;
+    }
+    Ok(ctx)
 }
 
 /// 命令 → 需要的能力。**命令粒度**，不是记录粒度（05 明确不做按记录授权）。
@@ -1371,6 +1395,9 @@ fn usage() -> String {
      \x20 --pubkey <64 hex|@文件> 验签公钥。带 --ticket 时必须给\n\
      \x20 --revocations <文件>    撤销表（一行一个 nonce）。也可用 LANDC_REVOCATIONS\n\
      \x20 --request-id <串>       指定拒绝回执里的 request_id（默认自己生成）\n\
+     \x20 --as <主体 id|@文件>    声称本次代表谁（只能配 --ticket 用）。\n\
+     \x20                        票里 id 或 on_behalf_of 之一必须等于它，否则拒（2）。\n\
+     \x20                        它不扩权：要代别的身份，得去控制平面签一张新票\n\
      \x20 -h, --help              本说明\n\
      \n\
      \x20不带 --ticket 时是本地系统身份（全权）：单机可离线用，这是产品语义。\n\

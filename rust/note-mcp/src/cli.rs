@@ -25,6 +25,9 @@ pub struct Config {
     db: String,
     ticket: Option<String>,
     pubkey: Option<String>,
+    /// 本次 server 以谁的名义操作（05 要素二的 `on_behalf_of` 入口）。
+    /// 是**宿主的配置**，不是模型的参数 —— 模型不该能声明自己的身份。
+    act_as: Option<String>,
 }
 
 impl Config {
@@ -36,6 +39,9 @@ impl Config {
     ///   给一半就启动失败——「有票没公钥」在 CLI 侧是用法错误，在这里更该早死早说。
     ///   撤销表路径 **不由 MCP 管**：CLI 自己从 `LANDC_REVOCATIONS` 读，环境变量会继承。
     ///   MCP 连这个路径都不该知道。
+    /// - `LANDCNOTE_ACT_AS`：可选，本次 server 代表谁。只配 `LANDCNOTE_TICKET` 用。
+    ///   **刻意不做成 tool 参数**：身份是宿主的配置，模型不该能声明「我现在是谁」。
+    ///   真要做成参数，模型一次 `--as` 就能把审计改写成别人。
     pub fn from_env() -> Result<Config, String> {
         let exe = match std::env::var("LANDCNOTE_CLI") {
             Ok(p) => PathBuf::from(p),
@@ -65,7 +71,18 @@ impl Config {
             _ => {}
         }
 
-        Ok(Config { exe, db, ticket, pubkey })
+        // 与 CLI 同一条规矩：`--as` 只能配票。这里早死，免得每条 tool 调用都返回
+        // 一个 usage 错误，模型会把它读成「工具坏了」而不是「配置写错了」。
+        let act_as = std::env::var("LANDCNOTE_ACT_AS").ok().filter(|s| !s.trim().is_empty());
+        if act_as.is_some() && ticket.is_none() {
+            return Err(
+                "给了 LANDCNOTE_ACT_AS 却没给 LANDCNOTE_TICKET：不带票是本地全权身份，\
+                 没有「代谁」这回事（身份来自票，不来自环境变量）"
+                    .into(),
+            );
+        }
+
+        Ok(Config { exe, db, ticket, pubkey, act_as })
     }
 
     /// 启动自检。**存在性检查放在启动时**而不是每次调用时：客户端在握手阶段就能看到
@@ -82,12 +99,13 @@ impl Config {
 
     pub fn describe(&self) -> String {
         format!(
-            "db={} ticket={}",
+            "db={} ticket={} act_as={}",
             self.db,
             match self.ticket {
                 Some(_) => "有（内容不打印）",
                 None => "无（本地全权身份）",
-            }
+            },
+            self.act_as.as_deref().unwrap_or("（票声明的身份）"),
         )
     }
 }
@@ -123,6 +141,9 @@ pub fn run(cfg: &Config, inv: &Invoke) -> Result<Run, String> {
     cmd.arg("--json").arg("--db").arg(&cfg.db).arg("--request-id").arg(&rid);
     if let (Some(t), Some(p)) = (&cfg.ticket, &cfg.pubkey) {
         cmd.arg("--ticket").arg(t).arg("--pubkey").arg(p);
+    }
+    if let Some(who) = &cfg.act_as {
+        cmd.arg("--as").arg(who);
     }
     cmd.args(&inv.argv);
 

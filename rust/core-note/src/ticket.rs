@@ -241,9 +241,26 @@ impl VerifiedTicket {
         Err(Denied::new(DenyReason::NotCovered { resource, action }))
     }
 
-    /// `on_behalf_of` 与 `id` 不一致时拒（agent 用 A 的票替 B 操作）。
-    pub fn assert_subject(&self, expected_id: &str) -> Result<(), Denied> {
-        if self.0.subject.id == expected_id {
+    /// 本次调用声称代表 `acting_id`，问这张票答不答应。
+    ///
+    /// 只认两种：票的 `id`（以自己的身份劳动）或票的 `on_behalf_of`（代票上写的那个主体）。
+    /// 其它一律 `SubjectMismatch`。
+    ///
+    /// # 为什么 `on_behalf_of` 必须在这里被认，而不是只审计
+    ///
+    /// 2026-11-29 之前这个函数只比 `id`，于是 `{agent, agent-a, on_behalf_of: user-b}`
+    /// 这张票**永远无法以 `user-b` 的身份通过校验** —— 签发器能签、票里有、校验不认，
+    /// `on_behalf_of` 从写进协议那天起就没生效过。当时没有调用方（CLI 没有 `--as`），
+    /// 所以没暴露。加 `--as` 时立刻撞上。
+    ///
+    /// # 为什么这不等于「参数能扩权」
+    ///
+    /// `on_behalf_of` 是**票上**的字段，由控制平面签发并签名。`--as` 只能声明「我是票里
+    /// 已经写好的某一个」，声明成第三个身份（`--as c`）直接拒。要代 C 操作，得去控制平面
+    /// 申请一张 `on_behalf_of=c` 的新票 —— 命令行参数不扩大权限，只对齐审计。
+    pub fn assert_subject(&self, acting_id: &str) -> Result<(), Denied> {
+        let s = &self.0.subject;
+        if s.id == acting_id || s.on_behalf_of.as_deref() == Some(acting_id) {
             return Ok(());
         }
         Err(Denied::new(DenyReason::SubjectMismatch))

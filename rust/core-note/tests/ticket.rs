@@ -193,6 +193,50 @@ fn 主体不一致_是_SubjectMismatch() {
     assert_eq!(d.reason, DenyReason::SubjectMismatch);
 }
 
+/// 代他人操作的票：`{agent, agent-a, on_behalf_of: user-b}`。
+///
+/// 这组测试存在的理由（2026-11-29）：在这之前 `assert_subject` **只比 `id`**，
+/// 于是这种票永远无法以 `user-b` 的身份通过校验 —— 签发器能签、票里有这个字段、
+/// 校验不认。`on_behalf_of` 从写进协议那天起就没生效过，因为一直没有调用方
+/// （CLI 没有 `--as`），没人发现。加 `--as` 时立刻撞上。
+fn on_behalf_of(agent: &str, who: Option<&str>) -> Ticket {
+    let mut t = allowed(NOW);
+    t.subject = Subject {
+        kind: SubjectKind::Agent,
+        id: agent.into(),
+        on_behalf_of: who.map(Into::into),
+    };
+    t
+}
+
+#[test]
+fn 代他人操作的票_认票上写的那个主体() {
+    let v = verify_ticket(&signed(&on_behalf_of("agent-a", Some("user-b"))), &ToySigner, NOW)
+        .unwrap();
+    v.assert_subject("user-b").expect("票上写了 on_behalf_of=user-b");
+    v.assert_subject("agent-a").expect("以自己的身份也可以");
+    let d = v.assert_subject("user-c").expect_err("票里没有的身份");
+    assert_eq!(d.reason, DenyReason::SubjectMismatch);
+}
+
+#[test]
+fn 没有_on_behalf_of_的票_只认自己的_id() {
+    let v = verify_ticket(&signed(&on_behalf_of("agent-a", None)), &ToySigner, NOW).unwrap();
+    v.assert_subject("agent-a").expect("自己的 id");
+    for other in ["user-b", "agent-b", ""] {
+        let d = v.assert_subject(other).expect_err("不该放行");
+        assert_eq!(d.reason, DenyReason::SubjectMismatch, "误放行 {other:?}");
+    }
+}
+
+#[test]
+fn 系统身份_不接受_assert_acting_as() {
+    // 05 要素二「不做默认值」的延伸：系统身份没有「代谁」这回事。
+    // CLI 层在参数校验就拒了（exit 3），这里守住深层语义。
+    let d = AuthContext::local().assert_acting_as("local").expect_err("自指也不行");
+    assert_eq!(d.reason, DenyReason::SubjectMismatch);
+}
+
 #[test]
 fn 空_nonce_被拒() {
     let mut t = allowed(NOW);
