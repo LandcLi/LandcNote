@@ -179,7 +179,11 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
-        shell: pwsh
+        # 用 Windows PowerShell 5.1 而不是 pwsh：`build-desktop.ps1` 与
+        # `msvc-env.ps1` 只在本机 5.1 上真跑通过，本机没装 pwsh 7。
+        # 两个脚本用到的语法两边都成立，但「首跑」这件事本身不值当再押一个
+        # 没在本机出现过的 shell —— 这一条 job 的意义就是让首次结果可信。
+        shell: powershell
     steps:
       - uses: actions/checkout@v4
 
