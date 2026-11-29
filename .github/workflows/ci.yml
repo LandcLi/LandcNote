@@ -234,6 +234,18 @@ jobs:
       - name: 构建桌面端（MSVC 目标）
         run: ./tooling/build-desktop.ps1 -Locked
 
+      # 桌面端能不能真起窗口，取决于这台机器给这个进程什么会话和窗口站。
+      # 首次实测卡在「CDP 连不上」时，光看日志分不清是「没有桌面」还是「沙箱起不来」，
+      # 只能来回猜。这步把环境摊开，一次运行就能定性。
+      - name: 会话环境指纹
+        run: |
+          "UserInteractive : $([Environment]::UserInteractive)"
+          "SessionId       : $((Get-Process -Id $PID).SessionId)"
+          "SESSIONNAME     : $env:SESSIONNAME"
+          "APPDATA         : $env:APPDATA"
+          "WebView2 进程数 : $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
+          try { (query session) 2>&1 | Out-String } catch { "query session 不可用" }
+
       # 11 条断言：窗口起来 → CDP 可连 → 渲染完成 → CLI 写的笔记出现在列表里
       # → 切待办视图 → 切清单 → 勾选后磁盘上 done=true。
       # 不点像素、不截图：读 DOM 才不会被「估差 5px 只是选中了行」骗过去。
@@ -251,7 +263,13 @@ jobs:
           # 5.1 默认按 ANSI 解码子进程的 stdout，node 输出的是 UTF-8 —— 不设这个，
           # 日志和摘要里的中文全是乱码（实测过，不是猜的）。
           [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-          node tooling/desktop-verify.mjs 2>&1 | Tee-Object -FilePath verify.log
+          # --cdp-timeout 90s：冷 VM 上 Defender 要扫一遍刚构建出来的 40MB debug 二进制，
+          # 首次创建 WebView2 用户数据目录也慢。本机 30s 够，CI 上第一次实测是 30s 内
+          # 一直 ECONNREFUSED —— 分不清「慢」还是「根本没起」，所以放宽并让心跳把
+          # 「进程是否还在、浏览器进程起了几个」每 5 秒打一行。
+          # --probe-no-sandbox：连不上时再加 --no-sandbox 起一次，只为分清
+          # 「Chromium 沙箱」和「没有交互桌面」，不改变判定。
+          node tooling/desktop-verify.mjs --cdp-timeout 90000 --probe-no-sandbox 2>&1 | Tee-Object -FilePath verify.log
           $code = $LASTEXITCODE
           # 去掉 ANSI 颜色：代码块里渲染成乱码
           $plain = ((Get-Content verify.log) -join "`r`n") -replace '\x1b\[[0-9;]*m', ''

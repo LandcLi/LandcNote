@@ -22,7 +22,11 @@
  * 那部分仍只有 2026-11-25 的手点记录。
  *
  * 用法：
- *   node tooling/desktop-verify.mjs [--exe <路径>] [--port 9333] [--keep-data]
+ *   node tooling/desktop-verify.mjs [--exe <路径>] [--port 9333] [--cdp-timeout 30000]
+ *                                   [--probe-no-sandbox] [--keep-data]
+ *   `--probe-no-sandbox` 只在 CDP 连不上时生效：加 `--no-sandbox` 再起一次，
+ *   用来分辨「Chromium 沙箱初始化失败」和「这个会话没有交互桌面」。**不改变判定**，
+ *   第一回合失败就是失败 —— 探针只是把结论带回来，不让 CI 靠猜。
  * 退出码：0 全过｜1 有失败｜2 环境不满足
  *
  * ## 会动你的真实数据目录（有备份）
@@ -48,6 +52,13 @@ const EXE =
   argOf("exe", null) ||
   join(REPO, "desktop/target", WIN ? "x86_64-pc-windows-msvc/debug" : "debug", WIN ? "landc-note-desktop.exe" : "landc-note-desktop");
 const PORT = Number(argOf("port", "9333"));
+// CI 的冷 VM 上「起窗 + WebView2 首次建用户数据目录」比本机慢得多（Defender 会扫
+// 一遍刚下载的可执行文件）。默认 30s 够本机用，CI 上调大；配合「进程一退就立刻失败」，
+// 放宽超时不会让真正的崩溃多等一秒。
+const CDP_TIMEOUT = Number(argOf("cdp-timeout", "30000"));
+// 只在 CI 用：起不来时额外加 `--no-sandbox` 再试一次，把「Chromium 沙箱」和
+// 「没有交互桌面」分开。探针不改变判定，只是让一次运行带回结论。
+const RETRY_NO_SANDBOX = process.argv.includes("--probe-no-sandbox");
 const KEEP = process.argv.includes("--keep-data");
 const CLI = join(REPO, "rust/target/debug", WIN ? "note-cli.exe" : "note-cli");
 
@@ -171,25 +182,52 @@ class Cdp {
     });
   }
 
-  static async attach(port, timeoutMs = 30000) {
+  /**
+   * 连上页面。`aborted` 是「进程已经没了」的判据 —— 有它就**立刻失败**，
+   * 不把 30 秒等满。
+   *
+   * 为什么要有这个参数：CI 首次跑出来的日志只有一句 `fetch failed`，
+   * 30 秒后才知道连不上，而那时已经无从判断是「进程崩了」还是「端口没开」。
+   * 进程若早就退出，等待就只是在掩埋证据。
+   */
+  static async attach(port, { timeoutMs = 30000, aborted = null, onProgress = null } = {}) {
     const deadline = Date.now() + timeoutMs;
+    const beganAt = Date.now();
     let lastErr = "没有拿到 CDP 目标";
+    let nextTick = 5000;
+    // 两个回环地址都试。Chromium 的 DevTools HTTP 服务正常只听 127.0.0.1，
+    // 但「听在 ::1 上」在别的机器上是个真实变体 —— 多试一个地址比多跑一趟 CI 便宜。
+    const hosts = ["127.0.0.1", "[::1]"];
     while (Date.now() < deadline) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/json/list`);
-        const list = await res.json();
-        // 只要 page：Tauri 可能还有 devtools 之类的目标
-        const page = list.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-        if (page) {
-          const ws = new WebSocket(page.webSocketDebuggerUrl);
-          await new Promise((res2, rej) => {
-            ws.addEventListener("open", res2, { once: true });
-            ws.addEventListener("error", () => rej(new Error("CDP WebSocket 连不上")), { once: true });
+      if (aborted?.()) throw new Error(`桌面端进程已退出（${aborted()}），CDP 无从连起`);
+      for (const host of hosts) {
+        try {
+          const res = await fetch(`http://${host}:${port}/json/list`, {
+            signal: AbortSignal.timeout(2000),
           });
-          return new Cdp(ws);
+          const list = await res.json();
+          // 只要 page：Tauri 可能还有 devtools 之类的目标
+          const page = list.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+          if (page) {
+            const ws = new WebSocket(page.webSocketDebuggerUrl);
+            await new Promise((res2, rej) => {
+              ws.addEventListener("open", res2, { once: true });
+              ws.addEventListener("error", () => rej(new Error("CDP WebSocket 连不上")), { once: true });
+            });
+            return new Cdp(ws);
+          }
+        } catch (e) {
+          // `fetch failed` 是 undici 的外壳，真因在 cause.code（ECONNREFUSED 等）。
+          // 不打出来就等着下一轮靠猜。
+          const why = e.cause?.code ?? (e.name === "TimeoutError" ? "请求超时" : e.message);
+          lastErr = `${host}:${port} → ${why}`;
         }
-      } catch (e) {
-        lastErr = e.message;
+      }
+      // 心跳：CI 日志里能看出「一直在试」还是「卡住了」，也顺便区分冷启动慢。
+      const elapsed = Date.now() - beganAt;
+      if (elapsed >= nextTick) {
+        nextTick += 5000;
+        onProgress?.(elapsed, lastErr);
       }
       await sleep(250);
     }
@@ -292,23 +330,175 @@ if (!fixtureOk) {
 // 起界面。WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 是 WebView2 loader 认的变量，
 // 不需要改一行代码就能开调试端口 —— 这比"给桌面端加个测试开关"更干净：
 // 验证手段不该留在产品里。
-child = spawn(EXE, [], {
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
-  stdio: ["ignore", "ignore", "pipe"],
-});
+//
+// 注意：wry 会**无条件**调 set_additional_browser_arguments（wry 0.57 webview2/mod.rs:367），
+// 本机用同一个变量仍能开端口 —— 说明 WebView2 是「环境变量 + API 参数合并」，
+// 而不是「API 覆盖环境变量」。所以这条通路不是"碰巧在本机成立"。
+let startedAt = 0;
+let stdout = "";
 let stderr = "";
-child.stderr.on("data", (b) => {
-  stderr += b.toString();
-});
-child.on("exit", (code) => {
-  exited = true;
-  if (code !== 0 && code !== null) console.error(`桌面端退出码 ${code}\n${stderr.slice(0, 800)}`);
-});
+let exitInfo = null;
+
+function boot(extraBrowserArgs = "", timeoutMs = CDP_TIMEOUT) {
+  startedAt = Date.now();
+  stdout = "";
+  stderr = "";
+  exitInfo = null;
+  exited = false;
+  const args = [`--remote-debugging-port=${PORT}`, extraBrowserArgs].filter(Boolean).join(" ");
+  child = spawn(EXE, [], {
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args },
+    // stdout 也接住：Tauri/wry 的启动错误有时走 stdout，忽略掉就等于闭眼。
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (b) => {
+    stdout += b.toString();
+  });
+  child.stderr.on("data", (b) => {
+    stderr += b.toString();
+  });
+  child.on("exit", (code, signal) => {
+    exited = true;
+    exitInfo = { code, signal };
+    if (code !== 0 && code !== null) console.error(`桌面端退出码 ${code}\n${stderr.slice(0, 800)}`);
+  });
+  return Cdp.attach(PORT, {
+    timeoutMs,
+    aborted: () => (exitInfo ? `退出码 ${exitInfo.code}，信号 ${exitInfo.signal}` : null),
+    onProgress: (ms, err) =>
+      console.log(
+        `  … 已等 ${(ms / 1000).toFixed(0)}s（进程${exitInfo ? "已退出" : "仍在"}；最近一次 ${err}）`,
+      ),
+  });
+}
+
+/** 关掉当前进程并等它真退出。重起前必须做，否则端口和数据目录会打架。 */
+const stopChild = async () => {
+  if (!child || exited) return;
+  child.kill();
+  await waitExit(3000);
+  if (!exited) {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      /* 已经没了 */
+    }
+    await waitExit(2000);
+  }
+};
+
+/**
+ * 失败时把「为什么」摊开，而不是丢一句 `fetch failed`。
+ *
+ * 这一步在 CI 上才第一次跑，本机全绿；能自证的东西只有本机能证的那些，
+ * 剩下的必须靠一次运行把证据带回来 —— 否则就是一轮一轮地猜。
+ */
+const diagnose = () => {
+  const secs = ((Date.now() - startedAt) / 1000).toFixed(1);
+  const probe = (cmd, args) => {
+    try {
+      const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 15000 });
+      return `${r.stdout ?? ""}${r.stderr ?? ""}`;
+    } catch (e) {
+      return `（${cmd} 探测失败：${e.message}）`;
+    }
+  };
+  const wv = probe("tasklist", ["/FI", "IMAGENAME eq msedgewebview2.exe", "/NH"]);
+  const wvCount = (wv.match(/msedgewebview2\.exe/gi) || []).length;
+  // 机器上其他程序的 WebView2 也会被数进去（本机就是 6 个）。只有「父进程是本次
+  // 这个桌面端」的才算数 —— 否则「浏览器进程在」可能是隔壁软件的，结论会指错方向。
+  const own = child.pid
+    ? probe("powershell", [
+        "-NoProfile",
+        "-Command",
+        `(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -eq ${child.pid} } | Measure-Object).Count`,
+      ]).trim()
+    : "";
+  const ownWv = /^\d+$/.test(own) ? Number(own) : null;
+  // 存活判据以「我们自己的 exit 事件」为准，tasklist 只作旁证。
+  // 第一版拿 tasklist 的输出当判据，且正则写死了产品 exe 名 —— 换个 exe 就报
+  // 「进程不在了」，而心跳同时还在说「进程仍在」，两句话互相打架。
+  const exeName = EXE.split(/[\\/]/).pop();
+  const app = probe("tasklist", ["/FI", `IMAGENAME eq ${exeName}`, "/NH"]);
+  const seenInList = new RegExp(exeName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(app);
+  const alive = !exited;
+  const nets = probe("netstat", ["-ano", "-p", "tcp"]);
+  const listening = nets
+    .split(/\r?\n/)
+    .filter((l) => l.includes(`:${PORT}`) && /LISTEN/i.test(l))
+    .map((l) => l.trim());
+
+  console.log("\n\x1b[1m诊断\x1b[0m");
+  console.log(
+    `  进程：${alive ? "仍在运行" : "不在了"}${exitInfo ? `（退出码 ${exitInfo.code}，信号 ${exitInfo.signal}）` : ""}；启动后 ${secs}s` +
+      (seenInList === alive ? "" : `　⚠ tasklist 口径：${seenInList ? "在" : "不在"}`),
+  );
+  console.log(
+    `  WebView2 浏览器进程：${ownWv === null ? `共 ${wvCount} 个（分不清归属）` : `属于本次桌面端 ${ownWv} 个（全机共 ${wvCount} 个）`}`,
+  );
+  console.log(`  端口 ${PORT} 监听：${listening.length ? listening.join(" | ") : "无人监听"}`);
+  if (stdout.trim()) console.log(`  桌面端 stdout（前 800 字）：\n${stdout.slice(0, 800)}`);
+  if (stderr.trim()) console.log(`  桌面端 stderr（前 800 字）：\n${stderr.slice(0, 800)}`);
+
+  // 把可能的岔路直接写成结论，省掉下一轮对着数字猜的功夫。
+  let guess;
+  if (exitInfo) {
+    guess = "桌面端自己退出了 —— 若是 0xc0000135/0xc000007b，缺的是运行库而非桌面会话；" +
+      "若 stderr 里有 WebView2 / E_FAIL，是运行时初始化失败";
+  } else if (!alive) {
+    guess = "进程在监听期间消失了，但没有退出事件 —— 可能被外部关掉（崩溃弹窗、杀软）";
+  } else if (ownWv === 0 || (ownWv === null && wvCount === 0)) {
+    guess = "进程活着，但它没有拉起任何一个 WebView2 浏览器进程 → 窗口没建起来。" +
+      "托管 runner 上最可能是这个会话没有可用的交互桌面";
+  } else if (listening.length === 0) {
+    guess = "浏览器进程在，但调试端口没开 → WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 被忽略了";
+  } else {
+    guess = "端口在监听但 HTTP 探测不通 → 回环地址/IPv6 的问题，而不是桌面会话";
+  }
+  console.log(`  \x1b[33m结论倾向\x1b[0m：${guess}`);
+};
 
 let cdp;
+let diagnosed = false;
 try {
   console.log("\n\x1b[1m一、进程与调试端口\x1b[0m");
-  cdp = await Cdp.attach(PORT);
+  let firstErr = null;
+  try {
+    cdp = await boot();
+  } catch (e) {
+    firstErr = e;
+    console.log(`  \x1b[31m✗\x1b[0m 生产参数下起不来：${e.message}`);
+    diagnose();
+    diagnosed = true;
+
+    // 第二回合：只加 `--no-sandbox`，看 CDP 是否变得可连。
+    // 这是**探针**，不改判定 —— 它回答的是「首次失败是 Chromium 沙箱初始化，
+    // 还是这个会话没有交互桌面」，两个结论的后续动作完全不同：
+    // 前者在 CI 里放开沙箱即可，后者得换 runner 或者退回人工。
+    // 不带着探针跑，就只能一轮一轮地猜（这一轮已经猜过了）。
+    if (RETRY_NO_SANDBOX) {
+      console.log("\n\x1b[1m探针：加 --no-sandbox 再来一次（不改变判定）\x1b[0m");
+      await stopChild();
+      try {
+        const probeCdp = await boot("--no-sandbox", Math.min(CDP_TIMEOUT, 45000));
+        console.log(
+          "  \x1b[33m→ 加 --no-sandbox 就能连上：首次失败是 Chromium 沙箱初始化，不是没有桌面\x1b[0m",
+        );
+        try {
+          probeCdp.ws.close();
+        } catch {
+          /* 已断 */
+        }
+      } catch (e2) {
+        console.log(
+          `  \x1b[33m→ 加 --no-sandbox 仍连不上（${e2.message}）：更像这个会话没有可用的窗口站/桌面\x1b[0m`,
+        );
+        diagnose();
+      }
+      await stopChild();
+    }
+    throw firstErr;
+  }
   pass("窗口起来且 CDP 可连（说明 WebView2 真的在渲染）");
   await cdp.waitForLoad();
   pass("页面渲染完成（readyState=complete 且 body 有内容）");
@@ -375,7 +565,8 @@ try {
   }
 } catch (e) {
   fail("桌面端验证中断", "跑完所有断言", e.message);
-  if (stderr) console.log(`      桌面端 stderr：${stderr.slice(0, 600)}`);
+  // 只有「连不上」这一类才值得摊环境：断言失败（DOM 结构变了）摊进程信息是噪音。
+  if (!cdp && !diagnosed) diagnose();
 } finally {
   try {
     cdp?.ws.close();
