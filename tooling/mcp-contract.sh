@@ -176,7 +176,16 @@ check "只给票不给公钥 → 启动失败" "1" \
 echo
 echo "2) 握手"
 RESP="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | "$MCP" 2>/dev/null)"
-check "protocolVersion 回显客户端给的" "2025-06-18" "$(printf '%s' "$RESP" | jget "d['result']['protocolVersion']")"
+# 只回自己实现的版本，**不回显**客户端要的。
+# 回显看着"更兼容"，实际是声明了一个没实现的版本号：客户端照新版本语义发请求，
+# 错了才发现，症状离根因很远。spec 的做法是「服务器回自己的，客户端自己决定要不要断」——
+# 断开看得见，假装支持看不见。这条断言 2026-11-29 从"回显"改过来，
+# 起因是官方 SDK 客户端一接上去就问「你到底是哪个版本」。
+check "protocolVersion 回自己的（不回显客户端要的）" "2024-11-05" \
+  "$(printf '%s' "$RESP" | jget "d['result']['protocolVersion']")"
+RESP2="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}' | "$MCP" 2>/dev/null)"
+check "要一个不存在的版本也回自己的（不装懂）" "2024-11-05" \
+  "$(printf '%s' "$RESP2" | jget "d['result']['protocolVersion']")"
 check "声明 tools 能力" "True" "$(printf '%s' "$RESP" | jget "'tools' in d['result']['capabilities']")"
 check "serverInfo.name" "landc-note" "$(printf '%s' "$RESP" | jget "d['result']['serverInfo']['name']")"
 check "initialize 里带 instructions（模型最容易把删除当整理）" "True" \
@@ -318,11 +327,15 @@ cmp_tool "代操身份（--as user-b）读得到，且两端逐字节相同" \
   "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
 check "代操身份下 ok=true" "True" "$(jget "d['ok']" <"$W/a.txt")"
 
-# 这条是防「身份从参数走」的回归：工具只读自己 schema 里的字段，
-# 多给的 `as` 被丢掉，所以结果必须仍是 user-b 的行为（读到），而不是切到 user-c（被拒）。
-cmp_tool "tool 参数里塞 as 不提权（仍按 LANDCNOTE_ACT_AS）" \
-  "$(req note_read "{\"id\":\"$DID\",\"as\":\"user-c\"}")" -- show "$DID"
-check "塞了 as=user-c 仍读到（参数被忽略）" "True" "$(jget "d['ok']" <"$W/a.txt")"
+# 这条是防「身份从参数走」的回归。以前验的是「多给的 `as` 被丢掉，结果仍按
+# LANDCNOTE_ACT_AS」，2026-11-29 之后更强：`as` 根本不在 note_read 的参数表里，
+# 请求在 MCP 侧就被 -32602 拒掉 —— 模型**无法表达**「我现在是谁」。
+# （为什么从「忽略」改成「拒绝」：官方 SDK 客户端不会拿 inputSchema 校验 arguments，
+#  忽略的后果是模型以为生效了，然后汇报一个它没做的事。）
+OUT_AS="$(printf '%s\n' "$(req note_read "{\"id\":\"$DID\",\"as\":\"user-c\"}")" | "$MCP" 2>/dev/null)"
+check "tool 参数里塞 as → -32602（不是静默忽略）" "-32602" "$(printf '%s' "$OUT_AS" | jget "d['error']['code']")"
+check "报错点名了那个参数" "yes" \
+  "$(printf '%s' "$OUT_AS" | jget "d['error']['message']" | grep -q 'as' && echo yes || echo no)"
 
 check "无票 + LANDCNOTE_ACT_AS → 启动失败（身份来自票，不来自环境变量）" "1" \
   "$( (unset LANDCNOTE_TICKET; "$MCP" </dev/null >/dev/null 2>&1); echo $? )"
@@ -407,6 +420,17 @@ check "arguments 缺省（合法）→ 正常执行" "False" \
   "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lists"}}' | "$MCP" 2>/dev/null \
     | jget "d['result']['isError']")"
 
+# 参数形状：多给的字段、错的类型都要拒。理由不是洁癖 —— 官方 SDK 客户端不校验
+# arguments，模型多塞的 `since` 会被一路丢掉，然后它向你汇报「只查了最近 7 天」。
+OUT_UNK="$(printf '%s\n' "$(req search '{"query":"周报","limit":10}')" | "$MCP" 2>/dev/null)"
+check "未知参数 → -32602" "-32602" "$(printf '%s' "$OUT_UNK" | jcode)"
+check "未知参数报错点名 limit" "yes" \
+  "$(printf '%s' "$OUT_UNK" | jget "d['error']['message']" | grep -q limit && echo yes || echo no)"
+check "类型不符（since 传数字）→ -32602" "-32602" \
+  "$(printf '%s\n' "$(req tasks '{"since":30}')" | "$MCP" 2>/dev/null | jcode)"
+check "布尔写成 \"true\" 仍收（模型常见写法）→ 正常执行" "False" \
+  "$(printf '%s\n' "$(req tasks '{"open":"true"}')" | "$MCP" 2>/dev/null | jget "d['result']['isError']")"
+
 echo
 echo "7) MCP 里没有第二份业务（源码级断言，不是口头承诺）"
 # 只看 [dependencies] 段、且只看非注释行：注释里提到 core-note 是有意的
@@ -424,5 +448,9 @@ printf '  通过 %d，失败 %d\n' "$OK" "$BAD"
 if [ "$BAD" -gt 0 ]; then
   exit 1
 fi
-printf '  注意：本脚本验的是「进程级逐字节」，不含 MCP 客户端里的真实握手与 tool 选择。\n'
+printf '  注意：本脚本验的是「进程级逐字节」。
+        真实客户端的握手（版本协商、通知不回响应、SDK 的 schema 校验）由
+        `node tooling/mcp-client/verify.mjs` 覆盖 —— 那份用官方 SDK 当客户端，
+        不是我自己拼的 JSON-RPC。**仍不覆盖**的只剩「模型看了 description 会不会
+        选对 tool」，那需要模型在环。\n'
 exit 0

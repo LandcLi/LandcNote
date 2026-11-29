@@ -28,6 +28,7 @@ pub const NAMES: &[&str] = &[
 ];
 
 /// 一次调用要执行什么。`stdin` 非空时写进子进程标准输入（`--body @-` 用）。
+#[derive(Debug)]
 pub struct Invoke {
     pub argv: Vec<String>,
     pub stdin: Option<String>,
@@ -40,7 +41,106 @@ pub enum BuildError {
     /// 走 JSON-RPC 的 `-32602`：CLI 永远不产这个码，所以不会与「CLI 的回答」混淆，
     /// 也不会污染逐字节比对（那条请求在 CLI 侧根本没有对应物）。
     Missing(&'static str, &'static str),
+    /// 参数形状不对：多给了 schema 里没有的字段，或类型不符。
+    ///
+    /// 为什么要拒而不是忽略：真实客户端（官方 SDK）**不会**拿 `inputSchema` 去校验
+    /// `arguments` —— schema 只是给模型看的文档。所以模型多塞一个 `limit: 10`、
+    /// 把 `since` 写成数字，全都会原样到这里。忽略的后果是「模型以为过滤了，
+    /// 实际拿到全部」，也就是**成功但答错** —— 与 D028 同一条判据：
+    /// 写下来（或悄声接受）但永不生效的东西，比报错更坏。
+    ///
+    /// 只验形状（是不是字符串 / 是不是布尔），**不验语义**（kind 是不是 doc）
+    /// 也不验必填：语义归 CLI，那是唯一一份判断表。
+    BadArg { tool: String, detail: String },
 }
+
+/// 参数形状表。`Str` 只收 JSON 字符串；`Bool` 额外收模型常写的 `"true"` / `"1"` / `"yes"`
+/// （与 `flag` 的宽松解析同一套，否则「宽松收下」和「严格拒绝」会各自为政）。
+#[derive(Clone, Copy)]
+enum Ty {
+    Str,
+    Bool,
+}
+
+/// 每个 tool 的**参数闭集**。少写一个字段 = 那个字段被拒，所以这张表与
+/// `schemas()` 的 `properties` 必须同步；`spec_matches_schemas` 那条测试守着。
+fn spec(name: &str) -> Option<&'static [(&'static str, Ty)]> {
+    const SEARCH: &[(&str, Ty)] = &[("query", Ty::Str), ("kind", Ty::Str)];
+    const TASKS: &[(&str, Ty)] = &[
+        ("list", Ty::Str),
+        ("open", Ty::Bool),
+        ("since", Ty::Str),
+        ("tree", Ty::Bool),
+    ];
+    const TASK_DONE: &[(&str, Ty)] = &[("id", Ty::Str), ("undo", Ty::Bool)];
+    const NOTE_CREATE: &[(&str, Ty)] = &[("title", Ty::Str), ("body", Ty::Str)];
+    const NOTE_BY_ID: &[(&str, Ty)] = &[("id", Ty::Str)];
+    const NONE: &[(&str, Ty)] = &[];
+
+    match name {
+        "search" => Some(SEARCH),
+        "tasks" => Some(TASKS),
+        "task_done" => Some(TASK_DONE),
+        "note_create" => Some(NOTE_CREATE),
+        "note_read" | "note_delete" => Some(NOTE_BY_ID),
+        "lists" => Some(NONE),
+        _ => None,
+    }
+}
+
+fn check_args(name: &str, args: &Value) -> Result<(), BuildError> {
+    let spec = spec(name).ok_or_else(|| BuildError::UnknownTool(name.to_string()))?;
+    let Some(obj) = args.as_object() else {
+        return Err(BuildError::BadArg {
+            tool: name.to_string(),
+            detail: "arguments 必须是 JSON 对象".into(),
+        });
+    };
+    for (k, v) in obj {
+        let Some((_, ty)) = spec.iter().find(|(sk, _)| sk == k) else {
+            let known: Vec<&str> = spec.iter().map(|(sk, _)| *sk).collect();
+            return Err(BuildError::BadArg {
+                tool: name.to_string(),
+                detail: format!(
+                    "不认识的参数 {k}；{} 只接受 [{}]",
+                    name,
+                    if known.is_empty() { "无参数".to_string() } else { known.join(", ") }
+                ),
+            });
+        };
+        let ok = match ty {
+            Ty::Str => v.is_string(),
+            Ty::Bool => match v {
+                Value::Bool(_) => true,
+                Value::String(s) => matches!(s.as_str(), "true" | "false" | "1" | "0" | "yes" | "no"),
+                _ => false,
+            },
+        };
+        if !ok {
+            let want = match ty {
+                Ty::Str => "字符串",
+                Ty::Bool => "布尔（或 \"true\"/\"false\"）",
+            };
+            return Err(BuildError::BadArg {
+                tool: name.to_string(),
+                detail: format!("{k} 应该是{want}，收到 {}", kind_of(v)),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn kind_of(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "布尔",
+        Value::Number(_) => "数字",
+        Value::String(_) => "字符串",
+        Value::Array(_) => "数组",
+        Value::Object(_) => "对象",
+    }
+}
+
 
 fn s(args: &Value, key: &str) -> Option<String> {
     args.get(key).and_then(|v| v.as_str()).map(str::to_string)
@@ -65,6 +165,10 @@ fn need(args: &Value, key: &'static str, tool: &'static str) -> Result<String, B
 }
 
 pub fn build(name: &str, args: &Value) -> Result<Invoke, BuildError> {
+    // 形状先过一遍：多给的字段、错的类型在这里就被拒，不会一路走到 CLI 再被
+    // 静默丢掉（CLI 的解析器只认自己认识的开关，多给的一律无视）。
+    check_args(name, args)?;
+
     // 返回 (CLI 命令, 该命令的参数, stdin)。命令名与 tool 名**故意不同**：
     // CLI 用「资源-动作」连字符（`task-done`、`note-rm`），MCP 用下划线。
     // 这层对照就是 07 第五节那张表，只此一处。
@@ -210,7 +314,7 @@ pub fn schemas() -> Value {
         },
         {
             "name": "note_read",
-            "description": "读一篇笔记的全文。",
+            "description": "读一篇笔记的全文。search 只给片段，要引用原文、改正文、或删除前确认内容时用它。",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -332,9 +436,101 @@ mod tests {
         for t in s["tools"].as_array().unwrap() {
             assert_eq!(t["inputSchema"]["type"], json!("object"));
             let name = t["name"].as_str().unwrap();
-            // 只补必填项，其余走默认分支——验「最简调用也能拼出 argv」
-            let args = json!({"query": "x", "id": "x", "title": "x"});
+            // 按 spec 把**每个**声明过的参数都填上合法值：既验「最简调用能拼出 argv」，
+            // 也验「schema 里写出来的每个参数，spec 都收」。
+            let args = Value::Object(
+                spec(name)
+                    .unwrap()
+                    .iter()
+                    .map(|(k, ty)| {
+                        let v = match ty {
+                            Ty::Str => json!("x"),
+                            Ty::Bool => json!(true),
+                        };
+                        (k.to_string(), v)
+                    })
+                    .collect(),
+            );
             assert!(build(name, &args).is_ok(), "tool {name} 拼不出 argv");
         }
+    }
+
+    /// 参数表与 schema 必须逐字段相同。
+    ///
+    /// 不同步的两种表现都要堵：schema 里有、spec 里没有 → 模型照 schema 传却被拒；
+    /// schema 里没有、spec 里有 → 一个模型永远看不见的暗门。
+    #[test]
+    fn spec_matches_schemas() {
+        let s = schemas();
+        for t in s["tools"].as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            let mut declared: Vec<String> = t["inputSchema"]["properties"]
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            declared.sort();
+            let mut listed: Vec<String> =
+                spec(name).unwrap_or(&[]).iter().map(|(k, _)| k.to_string()).collect();
+            listed.sort();
+            assert_eq!(declared, listed, "tool {name} 的参数表与 schema 不同步");
+        }
+    }
+
+    /// 多给的字段必须报错，不能忽略。
+    ///
+    /// 「忽略」的后果不是少一个功能，是**模型以为生效了**：`{"query":"x","since":"-7d"}`
+    /// 里的 since 会被丢掉，模型照样汇报「我只查了最近 7 天」。
+    #[test]
+    fn unknown_arg_is_rejected_not_ignored() {
+        match build("search", &json!({"query": "x", "limit": 10})) {
+            Err(BuildError::BadArg { tool, detail }) => {
+                assert_eq!(tool, "search");
+                assert!(detail.contains("limit"), "报错要指名参数：{detail}");
+            }
+            other => panic!("应该拒绝未知参数，实际：{other:?}"),
+        }
+    }
+
+    /// 类型不符必须报错。`since` 写成数字最危险：CLI 的 `--since 30` 会被当成
+    /// 一个解析不了的日期而报错，但如果哪天它学会宽松解析，就变成「静默不过滤」。
+    #[test]
+    fn wrong_type_is_rejected() {
+        assert!(matches!(
+            build("tasks", &json!({"since": 30})),
+            Err(BuildError::BadArg { .. })
+        ));
+        assert!(matches!(
+            build("tasks", &json!({"open": "maybe"})),
+            Err(BuildError::BadArg { .. })
+        ));
+        // arguments 整体不是对象（`"arguments": "x"` 已被 proto 层拦住，这里是第二道）
+        assert!(matches!(build("lists", &json!([1, 2])), Err(BuildError::BadArg { .. })));
+    }
+
+    /// 布尔要收模型常写的几种字符串写法 —— 严格拒绝它们只会让模型反复重试。
+    #[test]
+    fn bool_accepts_model_spellings() {
+        for v in ["true", "1", "yes"] {
+            let inv = build("tasks", &json!({"open": v})).expect(v);
+            assert_eq!(inv.argv, vec!["tasks", "--open"], "{v} 应当算 true");
+        }
+        for v in ["false", "0", "no"] {
+            let inv = build("tasks", &json!({"open": v})).expect(v);
+            assert_eq!(inv.argv, vec!["tasks"], "{v} 应当算 false");
+        }
+    }
+
+    /// 身份不能从 tool 参数走。这条以前是「多给的 as 被忽略，结果仍按环境变量」，
+    /// 现在更强：`as` 根本不在 spec 里，模型**无法表达**它。
+    #[test]
+    fn identity_cannot_come_from_tool_args() {
+        assert!(matches!(
+            build("note_read", &json!({"id": "x", "as": "u-other"})),
+            Err(BuildError::BadArg { .. })
+        ));
+        assert!(matches!(
+            build("note_delete", &json!({"id": "x", "ticket": "t"})),
+            Err(BuildError::BadArg { .. })
+        ));
     }
 }

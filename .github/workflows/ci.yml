@@ -53,6 +53,19 @@ jobs:
           bash tooling/cli-contract.sh --no-build
           bash tooling/mcp-contract.sh --no-build
 
+      # 上面那两条是「我自己拼 JSON-RPC 喂 stdin」——只能证明我以为的协议通。
+      # 这一步换官方 SDK 当客户端：它会真的协商协议版本、发 initialized 通知、
+      # 用 spec 的 schema 校验 tools/list、把 tools/call 的返回按类型收下。
+      # 第一次跑就抓到两件我自己看不见的事：参数多给了会一路被丢掉（模型以为
+      # 过滤了、其实拿了全部），以及 initialize 在回声客户端要的协议版本。
+      - name: MCP 真实客户端（官方 SDK）
+        working-directory: .
+        run: |
+          cd tooling/mcp-client
+          npm ci --no-audit --no-fund
+          cd ../..
+          node tooling/mcp-client/verify.mjs
+
   flutter:
     name: Flutter 静态检查
     runs-on: ubuntu-latest

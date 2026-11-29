@@ -6,3 +6,7 @@
 # 跨语言夹具必须与 Go 侧逐字节对齐：换行被 autocrlf 改写成 CRLF 后，
 # `\r` 会混进 payload 行，而那条断言是「重新序列化后与 Go 的字节相同」。
 rust/core-note/tests/fixtures/*.txt text eol=lf
+
+# tooling 下的 node 脚本同样要 LF：`#!/usr/bin/env node` 之外，主要因为 CI 在 Linux
+# 上跑，CRLF 不会立刻炸，但会让 `git diff` 永远显示整文件改动。
+*.mjs text eol=lf

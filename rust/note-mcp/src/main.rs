@@ -27,8 +27,6 @@ use std::process::ExitCode;
 
 use serde_json::{json, Value};
 
-const DEFAULT_PROTOCOL: &str = "2024-11-05";
-
 fn main() -> ExitCode {
     let cfg = match cli::Config::from_env().and_then(|c| c.check().map(|_| c)) {
         Ok(c) => c,
@@ -74,10 +72,15 @@ fn main() -> ExitCode {
 fn dispatch(cfg: &cli::Config, id: Value, method: &str, params: &Value) -> String {
     match method {
         "initialize" => {
-            let version = params
-                .get("protocolVersion")
-                .and_then(|v| v.as_str())
-                .unwrap_or(DEFAULT_PROTOCOL);
+            let asked = params.get("protocolVersion").and_then(|v| v.as_str());
+            let version = proto::negotiate_version(asked);
+            if let Some(a) = asked {
+                if a != version {
+                    // 不静默：客户端要的版本与我们实现的不同，写进 stderr。
+                    // 客户端会因为「回的版本不在它的支持表里」自行断开，那是对的。
+                    eprintln!("[note-mcp] 客户端要求协议 {a}，本服务实现 {version}；按 spec 回自己的版本");
+                }
+            }
             proto::ok(
                 id,
                 json!({
@@ -127,6 +130,11 @@ fn call_tool(cfg: &cli::Config, id: Value, params: &Value) -> String {
                 proto::INVALID_PARAMS,
                 &format!("{tool} 缺少必填参数 {field}"),
             )
+        }
+        Err(tools::BuildError::BadArg { tool, detail }) => {
+            // 消息里带 tool 与参数名：模型看到的是「哪个参数、错在哪」，改一次就能过。
+            // 只报「参数错误」会让它去猜，猜错两次就开始换 tool —— 那是另一种失败模式。
+            return proto::err(id, proto::INVALID_PARAMS, &format!("{tool}：{detail}"));
         }
     };
 

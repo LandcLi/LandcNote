@@ -200,3 +200,7 @@ g1-runs/run-*/
 # 不带 --db 的命令，那里就会生成一个真库：仓库根、rust/ 都踩过（2026-11-28
 # 误提交过一次 585 B 的空库）。若将来确实需要入库同名夹具，用 `!路径` 打开。
 landc_note.json
+
+# MCP 客户端验证用的依赖（tooling/mcp-client）。package-lock.json 要入库：
+# CI 里 `npm ci` 靠它复现依赖版本，不然今天绿明天红。
+tooling/mcp-client/node_modules/

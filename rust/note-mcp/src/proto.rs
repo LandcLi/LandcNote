@@ -16,6 +16,21 @@ pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
 
+/// 本服务实现（并测过）的协议版本。
+///
+/// **不回声客户端要的版本。** 以前 `initialize` 把 `params.protocolVersion` 原样
+/// 吐回去，于是「客户端要 2025-06-18」也会得到「2025-06-18」—— 一个我们没实现的
+/// 版本号。客户端据此按新版本语义发请求，错了才发现，而且症状离根因很远。
+/// spec 的做法是：服务器回**自己支持的**版本，客户端不支持就自己断开 —— 断开是
+/// 可见的，假装支持不是。（与删掉 `NoTicket` 那条同一个判据：别声明没有的东西。）
+pub const PROTOCOL: &str = "2024-11-05";
+
+/// 协商结果。现在只有一个版本，所以是个常量函数；留着这个函数是为了让
+/// 「服务器回的是自己的版本」这件事有一个可测的落点，而不是散在 dispatch 里。
+pub fn negotiate_version(_asked: Option<&str>) -> &'static str {
+    PROTOCOL
+}
+
 /// 一行读进来之后，它是什么。
 ///
 /// `Malformed` 与 `Ignored` 分开：前者要回错误（客户端写错了），
@@ -141,5 +156,16 @@ mod tests {
         let s = ok(json!(1), json!({"a": "带\n换行"}));
         assert!(!s.contains('\n'), "响应里出现裸换行会切断消息帧：{s}");
         assert_eq!(serde_json::from_str::<Value>(&s).unwrap()["id"], json!(1));
+    }
+
+    /// 协商只回自己的版本，**不回声**客户端要的。
+    ///
+    /// 回归防线：回声那种写法看起来「更兼容」，实际是声明了一个没实现的版本号。
+    #[test]
+    fn version_is_not_echoed() {
+        assert_eq!(negotiate_version(None), PROTOCOL);
+        assert_eq!(negotiate_version(Some(PROTOCOL)), PROTOCOL);
+        assert_eq!(negotiate_version(Some("2025-06-18")), PROTOCOL);
+        assert_eq!(negotiate_version(Some("1999-01-01")), PROTOCOL);
     }
 }
