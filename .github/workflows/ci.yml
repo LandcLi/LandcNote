@@ -66,6 +66,64 @@ jobs:
           cd ../..
           node tooling/mcp-client/verify.mjs
 
+  ticket-e2e:
+    name: 票据端到端（真控制平面）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      # **方向决定要不要凭证。** 这个 job 住在 LandcNote（私有），它去 clone
+      # LandcPermission（公开）—— 匿名可 clone，零 secret。
+      # 反过来把门禁放在 Permission 那边，就要一个能读私有仓库的 PAT，
+      # 也就是多一个会过期、会失效、会让 CI 某天忽然红的凭证。
+      # 脚本自己住在 Permission（它要两边产物），所以这里得把它取下来跑。
+      - name: 取控制平面（公开仓库，匿名 clone）
+        run: git clone --depth 1 https://github.com/LandcLi/LandcPermission "$RUNNER_TEMP/LandcPermission"
+
+      # Go 版本以控制平面的 go.mod 为准，不在本文件里再写一个数字：
+      # 写死就会出现「Permission 升到 1.27、这里还是 1.26」这种只在 CI 复现的怪事。
+      - name: 读控制平面的 Go 版本
+        run: |
+          v=$(awk '/^go /{print $2}' "$RUNNER_TEMP/LandcPermission/go.mod")
+          echo "GO_VERSION=$v" >> "$GITHUB_ENV"
+          echo "控制平面要求 Go $v"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      # clone 到的是控制平面的**默认分支**，不是我这边的本地改动。
+      # 也就是说这个 job 有一部分代码不在本仓库里 —— 那部分没推上去时，
+      # 失败原因会表现为「找不到 LandcNote 仓库」，离真相很远。
+      # 这里先把它变成一句人话。
+      - name: 确认控制平面的脚本支持外部路径
+        run: |
+          if ! grep -q LANDCNOTE_NOTE_REPO "$RUNNER_TEMP/LandcPermission/tooling/e2e-ticket.sh"; then
+            echo "::error::clone 到的 LandcPermission 里 e2e-ticket.sh 还不支持 LANDCNOTE_NOTE_REPO（那个改动还没推到控制平面的默认分支）"
+            exit 1
+          fi
+
+      # 两步分开是为了让日志可读：cargo 冷缓存要几分钟，混在 e2e 输出里
+      # 会淹没那 45 条断言。
+      - name: 预取 Rust 依赖
+        working-directory: rust
+        run: cargo fetch --locked
+
+      - name: 票据端到端（45 项）
+        run: |
+          # CARGO_FLAGS 覆盖脚本默认的 --offline：干净的 runner 上没有 cargo 缓存。
+          # 用 --locked 而不是留空 —— 依赖版本要跟 Cargo.lock 完全一致，否则
+          # 「本机绿、CI 红」会变成「同一份代码昨天绿、今天红」。
+          LANDCNOTE_NOTE_REPO="$GITHUB_WORKSPACE" CARGO_FLAGS=--locked \
+            bash "$RUNNER_TEMP/LandcPermission/tooling/e2e-ticket.sh"
+
   flutter:
     name: Flutter 静态检查
     runs-on: ubuntu-latest
