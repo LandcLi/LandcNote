@@ -43,10 +43,19 @@ jobs:
       - name: cargo test（时钟冻结，模拟全同毫秒）
         run: LANDCNOTE_FREEZE_NOW_MS=1764460000000 cargo test --workspace --locked
 
+      # 上面两步**不产出可直接执行的二进制**：`cargo test` 建的是测试用的 harness
+      # （在 `target/debug/deps/` 里），`target/debug/note-cli` 是 `cargo build` 的产物。
+      # 此前这一步靠缓存里上一次 `cargo build` 留下的旧二进制「碰巧」成立，
+      # 2026-11-29 缓存键一变（rustc 升级 → 冷缓存）立刻红：找不到 note-cli。
+      # 本机用干净 target 目录跑 `cargo test --workspace` 实测复现过：确实没有这个文件。
+      - name: 构建 CLI / MCP 二进制
+        working-directory: rust
+        run: cargo build --workspace --locked
+
       # 契约层：把 note-cli / note-mcp 真跑起来比对字节。
       # Rust 单元测试验不到这句话 —— 它只拿得到纯函数的返回值，
       # 而 05 落地表第 5/6 步的验收是「两个进程的输出逐字节相同」。
-      # 用 --no-build：上一步 cargo test 已经把两个 bin 建好了。
+      # 用 --no-build：上一步已经把两个 bin 建好了。
       - name: CLI / MCP 契约（逐字节）
         working-directory: .
         run: |
@@ -234,6 +243,11 @@ jobs:
       # （退出码显式带上：管道会让 PS 把 $LASTEXITCODE 掩盖成 tee 的结果。）
       - name: 桌面端能看见 CLI 写的数据（11 项）
         run: |
+          # GHA 的 PowerShell wrapper 默认 $ErrorActionPreference = 'stop'，
+          # 而下面的 `2>&1` 会把 node 的 stderr 变成 ErrorRecord —— 验证脚本打一行
+          # 告警就能让整步抛异常（本机 2>&1 时就复现过 NativeCommandError）。
+          # 显式放回 Continue，失败判据交给最后那个 exit。
+          $ErrorActionPreference = 'Continue'
           # 5.1 默认按 ANSI 解码子进程的 stdout，node 输出的是 UTF-8 —— 不设这个，
           # 日志和摘要里的中文全是乱码（实测过，不是猜的）。
           [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)

@@ -62,7 +62,13 @@ if [ "$BUILD" -eq 1 ]; then
   }
 fi
 for f in "$CLI" "$MCP" "$ISSUE"; do
-  [ -x "$f" ] || { echo "找不到可执行文件：$f" >&2; exit 2; }
+  [ -x "$f" ] || {
+    echo "找不到可执行文件：$f" >&2
+    if [ "$BUILD" = "0" ]; then
+      echo "提示：--no-build 不构建，先跑 cargo build --workspace --locked" >&2
+    fi
+    exit 2
+  }
 done
 
 W="$(mktemp -d)"

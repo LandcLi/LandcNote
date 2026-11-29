@@ -47,13 +47,23 @@ if [ "$BUILD" -eq 1 ]; then
 fi
 if [ ! -x "$CLI" ]; then
   echo "找不到 note-cli：$CLI" >&2
+  # 报错要能指出下一步：CI 上就是这么红的（缓存冷掉 → 上一步没留下二进制）
+  if [ "$BUILD" = "0" ]; then
+    echo "提示：--no-build 不构建，先跑 cargo build --workspace --locked" >&2
+  fi
   exit 2
 fi
 
 # 签票器（控制平面 v1 的替身）。第 13 组要用。
 ISSUE="$ROOT/rust/target/debug/ticket-issue"
 [ -x "$ISSUE.exe" ] && ISSUE="$ISSUE.exe"
-[ -x "$ISSUE" ] || { echo "找不到 ticket-issue：$ISSUE" >&2; exit 2; }
+[ -x "$ISSUE" ] || {
+  echo "找不到 ticket-issue：$ISSUE" >&2
+  if [ "$BUILD" = "0" ]; then
+    echo "提示：--no-build 不构建，先跑 cargo build --workspace --locked" >&2
+  fi
+  exit 2
+}
 
 W="$(mktemp -d)"
 cleanup() {

@@ -42,7 +42,9 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 # cargo 指向一个空目录 —— 症状是「明明装了 Rust，脚本却说找不到 cargo」，
 # 而报错信息永远不会提到 Z: 盘。
 $toolchainHome = 'Z:\software\conding\tools'
-if (Test-Path (Join-Path $toolchainHome 'cargo\bin')) {
+# 用字符串拼、**不要**用 Join-Path：`Join-Path 'Z:\...' 'cargo\bin'` 在 Z 盘不存在时
+# 自己就抛 DriveNotFoundException，Test-Path 根本没机会返回 false（CI 上实测到的）。
+if (Test-Path "$toolchainHome\cargo\bin") {
     $env:RUSTUP_HOME = Join-Path $toolchainHome 'sdk\rustup'
     $env:CARGO_HOME = Join-Path $toolchainHome 'cargo'
     $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
