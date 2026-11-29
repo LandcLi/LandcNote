@@ -8,7 +8,13 @@ use note_ffi::api::note::{NoteApp, PriorityDto, SearchKindDto};
 fn temp_db(name: &str) -> String {
     let mut p = std::env::temp_dir();
     p.push(format!("landcnote_ffi_{}_{}.json", name, std::process::id()));
-    let _ = std::fs::remove_file(&p);
+    // 一并清掉旁路文件：写盘是「写 .tmp 再 rename」，进程被中断会留下 `.tmp`，
+    // 打开时可能被当成待恢复内容 —— 表现是「新库不是空的」。
+    // 这一条是 2026-11-29 全量跑时三条 FFI 用例红过一次、单跑与重跑都不复现
+    // 之后加的：pid 会被复用，上一轮的残留就可能落到这一轮头上。
+    for suffix in ["", ".bak", ".tmp"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", p.display()));
+    }
     p.display().to_string()
 }
 

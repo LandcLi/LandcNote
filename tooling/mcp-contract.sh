@@ -331,6 +331,66 @@ CLI_AUTH=()
 unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS LANDCNOTE_ACT_AS
 
 echo
+echo "5c) 拒因全覆盖：六种，每种都要两端逐字节相同"
+# 05 第 5 步的验收按**拒因**逐条算，不是「跑通一条算一条」。这一段把剩下的
+# 四种补齐（not_covered / subject_mismatch 已在 5 与 5b 里），并把「枚举里有几种」
+# 钉死。**没有产生者的拒因写不出跨端断言** —— `NoTicket` / `ConstraintViolated`
+# 就是补这一段时暴露出来的（D028），留着它们等于让每个读协议的人都以为有七种。
+
+# 从拒绝回执里取拒因名。reason 是外部标签枚举：无载荷的是字符串，
+# 带载荷的是单键对象（如 {"malformed":{"detail":"…"}}）。
+reason_of() {
+  jget "(lambda r: (list(r)[0] if isinstance(r, dict) else r))(d['error']['denied']['reason'])" <"$1"
+}
+
+export LANDCNOTE_PUBKEY="$PUB"
+export LANDC_REVOCATIONS="$W/rev.txt"
+
+# (1) malformed：票在传输里被截断（复制掉几个字符是最常见的形态）
+TM="${TICKET:0:24}"
+export LANDCNOTE_TICKET="$TM"
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TM")
+cmp_tool "malformed · 截断的票" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
+check "拒因是 malformed" "malformed" "$(reason_of "$W/a.txt")"
+
+# (2) expired：签一张 1 秒的票，等它过期。不去改系统时间——那验的是别的东西。
+TE="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-exp --ttl 1 2>/dev/null)"
+sleep 2
+export LANDCNOTE_TICKET="$TE"
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TE")
+cmp_tool "expired · 过期票" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
+check "拒因是 expired" "expired" "$(reason_of "$W/a.txt")"
+
+# (3) revoked：撤销之后同一条命令
+TRV="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-rvk 2>/dev/null)"
+"$ISSUE" revoke --file "$W/rev.txt" --nonce n-rvk >/dev/null
+export LANDCNOTE_TICKET="$TRV"
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TRV")
+cmp_tool "revoked · 已撤销的票" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
+check "拒因是 revoked" "revoked" "$(reason_of "$W/a.txt")"
+
+# (4) unavailable：撤销表不在。这是 fail-closed 的落点 ——
+# 文件没了不能当成「没有撤销记录」，同时它也是唯一一种「值得重试」的拒因。
+mv "$W/rev.txt" "$W/rev.hidden"
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TRV")
+cmp_tool "unavailable · 撤销表缺失（fail-closed）" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
+check "拒因是 unavailable" "unavailable" "$(reason_of "$W/a.txt")"
+check "unavailable 是唯一 retryable 的拒因" "True" \
+  "$(jget "d['error']['denied']['retryable']" <"$W/a.txt")"
+mv "$W/rev.hidden" "$W/rev.txt"
+
+CLI_AUTH=()
+unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
+
+# 枚举必须恰好是这六种，且与上面每一条断言一一对应。
+# 加一种而不补断言 → 这里红。这是「协议说几种、代码里就有几种」的唯一保障：
+# 反过来也成立 —— 删掉一种而没删断言，上面某条会因为 `reason_of` 取不到而红。
+VARIANTS="$(sed -n '/^pub enum DenyReason {/,/^}/p' "$ROOT/rust/core-note/src/ticket.rs" \
+  | grep -oE '^ {4}[A-Z][A-Za-z]+' | tr -d ' ' | sort | paste -sd, -)"
+check "拒因枚举恰好六种（每种都有跨端断言）" \
+  "Expired,Malformed,NotCovered,Revoked,SubjectMismatch,Unavailable" "$VARIANTS"
+
+echo
 echo "6) 错误形状（MCP 只造一种错：-32602）"
 jcode() { jget "d['error']['code']"; }
 check "坏 JSON → -32700" "-32700" "$(printf '%s\n' '{坏' | "$MCP" 2>/dev/null | jcode)"

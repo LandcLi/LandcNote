@@ -388,16 +388,31 @@ fn scope_for(caps: &[Capability], resource: Resource, now_millis: i64) -> ReadSc
 
 // ---------------- 拒绝 ----------------
 
-/// 05 要素四的七种 + 一种。
+/// 05 要素四的拒因，**六种**。
 ///
-/// 第八种 `Unavailable` 是对草案的修订：撤销表不可达时必须 **fail-closed**，
+/// # 为什么是六种，不是草案写的七种
+///
+/// 草案列了七种（`NoTicket` / `Malformed` / `Expired` / `Revoked` /
+/// `SubjectMismatch` / `NotCovered` / `ConstraintViolated`）。2026-11-29 补齐跨端
+/// 断言时才发现，其中两种**在这套代码里从来没有产生者**：
+///
+/// - `NoTicket`：v1 的「不带票 = 本地系统身份、全权」（D017）让这条永远走不到。
+///   真正「没带票却要票」的语义在 MCP 层表现为**启动失败**，不在拒绝回执里。
+/// - `ConstraintViolated`：越界在集合上是「过滤掉」，在单条上是「找不到」——
+///   后者是刻意的：说「存在但在边界外」等于泄露记录存在性。
+///
+/// 两个死变体已经删掉（D028）。留着它们的代价不是几行代码，是**每个读协议的人
+/// 都以为存在这两种信号**，并且会照着它写出永远不触发的告警。
+///
+/// 所以这里的规矩是：**每一种都必须有产生者，且都在
+/// `tooling/mcp-contract.sh` 里被跨端逐字节断言过**。加变体时那条枚举断言会红。
+///
+/// `Unavailable` 是对草案的修订，不是原七种之一：撤销表不可达时必须 **fail-closed**，
 /// 而「暂不可用」和「已撤销」的处置不同（后者要重签，前者重试即可）。
 /// 挤进 `Revoked` 会让 agent 去重签一张本来就好的票。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DenyReason {
-    /// 没带票，或票无法确认有效（控制平面不可达时也走这里，见 `retryable`）
-    NoTicket,
     /// 票格式错，含「约束出现在 write/delete 上」
     Malformed { detail: String },
     /// 票过期
@@ -408,8 +423,6 @@ pub enum DenyReason {
     SubjectMismatch,
     /// 票不覆盖这次请求
     NotCovered { resource: Resource, action: Action },
-    /// 边界外
-    ConstraintViolated { constraint: String },
     /// 撤销表不可达 —— fail-closed，但值得重试
     Unavailable { detail: String },
 }
@@ -443,7 +456,6 @@ impl Denied {
 impl fmt::Display for Denied {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let msg = match &self.reason {
-            DenyReason::NoTicket => "没有可用的票据（该去认证）".to_string(),
             DenyReason::Malformed { detail } => format!("票据格式错误：{detail}"),
             DenyReason::Expired => "票据已过期（该重签）".to_string(),
             DenyReason::Revoked => "票据已被撤销（该重签）".to_string(),
@@ -451,7 +463,6 @@ impl fmt::Display for Denied {
             DenyReason::NotCovered { resource, action } => {
                 format!("票据不覆盖 {}:{}（该申请权限）", resource.as_str(), action.as_str())
             }
-            DenyReason::ConstraintViolated { constraint } => format!("超出票据边界：{constraint}"),
             DenyReason::Unavailable { detail } => format!("撤销状态不可达（已按拒绝处理）：{detail}"),
         };
         write!(f, "{msg} [{}]", self.request_id)
