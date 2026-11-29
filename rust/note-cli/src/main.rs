@@ -16,7 +16,7 @@
 //! # 带票运行
 //!
 //! ```text
-//! note-cli --db ./note.json --pubkey <64 hex> --revocations ./revocations.txt \
+//! note-cli --db ./note.json --pubkey <64 hex[,64 hex...]|@文件> --revocations ./revocations.txt \
 //!          --ticket <base64url.base64url> tasks --json
 //! ```
 //!
@@ -33,7 +33,7 @@
 
 use std::process::ExitCode;
 
-use core_note::ticket::ed25519::Verifier;
+use core_note::ticket::ed25519::KeyRing;
 use core_note::{
     verify_ticket, Action, AuthContext, CoreError, Denied, FileRevocations, NoteCore, ReadView,
     Resource, SearchKind, Task, TaskPriority,
@@ -836,8 +836,8 @@ fn build_ctx(
     let pubkey = pubkey
         .ok_or_else(|| Fail::Usage("带 --ticket 必须同时给 --pubkey（数据平面只持公钥）".into()))?;
     let pubkey = indirect(&pubkey).map_err(Fail::Usage)?;
-    let verifier =
-        Verifier::from_hex(&pubkey).map_err(|e| Fail::Usage(format!("--pubkey 不合法：{e}")))?;
+    let verifier = KeyRing::from_text(&pubkey)
+        .map_err(|e| Fail::Usage(format!("--pubkey 不合法：{e}")))?;
 
     let verified =
         verify_ticket(raw.trim(), &verifier, core_note::ticket::now_secs()).map_err(Fail::Denied)?;
@@ -1392,7 +1392,8 @@ fn usage() -> String {
      \x20 --json                  只输出一个 JSON 对象 {ok, data|error}，别的什么都不输出\n\
      \x20 --ticket <票|@文件>     带票运行：能力受票约束，每条命令查一次撤销表\n\
      \x20                        票里的 created_after 会过滤读结果（越界 = 看不见）\n\
-     \x20 --pubkey <64 hex|@文件> 验签公钥。带 --ticket 时必须给\n\
+     \x20 --pubkey <hex[,hex...]|@文件> 验签公钥。带 --ticket 时必须给\n\
+     \x20   轮换期给多把（逗号或换行分隔），任一把验通即可 —— 旧票不必等过期\n\
      \x20 --revocations <文件>    撤销表（一行一个 nonce）。也可用 LANDC_REVOCATIONS\n\
      \x20 --request-id <串>       指定拒绝回执里的 request_id（默认自己生成）\n\
      \x20 --as <主体 id|@文件>    声称本次代表谁（只能配 --ticket 用）。\n\

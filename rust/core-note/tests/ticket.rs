@@ -351,7 +351,7 @@ fn 截止时间按毫秒下推() {
 #[cfg(feature = "ed25519")]
 mod real_ed25519 {
     use super::*;
-    use core_note::ticket::ed25519::Verifier;
+    use core_note::ticket::ed25519::{KeyRing, Verifier};
     use ed25519_dalek::{Signer, SigningKey};
 
     /// 固定种子：测试不需要随机，固定才好复现。
@@ -412,5 +412,84 @@ mod real_ed25519 {
         verify_ticket(&signed_real(&allowed(NOW)), &again, NOW).expect("从 hex 重建后仍能验");
         assert!(Verifier::from_hex("zz").is_err());
         assert!(Verifier::from_hex(&"0".repeat(62)).is_err(), "31 字节不是公钥");
+    }
+
+    fn hex_of(k: &SigningKey) -> String {
+        Verifier::from_bytes(&k.verifying_key().to_bytes())
+            .unwrap()
+            .public_key_hex()
+    }
+
+    fn signed_by(k: &SigningKey, t: &Ticket) -> String {
+        let payload = serde_json::to_vec(t).unwrap();
+        let sig = k.sign(&payload);
+        format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(&payload),
+            URL_SAFE_NO_PAD.encode(sig.to_bytes())
+        )
+    }
+
+    #[test]
+    fn 轮换期_旧票在新旧并列的公钥表里仍能验() {
+        // 「为什么要多公钥」的直接答案：控制平面换了签名钥匙之后，已经签出去、
+        // 还没过期的票不能一下子全废 —— 那意味着要么停机等它们过期，要么让
+        // 所有人重签。客户端多持一把旧钥匙，这个窗口就不存在。
+        let old = key();
+        let new = SigningKey::from_bytes(&[11u8; 32]);
+
+        // 新的写前面，尾逗号是部署时的手滑常态
+        let ring =
+            KeyRing::from_text(&format!("{},{},", hex_of(&new), hex_of(&old))).unwrap();
+        assert_eq!(ring.len(), 2, "尾逗号是排版噪声，不该算进把数");
+
+        verify_ticket(&signed_by(&old, &allowed(NOW)), &ring, NOW).expect("旧票必须还能验");
+        // 新票也要能验 —— 否则就不是「并列」而是「换掉了」
+        verify_ticket(&signed_by(&new, &allowed(NOW)), &ring, NOW).expect("新票必须能验");
+    }
+
+    #[test]
+    fn 多公钥_一把都不匹配时报签名失败而不是新拒因() {
+        // 不新增 DenyReason：对调用方来说「没有一把钥匙能开」就是签名不对，
+        // 它能做的事完全一样（回去换张票）。多一个枚举值只会让每个客户端
+        // 多写一个分支，而那个分支什么也做不了。
+        let stranger = SigningKey::from_bytes(&[13u8; 32]);
+        let ring = KeyRing::from_text(&hex_of(&key())).unwrap();
+        let d = verify_ticket(&signed_by(&stranger, &allowed(NOW)), &ring, NOW)
+            .expect_err("谁的钥匙都不对");
+        match d.reason {
+            DenyReason::Malformed { detail } => assert!(detail.contains("签名"), "{detail}"),
+            other => panic!("期望 Malformed 且提到签名，得到 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn 多公钥_坏的一把整体失败并点名第几把() {
+        let good = hex_of(&key());
+        let e = KeyRing::from_text(&format!("{good},zz")).unwrap_err();
+        assert!(
+            e.contains("第 2 把"),
+            "要点名是哪一把，否则两把的配置只能靠猜：{e}"
+        );
+        let e = KeyRing::from_text(&format!("zz,{good}")).unwrap_err();
+        assert!(e.contains("第 1 把"), "{e}");
+    }
+
+    #[test]
+    fn 多公钥_空表是配置错不是票错() {
+        // 空表若被接受，表现是「所有票都报签名失败」—— 一个配置问题
+        // 伪装成票据问题，排查会从票一路查到时钟。
+        for s in ["", "   ", "\n\n", "# 只有注释\n"] {
+            assert!(KeyRing::from_text(s).is_err(), "{s:?} 应当被拒");
+        }
+    }
+
+    #[test]
+    fn 多公钥_换行与注释都认_重复只算一把() {
+        let h = hex_of(&key());
+        let text = format!("# 当前的\n{h}\n\n# 上一把（轮换期保留）\n{h},\n");
+        let ring = KeyRing::from_text(&text).unwrap();
+        assert_eq!(ring.len(), 1, "同一把写两遍只该算一把");
+        verify_ticket(&signed_by(&key(), &allowed(NOW)), &ring, NOW).expect("去重后仍能验");
     }
 }

@@ -632,6 +632,82 @@ pub mod ed25519 {
         }
     }
 
+    /// 一组公钥：轮换期新旧并列，**逐个试，任一通过即通过**。
+    ///
+    /// 为什么不是「票里带 `kid`」：payload 是跨语言字节对齐的契约（Go 签、Rust 验，
+    /// `tests/go_ticket.rs` 里逐字节比对）。加一个字段要两端同时改、要给旧票兜底，
+    /// 而且 **serde 默认忽略未知字段** —— 旧版数据平面读到带 `kid` 的新票不会报错，
+    /// 只会用唯一那把钥匙验，验不过就报「签名验证失败」，而真正的原因是「它不知道
+    /// 去挑哪把」。多持几把钥匙是单侧的：旧版读不懂多值语法会明确报「公钥不合法」，
+    /// 回退也只是把串改回一把。**看得见的失败，比安静的正确答案更重要。**
+    pub struct KeyRing {
+        keys: Vec<Verifier>,
+    }
+
+    impl KeyRing {
+        /// 从文本解析。逗号或换行分隔（同一个值会从命令行、环境变量、`@文件` 三条路
+        /// 过来，文件里写换行更顺眼）；整行 `#` 开头算注释 —— 与撤销表同一种写法，
+        /// 这两个东西会出现在同一份手写配置旁边。
+        ///
+        /// 两种错误要分开看：
+        /// - **空项**（尾逗号、空行）跳过 —— 那是排版噪声。
+        /// - **不合法的一把**整体失败并点名第几把 —— 跳过等于「某把钥匙悄悄失效」，
+        ///   症状是「昨天能验的票今天不行」，而 stderr 上一个字都没有。
+        pub fn from_text(s: &str) -> Result<Self, String> {
+            let mut keys: Vec<Verifier> = Vec::new();
+            let mut n = 0usize;
+            for line in s.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                for field in line.split(',') {
+                    let t = field.trim();
+                    if t.is_empty() {
+                        continue;
+                    }
+                    n += 1;
+                    let v = Verifier::from_hex(t)
+                        .map_err(|e| format!("第 {n} 把公钥不合法：{e}"))?;
+                    // 同一把写两遍不改变语义，只多验一次。但「列表里有几把」这个
+                    // 数字会骗人，所以按去重后算。
+                    if !keys.iter().any(|k| k.key.as_bytes() == v.key.as_bytes()) {
+                        keys.push(v);
+                    }
+                }
+            }
+            if keys.is_empty() {
+                return Err("公钥列表是空的（至少一把，64 个 hex 字符）".into());
+            }
+            Ok(Self { keys })
+        }
+
+        pub fn len(&self) -> usize {
+            self.keys.len()
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.keys.is_empty()
+        }
+    }
+
+    impl std::fmt::Debug for KeyRing {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            // 只报把数，不报钥匙本身：Debug 会被写进错误信息与测试断言，
+            // 一串 64 字符的 hex 在里面只会把真正有用的那句挤掉。
+            write!(f, "KeyRing({} keys)", self.keys.len())
+        }
+    }
+
+    impl SignatureVerifier for KeyRing {
+        fn verify(&self, message: &[u8], signature: &[u8]) -> bool {
+            // 顺序只影响快慢，不影响结果。一次 ed25519 验签是几十微秒，轮换期
+            // 也就两三把 —— 为「先试最新那把」做排序不值得（而且会让行为依赖
+            // 列表顺序，那种依赖没人会记得）。
+            self.keys.iter().any(|k| k.verify(message, signature))
+        }
+    }
+
     fn decode_hex(s: &str) -> Result<Vec<u8>, String> {
         let s = s.trim();
         if s.len() % 2 != 0 {
