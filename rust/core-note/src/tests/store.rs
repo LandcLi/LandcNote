@@ -297,6 +297,121 @@ fn empty_main_file_does_not_poison_backup() {
     assert_eq!(persist::load_or_bootstrap(&backup).unwrap().notebooks.len(), 2);
 }
 
+// ---------- 断电的四种真实形态 ----------
+//
+// 上面三条覆盖的是「空文件」「非法字符串」「主文件缺失」。真实断电最常见的形态
+// 是**半截 JSON** 与**残留临时文件**，这两种此前没有断言 —— 都是靠读代码推断
+// 「应该会走 .corrupt 分支」，而推断不是验证。
+
+#[test]
+fn truncated_main_file_recovers_from_backup() {
+    let path = temp_path("truncated");
+    let store = store_with_extra("工作");
+    persist::save(&path, &store).unwrap();
+    persist::save(&path, &store).unwrap(); // 第二次才产生 .bak
+
+    // 断电在写到一半：不是 0 字节，是「前一半」
+    let full = std::fs::read_to_string(&path).unwrap();
+    assert!(full.len() > 40, "前提：完整文件得长到可以截半");
+    std::fs::write(&path, &full[..full.len() / 2]).unwrap();
+
+    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    assert_eq!(loaded.notebooks.len(), 2, "半截文件应从 .bak 恢复，不能当空库");
+}
+
+#[test]
+fn leftover_tmp_does_not_break_open_nor_next_save() {
+    let path = temp_path("leftover_tmp");
+    let store = store_with_extra("工作");
+    persist::save(&path, &store).unwrap();
+
+    // 断电在「写完 tmp、还没 rename」之间，磁盘上就留着一个半成品
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, "{\"half\": tru").unwrap();
+
+    let mut loaded = persist::load_or_bootstrap(&path).unwrap();
+    assert_eq!(loaded.notebooks.len(), 2, "残留 .tmp 不参与加载 —— 它是未完成品");
+
+    // 下一次写入要能覆盖它，而不是被它挡住（create 会截断同名文件）
+    loaded.create_notebook("之后".into(), None).unwrap();
+    persist::save(&path, &loaded).unwrap();
+    assert!(!tmp.exists(), "成功写入后不应留下 .tmp");
+}
+
+#[test]
+fn successful_save_leaves_no_temp_file() {
+    let path = temp_path("no_tmp");
+    persist::save(&path, &store_with_extra("工作")).unwrap();
+    assert!(path.exists(), "写完主文件应在");
+    assert!(
+        !path.with_extension("json.tmp").exists(),
+        "写完还留着 .tmp，说明 rename 没执行 —— 下次读会看到一个比主文件新的半成品"
+    );
+}
+
+#[test]
+fn backup_holds_the_previous_version_not_an_older_one() {
+    // 备份轮换若退化成「第一次写了之后就再也不更新」，恢复出来的会是过期数据 ——
+    // 这比没有备份更危险：它看起来像恢复成功了。
+    //
+    // **必须存三次**才验得出来：只存两次的话，「每次都轮换」与「只备份第一次」
+    // 得到的 .bak 是同一份内容，测试会绿。这个断言是变异验证改出来的。
+    let path = temp_path("bak_rotation");
+    let mut store = NoteStore::bootstrap();
+    for name in ["第一版", "第二版", "第三版"] {
+        store.create_notebook(name.into(), None).unwrap();
+        persist::save(&path, &store).unwrap();
+    }
+
+    let bak = persist::load_or_bootstrap(&backup_of(&path)).unwrap();
+    let bak_names: Vec<&str> = bak.notebooks.iter().map(|n| n.name.as_str()).collect();
+    assert!(bak_names.contains(&"第二版"), ".bak 应恰好是上一版，实际：{bak_names:?}");
+    assert!(
+        !bak_names.contains(&"第三版"),
+        ".bak 里出现了最新版，说明主文件没换过去、备份被写成了新内容：{bak_names:?}"
+    );
+    // 注意不能断言「不含第一版」：store 是累积的，第二次的主文件本来就含第一版。
+
+    let main = persist::load_or_bootstrap(&path).unwrap();
+    let main_names: Vec<&str> = main.notebooks.iter().map(|n| n.name.as_str()).collect();
+    assert!(main_names.contains(&"第三版"), "主文件应是最新版，实际：{main_names:?}");
+}
+
+#[test]
+fn failed_write_keeps_existing_data_intact() {
+    // 磁盘满走的就是这条路径：临时文件写不进去。
+    // 真造 ENOSPC 需要 root 挂一个 1MB 的 tmpfs（只能在 CI 的 Linux 上做），
+    // 但「写临时文件失败」这个**后果**在本机能造得很干净：
+    // 把 tmp 的位置占成一个目录，File::create 必然失败。
+    //
+    // 要验的不是错误码，是**失败之后已有数据还在不在**。磁盘满最坏的后果
+    // 不是「这次没存上」，是「把上一次的也弄丢了」。
+    let path = temp_path("write_fail");
+    let store = store_with_extra("工作");
+    persist::save(&path, &store).unwrap();
+    persist::save(&path, &store).unwrap(); // 产生 .bak
+
+    // 断言用**字节**而不是「能不能加载出 2 个 notebook」：
+    // 后者太松 —— 主文件被截断后还能从 .bak 恢复，一样是 2 个，
+    // 测试会绿。而要防的正是「失败的写动到了已有文件」。
+    let main_before = std::fs::read(&path).unwrap();
+    let bak_before = std::fs::read(backup_of(&path)).unwrap();
+
+    let tmp = path.with_extension("json.tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let err = persist::save(&path, &NoteStore::bootstrap());
+    assert!(err.is_err(), "临时文件写不进去必须报错，不能悄悄成功");
+
+    assert_eq!(std::fs::read(&path).unwrap(), main_before, "写失败后主文件不该被改动一个字节");
+    assert_eq!(
+        std::fs::read(backup_of(&path)).unwrap(),
+        bak_before,
+        "写失败后备份不该被改动"
+    );
+
+    std::fs::remove_dir_all(&tmp).unwrap();
+}
+
 // ---------- v2：任务清单 ----------
 
 #[test]

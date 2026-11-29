@@ -115,6 +115,24 @@ pub fn save(path: &Path, store: &NoteStore) -> CoreResult<()> {
 }
 
 /// 原子写：临时文件 + 备份轮换，任何一步失败都不会让主文件消失或变成半截。
+///
+/// # 两处 fsync 才是「掉电安全」的全部含义
+///
+/// 没有它们，这套写法只挡**进程崩溃**，挡不住**整机掉电** —— 而本模块从第一版起
+/// 就按掉电承诺（见 [`read_store`] 里「截断、掉电或磁盘写满」那段）：
+///
+/// 1. 临时文件写完要 `sync_all`。否则数据还在 page cache 里，`rename` 已经生效、
+///    内容却没落盘，掉电后得到「文件在、内容是空或半截」—— 正是下面 `read_store`
+///    要拦的那种损坏，只是拦的时候已经没救了。
+/// 2. `rename` 之后要 sync 父目录。POSIX 下目录项变更的持久化靠它；少了这一步，
+///    掉电后文件可能回退到旧名字（数据还在磁盘上，但下次打开会走「主文件缺失、
+///    从 .bak 恢复」分支，白丢一次最新写入）。
+///
+/// 顺序不能换：**内容落盘 → 改目录项 → 目录项落盘**。
+///
+/// 代价是每次保存多一到两次同步写。笔记保存是用户可感知的操作，几毫秒到几十毫秒
+/// 完全无感；而丢数据是灾难。这个取舍与 D017（离线单机语义）同向：
+/// 数据在本地，就得对本地断电负责。
 pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -123,7 +141,7 @@ pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
     }
     let json = serde_json::to_string_pretty(store)?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json.as_bytes())?;
+    write_and_sync(&tmp, json.as_bytes())?;
 
     // 旧版先「复制」成备份再删主文件；改成「改名」有两个好处：
     //   1. 不做全量复制，大库也快；
@@ -142,7 +160,39 @@ pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
         }
     }
     fs::rename(&tmp, path)?;
+    sync_dir(path.parent());
     Ok(())
+}
+
+/// 写文件并**确保内容真的落到存储设备上**。
+///
+/// `fs::write` 只把数据交给 OS 就返回；换成 `File` + `write_all` 唯一的目的
+/// 就是拿到 `sync_all` 的机会。这一步与 `fs::write` 的差别，就是掉电后
+/// 数据还在不在。
+fn write_and_sync(path: &Path, bytes: &[u8]) -> CoreResult<()> {
+    use std::io::Write;
+    let mut file = fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// 让目录项的变更落盘（POSIX 上 `rename` 的持久化靠它）。
+///
+/// 失败**故意**不上抛，两个原因：
+/// - 某些文件系统不支持对目录 fsync（网络盘、部分 FUSE）会返回 `EINVAL`；
+/// - Windows 的 `File::open` 打不开目录（需要 `FILE_FLAG_BACKUP_SEMANTICS`），
+///   但 NTFS 自己会用日志保证 rename 的持久性，这里本来就是 no-op。
+///
+/// 此时文件内容已经落盘（`write_and_sync` 保证），丢的只是「改名这一步」的
+/// 持久性 —— 掉电后回退到旧名字，`load_or_bootstrap` 仍能从 `.bak` 恢复。
+/// 为这个让整次保存失败，等于拿一个罕见故障换掉一个常见故障。
+fn sync_dir(dir: Option<&Path>) {
+    let Some(dir) = dir else { return };
+    let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+    if let Ok(handle) = fs::File::open(dir) {
+        let _ = handle.sync_all();
+    }
 }
 
 /// 读磁盘上的当前快照（不修复、不迁移，只为合并比对）。
