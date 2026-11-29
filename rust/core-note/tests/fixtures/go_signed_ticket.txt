@@ -1,0 +1,15 @@
+# LandcNote 跨语言票据夹具 —— 由 LandcPermission 的 Go 实现签发。
+# 重新生成：cd repos/LandcPermission && go run ./tests/fixtures/genfixture
+# 校验方：LandcNote rust/core-note/tests/go_ticket.rs（用 issued_at+100 当「现在」）。
+#
+# 种子固定为 32 个 0x42，issued_at 固定为 2026-01-01T00:00:00Z。
+# 下面三行是机器读的，改格式要同时改 go_ticket.rs。
+pubkey=2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12
+issued_at=1767225600
+expires_at=1767229200
+
+# payload（base64 之前的内容，便于人眼比对字段名与顺序）
+payload={"subject":{"kind":"agent","id":"agent-cli-fixture","on_behalf_of":"u-42"},"capabilities":[{"resource":"note","actions":["read"],"constraints":{"created_after":"-30d"}},{"resource":"task","actions":["read","write"]}],"issued_at":1767225600,"expires_at":1767229200,"nonce":"fixture-nonce-0001"}
+
+# 票本体：base64url(payload).base64url(sig)，无填充
+ticket=eyJzdWJqZWN0Ijp7ImtpbmQiOiJhZ2VudCIsImlkIjoiYWdlbnQtY2xpLWZpeHR1cmUiLCJvbl9iZWhhbGZfb2YiOiJ1LTQyIn0sImNhcGFiaWxpdGllcyI6W3sicmVzb3VyY2UiOiJub3RlIiwiYWN0aW9ucyI6WyJyZWFkIl0sImNvbnN0cmFpbnRzIjp7ImNyZWF0ZWRfYWZ0ZXIiOiItMzBkIn19LHsicmVzb3VyY2UiOiJ0YXNrIiwiYWN0aW9ucyI6WyJyZWFkIiwid3JpdGUiXX1dLCJpc3N1ZWRfYXQiOjE3NjcyMjU2MDAsImV4cGlyZXNfYXQiOjE3NjcyMjkyMDAsIm5vbmNlIjoiZml4dHVyZS1ub25jZS0wMDAxIn0._WnfgkD2Z0WAaCWCt7zsxcz0WMRlXJ3gEl52M-p49t-N3YZpttPMQ18BCMTDhLOtUoukEdNO5yxwq8qMJp7xCA
