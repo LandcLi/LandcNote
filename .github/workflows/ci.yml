@@ -228,6 +228,22 @@ jobs:
       # 11 条断言：窗口起来 → CDP 可连 → 渲染完成 → CLI 写的笔记出现在列表里
       # → 切待办视图 → 切清单 → 勾选后磁盘上 done=true。
       # 不点像素、不截图：读 DOM 才不会被「估差 5px 只是选中了行」骗过去。
+      #
+      # 同时写进 step summary：这条 job 的读者是「打开 Actions 页面的人」，
+      # 不是愿意翻两千行 cargo 日志的人。红的时候第一眼就能看到是第几条断了。
+      # （退出码显式带上：管道会让 PS 把 $LASTEXITCODE 掩盖成 tee 的结果。）
       - name: 桌面端能看见 CLI 写的数据（11 项）
-        run: node tooling/desktop-verify.mjs
+        run: |
+          # 5.1 默认按 ANSI 解码子进程的 stdout，node 输出的是 UTF-8 —— 不设这个，
+          # 日志和摘要里的中文全是乱码（实测过，不是猜的）。
+          [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+          node tooling/desktop-verify.mjs 2>&1 | Tee-Object -FilePath verify.log
+          $code = $LASTEXITCODE
+          # 去掉 ANSI 颜色：代码块里渲染成乱码
+          $plain = ((Get-Content verify.log) -join "`r`n") -replace '\x1b\[[0-9;]*m', ''
+          $body = "界面断言（desktop-verify.mjs）：`r`n`r`n" + '```' + "`r`n" + $plain + "`r`n" + '```'
+          # 5.1 的 Add-Content -Encoding UTF8 会写 BOM，摘要里会多一个空字符
+          $enc = New-Object System.Text.UTF8Encoding($false)
+          [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $body, $enc)
+          exit $code
 
