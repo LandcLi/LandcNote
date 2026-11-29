@@ -43,6 +43,16 @@ jobs:
       - name: cargo test（时钟冻结，模拟全同毫秒）
         run: LANDCNOTE_FREEZE_NOW_MS=1764460000000 cargo test --workspace --locked
 
+      # 契约层：把 note-cli / note-mcp 真跑起来比对字节。
+      # Rust 单元测试验不到这句话 —— 它只拿得到纯函数的返回值，
+      # 而 05 落地表第 5/6 步的验收是「两个进程的输出逐字节相同」。
+      # 用 --no-build：上一步 cargo test 已经把两个 bin 建好了。
+      - name: CLI / MCP 契约（逐字节）
+        working-directory: .
+        run: |
+          bash tooling/cli-contract.sh --no-build
+          bash tooling/mcp-contract.sh --no-build
+
   flutter:
     name: Flutter 静态检查
     runs-on: ubuntu-latest

@@ -38,7 +38,11 @@
 # 整块被跳过且不留任何痕迹，屏幕上是「全部通过」—— 于是有人可以据此写出
 # 「ABI 已验」。所以现在：ABI 那一段无论跑没跑都必须表态，有 build 产物就顺手验。
 #
-# 四步：Rust 测试 / Flutter 静态检查 / Flutter 测试（L2）/ 出包 ABI 校验。
+# 四步：Rust 测试 / Flutter 静态检查 / Flutter 测试（L2）/ 出包 ABI 校验；
+# 外加一步「CLI / MCP 契约」（真 exe、逐字节）——第 5 项只在改动涉及 rust/ 或契约脚本时跑。
+#
+# 为什么契约要单列一项：05 落地表第 5/6 步的验收是「CLI 与 MCP 返回逐字节相同」，
+# Rust 单元测试验不了这句话（它只看得到纯函数），只能真跑两个 exe 再 cmp。
 #
 # 与 CI（.github/workflows/ci.yml）的关系：
 #   CI 跑第 1、2 项（Linux 上很快）；第 3 项要一个可加载的 native 库、
@@ -107,6 +111,7 @@ RUN_RUST=1
 RUN_ANALYZE=1
 RUN_FLUTTER=1
 RUN_APK=1
+RUN_CONTRACT=1
 # L3 只有分流时才判得出来（要看改了哪些路径）；全量模式下它不参与，也就不该冒充「未覆盖」。
 RUN_L3=0
 
@@ -115,6 +120,7 @@ if [ "$CHANGED" -eq 1 ]; then
   RUN_ANALYZE=0
   RUN_FLUTTER=0
   RUN_APK=0
+  RUN_CONTRACT=0
   RUN_L3=0
 
   cd "$REPO_ROOT" || exit 1
@@ -143,13 +149,21 @@ if [ "$CHANGED" -eq 1 ]; then
   OTHER=0
   while IFS= read -r f; do
     case "$f" in
+      rust/Cargo.toml | rust/Cargo.lock)
+        # 改了 workspace 成员或依赖：核心与契约都要重跑（新 crate 会被漏掉）。
+        RUN_RUST=1
+        RUN_CONTRACT=1
+        N_RUST=$((N_RUST + 1))
+        ;;
       rust/core-note/*)
         RUN_RUST=1
+        RUN_CONTRACT=1
         RUN_FLUTTER=1
         N_RUST=$((N_RUST + 1))
         ;;
-      rust/note-cli/*)
+      rust/note-cli/* | rust/note-mcp/*)
         RUN_RUST=1
+        RUN_CONTRACT=1
         N_RUST=$((N_RUST + 1))
         ;;
       rust/src/*)
@@ -170,6 +184,11 @@ if [ "$CHANGED" -eq 1 ]; then
         RUN_APK=1
         N_L3=$((N_L3 + 1))
         ;;
+      tooling/cli-contract.sh | tooling/mcp-contract.sh)
+        # 契约脚本自己改了就必须跑一遍 —— 否则「改了验收、却没验」。
+        RUN_CONTRACT=1
+        OTHER=$((OTHER + 1))
+        ;;
       tooling/* | *.md | .gitignore | .github/*)
         # 脚本/文档不影响产物，但也不算「验过」—— 记一笔，免得以后以为是漏了。
         OTHER=$((OTHER + 1))
@@ -180,6 +199,7 @@ if [ "$CHANGED" -eq 1 ]; then
         RUN_ANALYZE=1
         RUN_FLUTTER=1
         RUN_APK=1
+        RUN_CONTRACT=1
         RUN_L3=1
         OTHER=$((OTHER + 1))
         ;;
@@ -194,6 +214,7 @@ if [ "$CHANGED" -eq 1 ]; then
   echo "    决定：$(
     s=""
     [ "$RUN_RUST" -eq 1 ] && s="$s L1"
+    [ "$RUN_CONTRACT" -eq 1 ] && s="$s 契约"
     [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
     [ "$RUN_L3" -eq 1 ] && s="$s L3(需真机)"
     # 有包就顺手验 ABI —— 这里得提前说出来，否则下面「决定：无」却跑了一段，看着像 bug。
@@ -204,6 +225,7 @@ if [ "$CHANGED" -eq 1 ]; then
   # 条件里多一条「build/ 里没有包」：有包就顺手验一次 ABI（几秒钟），
   # 别让「改文档 → 无需本机检查 → exit 0」把一次现成的证据也丢掉。
   if [ "$RUN_RUST" -eq 0 ] && [ "$RUN_FLUTTER" -eq 0 ] && [ "$RUN_APK" -eq 0 ] &&
+    [ "$RUN_CONTRACT" -eq 0 ] &&
     [ ! -f "$REPO_ROOT/build/app/outputs/flutter-apk/app-debug.apk" ]; then
     printf '\n\033[1m==> 无需本机检查\033[0m\n'
     echo "  这次只动了脚本/文档，L1/L2/L3 都不会因为它改变。"
@@ -453,6 +475,38 @@ if [ "$CHANGED" -eq 1 ] && [ "$RUN_L3" -eq 1 ]; then
   GAP+=("真机层 L3（改了 android / pubspec / FFI 绑定）→ bash tooling/g1.sh，需窗口")
 fi
 
+# ---------- 5. CLI / MCP 契约（真 exe） ----------
+# 这一层不能由 Rust 单元测试替代：`cmp` 要的是「两个进程的输出」，
+# 单元测试只拿得到纯函数的返回值。
+if [ "$RUN_CONTRACT" -eq 1 ]; then
+  heading "CLI / MCP 契约（真 exe，逐字节比对）"
+  for script in cli-contract.sh mcp-contract.sh; do
+    OUT="$(cd "$REPO_ROOT" && bash "tooling/$script" --no-build 2>&1)"
+    RC=$?
+    N_OK="$(printf '%s\n' "$OUT" | sed -n 's/.*通过 \([0-9][0-9]*\)，失败 [0-9].*/\1/p' | tail -1)"
+    N_BAD="$(printf '%s\n' "$OUT" | sed -n 's/.*通过 [0-9][0-9]*，失败 \([0-9][0-9]*\).*/\1/p' | tail -1)"
+    case "$RC" in
+      0)
+        echo "    $script：${N_OK:-?} 条通过"
+        PASS+=("$script（${N_OK:-?} 条）")
+        ;;
+      2)
+        # 缺 python3 / 产物没构建 —— 与「跑了但红」必须分开，否则会去查不存在的 bug。
+        echo "    $script：环境不满足，未得出结果"
+        GAP+=("$script（环境不满足，见 tooling/$script 的退出码 2）")
+        ;;
+      *)
+        printf '%s\n' "$OUT" | grep '✗' | head -10 | sed 's/^/    /'
+        echo "    $script：${N_BAD:-?} 条失败"
+        FAIL+=("$script（${N_BAD:-?} 条失败）")
+        ;;
+    esac
+  done
+else
+  heading "CLI / MCP 契约（本次改动不涉及 rust/ 或契约脚本，未跑）"
+  SKIP+=("CLI / MCP 契约（本次改动不涉及）")
+fi
+
 # ---------- 汇总 ----------
 # 三条硬规矩：
 #   1. 「未跑」必须永远打印（哪怕退出码 0）—— 它和「通过」是两件事
@@ -476,6 +530,7 @@ if [ "$CHANGED" -eq 1 ]; then
   printf '  本次分流：%s（只跑了改动涉及的层）\n' "$(
     s=""
     [ "$RUN_RUST" -eq 1 ] && s="$s L1"
+    [ "$RUN_CONTRACT" -eq 1 ] && s="$s 契约"
     [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
     if [ "$RUN_APK" -eq 1 ]; then s="$s 出包"; elif [ "$DO_APK" -eq 1 ]; then s="$s ABI(顺手)"; fi
     printf '%s' "${s:- 无}"

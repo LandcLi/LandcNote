@@ -298,6 +298,17 @@ PY
   # 规则 2 的守门：约束出现在 write 上 → 整张票拒（不签，所以这里验签发器拒）
   check "签发器拒绝 write 上的约束（规则 2）" "2" \
     "$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:write?created_after=-30d" --nonce n-bad >/dev/null 2>&1; echo $?)"
+
+  # --request-id：让调用方指定拒绝回执里的追踪号。
+  # 存在的理由是 MCP：`request_id` 的用途是「两端日志对齐」，那它就该由请求方给，
+  # 各自生成一个根本对不齐。不传时行为不变（自己生成），见下一条。
+  RID_ASKED="$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$T30" --json --request-id trace-abc \
+    note-rm "$DID" --yes 2>/dev/null | jget "d['error']['denied']['request_id']")"
+  check "--request-id 盖到拒绝回执上" "trace-abc" "$RID_ASKED"
+  RID_DEFAULT="$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$T30" --json \
+    note-rm "$DID" --yes 2>/dev/null | jget "d['error']['denied']['request_id']")"
+  check "不传 --request-id 时仍自己生成（req- 前缀）" "yes" \
+    "$(printf '%s' "$RID_DEFAULT" | grep -q '^req-' && echo yes || echo no)"
 fi
 
 echo

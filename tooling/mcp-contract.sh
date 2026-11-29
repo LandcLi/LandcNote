@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# MCP 与 CLI 的「逐字节一致」契约自检。
+#
+# 为什么必须单独一份：05 落地表第 5/6 步的验收是「CLI 与 MCP 对同一请求返回
+# 逐字节相同」。这条只在**真 exe 跑起来**时才有意义 —— Rust 单元测试能验
+# 「参数 → argv」的映射对不对，验不了「MCP 有没有偷偷重新序列化」。
+#
+# 用法：
+#   bash tooling/mcp-contract.sh            # 构建后跑
+#   bash tooling/mcp-contract.sh --no-build # 用现有产物
+#
+# 退出码：0 全过｜1 有失败｜2 环境不满足
+#
+# # 两处刻意的做法
+#
+# 1. **读命令逐字节，写命令归一化后逐字节。** 写命令的返回里有 `updated_at` /
+#    `completed_at`，那是执行时刻，两次进程调用必然不同 —— 这是物理事实，不是实现瑕疵。
+#    `LANDCNOTE_FREEZE_NOW_MS` 帮不上忙：它是 `#[cfg(test)]` 的，只活在 `cargo test`
+#    的构建里（有意如此：生产环境不该存在「时间静止」这种可能）。所以写命令统一
+#    「把执行时刻与 id 换成占位符后比」，其余每个字节仍然必须相同。
+#    （`note_create` 的 id 还含 pid，两个进程天然不同 —— 那是「跨实例 id 不撞车」的代价。）
+# 2. **DB 路径走 `cygpath -m`**。Git Bash 的 `/tmp/...` 交给 Rust 会被解析成
+#    `Z:\tmp\...`，脚本里的 cleanup 就删不到真实文件，临时库会留在盘上。
+#
+# # 一个踩过的坑（写在这里免得下次重踩）
+#
+# 正文里有换行时，**不要**用 `printf`/`$(...)` 把请求拼出来再喂 MCP：
+# Windows 上 python 的 `print` 会把结尾的 `\n` 写成 `\r\n`，命令替换只吃掉 `\n`，
+# `\r` 就混进 JSON 里，最终落库的正文多一个回车。凡是正文参与构造的地方，
+# 一律「先写文件、python 从文件按二进制读、输出到文件」，再 `< file` 喂进去。
+#
+# 覆盖不到：MCP 客户端（WorkBuddy / Claude Desktop）里的真实握手与 tool 选择。
+# 那些只能在宿主里点验，本脚本不假装验过。
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD=1
+[ "${1:-}" = "--no-build" ] && BUILD=0
+
+# 不注入工具链时 cargo 不在 PATH 上（Rust 装在 Z:\software\conding\tools）。
+if [ -f "/z/software/conding/project/.workbuddy/skills/local-toolchain/scripts/toolchain-env.sh" ]; then
+  set +u
+  # shellcheck disable=SC1091
+  source "/z/software/conding/project/.workbuddy/skills/local-toolchain/scripts/toolchain-env.sh" >/dev/null 2>&1
+  set -u
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "需要 python3 来校验 JSON，未找到" >&2
+  exit 2
+fi
+
+CLI="$ROOT/rust/target/debug/note-cli"; [ -x "$CLI.exe" ] && CLI="$CLI.exe"
+MCP="$ROOT/rust/target/debug/note-mcp"; [ -x "$MCP.exe" ] && MCP="$MCP.exe"
+ISSUE="$ROOT/rust/target/debug/ticket-issue"; [ -x "$ISSUE.exe" ] && ISSUE="$ISSUE.exe"
+
+if [ "$BUILD" -eq 1 ]; then
+  echo "构建 note-cli + note-mcp + ticket-issue …"
+  ( cd "$ROOT/rust" && cargo build --offline -p note-cli -p note-mcp -p ticket-issue ) || {
+    echo "构建失败" >&2; exit 2
+  }
+fi
+for f in "$CLI" "$MCP" "$ISSUE"; do
+  [ -x "$f" ] || { echo "找不到可执行文件：$f" >&2; exit 2; }
+done
+
+W="$(mktemp -d)"
+cleanup() {
+  [ -n "${W:-}" ] && find "$W" -type f -delete 2>/dev/null
+  [ -n "${W:-}" ] && find "$W" -depth -type d -exec rmdir {} + 2>/dev/null
+}
+trap cleanup EXIT
+
+OK=0
+BAD=0
+check() { # 描述 期望 实际
+  if [ "$2" = "$3" ]; then
+    printf '  \033[32m✔\033[0m %s\n' "$1"; OK=$((OK + 1))
+  else
+    printf '  \033[31m✗\033[0m %s\n      期望：%s\n      实际：%s\n' "$1" "$2" "$3"; BAD=$((BAD + 1))
+  fi
+}
+diffcheck() { # 描述 左文件 右文件
+  if cmp -s "$2" "$3"; then
+    printf '  \033[32m✔\033[0m %s\n' "$1"; OK=$((OK + 1))
+  else
+    printf '  \033[31m✗\033[0m %s\n' "$1"
+    printf '      MCP: %s\n      CLI: %s\n' "$(head -c 400 "$2")" "$(head -c 400 "$3")"
+    BAD=$((BAD + 1))
+  fi
+}
+
+jget() { python3 -c "import sys,json;d=json.load(sys.stdin);print($1)" 2>/dev/null; }
+
+# Git Bash 的 `/tmp/...` 交给 Rust 会被解析成 `Z:\tmp\...`（MSYS 只转换 argv，不转换
+# 环境变量），脚本的 cleanup 就删不到真实文件。cygpath 换成 Windows 路径；
+# Linux/CI 上没有 cygpath，原样用即可。
+winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
+# 从一条 JSON-RPC 响应里取出 tool 的 text，**按字节**写到 stdout 并补一个换行。
+# 不用 print：它会给结尾补 \r。这里要的是「与 CLI 的 stdout 完全相同」。
+text_of() {
+  python3 -c "
+import sys, json
+r = json.load(sys.stdin)
+sys.stdout.buffer.write(r['result']['content'][0]['text'].encode('utf-8') + b'\n')
+"
+}
+
+DB="$(winpath "$W")/note.json"
+export LANDCNOTE_DB="$DB"
+export LANDCNOTE_CLI="$CLI"
+
+# 每跑一次 MCP，err 里会留一行 `[note-mcp] <tool> exit=N request_id=…`。
+# 从那里把 request_id 抓回来，CLI 的对照跑用同一个 —— 这样连拒绝回执里的
+# request_id 都能逐字节对上，不需要把任何字段做归一化。
+rid_of() { sed -n 's/.*request_id=\([^ ]*\).*/\1/p' "$W/mcp.err" | tail -1; }
+
+CLI_AUTH=()   # 对照跑时追加的票参数；默认空 = 本地全权身份
+
+# 一次 MCP 调用 → 抽出 text；再用同一个 request_id 跑一次 CLI；比对。
+cmp_tool() { # 描述 request_json -- CLI 参数…
+  local desc="$1" req="$2"
+  shift 3
+  : > "$W/mcp.err"
+  if ! printf '%s\n' "$req" | "$MCP" >"$W/resp.json" 2>>"$W/mcp.err"; then
+    printf '  \033[31m✗\033[0m %s（MCP 进程退出非 0）\n' "$desc"; BAD=$((BAD + 1)); return
+  fi
+  text_of <"$W/resp.json" >"$W/a.txt" || {
+    printf '  \033[31m✗\033[0m %s（响应里取不出 text：%s）\n' "$desc" "$(head -c 200 "$W/resp.json")"
+    BAD=$((BAD + 1)); return
+  }
+  local rid; rid="$(rid_of)"
+  "$CLI" --json --db "$DB" --request-id "$rid" ${CLI_AUTH[@]+"${CLI_AUTH[@]}"} "$@" >"$W/b.txt" 2>/dev/null
+  diffcheck "$desc" "$W/a.txt" "$W/b.txt"
+}
+
+req() { # tool 名 arguments_json → 一整行 JSON-RPC 请求
+  printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s}}' "$1" "$2"
+}
+
+# 把「执行时刻」与 id 换成占位符。只用于**写命令**，理由见文件头。
+# 字段少一个就会红 —— 这不是容错，是「差异只允许出现在这几处」的断言。
+norm_exec() {
+  sed -E 's/"(created_at|updated_at|completed_at)":[0-9]+/"\1":<t>/g; s/"id":"[^"]*"/"id":"<id>"/g' "$1"
+}
+
+# 与 cmp_tool 相同，只多一步归一化。
+cmp_tool_norm() { # 描述 request_json -- CLI 参数…
+  local desc="$1" req="$2"
+  shift 3
+  : > "$W/mcp.err"
+  if ! printf '%s\n' "$req" | "$MCP" >"$W/resp.json" 2>>"$W/mcp.err"; then
+    printf '  \033[31m✗\033[0m %s（MCP 进程退出非 0）\n' "$desc"; BAD=$((BAD + 1)); return
+  fi
+  text_of <"$W/resp.json" >"$W/a.txt" || {
+    printf '  \033[31m✗\033[0m %s（响应里取不出 text）\n' "$desc"; BAD=$((BAD + 1)); return
+  }
+  local rid; rid="$(rid_of)"
+  "$CLI" --json --db "$DB" --request-id "$rid" ${CLI_AUTH[@]+"${CLI_AUTH[@]}"} "$@" >"$W/b.txt" 2>/dev/null
+  norm_exec "$W/a.txt" >"$W/a.norm"
+  norm_exec "$W/b.txt" >"$W/b.norm"
+  diffcheck "$desc" "$W/a.norm" "$W/b.norm"
+}
+
+echo
+echo "1) 启动自检（fail-closed，不猜路径）"
+out="$( (unset LANDCNOTE_DB; "$MCP" </dev/null) 2>&1 )"
+check "不给 LANDCNOTE_DB → 启动失败" "1" \
+  "$( (unset LANDCNOTE_DB; "$MCP" </dev/null >/dev/null 2>&1); echo $? )"
+check "失败原因直接说 LANDCNOTE_DB" "yes" "$(printf '%s' "$out" | grep -q LANDCNOTE_DB && echo yes || echo no)"
+check "只给票不给公钥 → 启动失败" "1" \
+  "$( (LANDCNOTE_TICKET=x "$MCP" </dev/null >/dev/null 2>&1); echo $? )"
+
+echo
+echo "2) 握手"
+RESP="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | "$MCP" 2>/dev/null)"
+check "protocolVersion 回显客户端给的" "2025-06-18" "$(printf '%s' "$RESP" | jget "d['result']['protocolVersion']")"
+check "声明 tools 能力" "True" "$(printf '%s' "$RESP" | jget "'tools' in d['result']['capabilities']")"
+check "serverInfo.name" "landc-note" "$(printf '%s' "$RESP" | jget "d['result']['serverInfo']['name']")"
+check "initialize 里带 instructions（模型最容易把删除当整理）" "True" \
+  "$(printf '%s' "$RESP" | jget "'instructions' in d['result']")"
+OUT="$(printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}' | "$MCP" 2>/dev/null)"
+check "通知不产生任何响应" "0" "$(printf '%s' "$OUT" | wc -c | tr -d ' ')"
+check "ping 有 result" "True" \
+  "$(printf '%s\n' '{"jsonrpc":"2.0","id":9,"method":"ping"}' | "$MCP" 2>/dev/null | jget "'result' in d")"
+
+echo
+echo "3) tools/list（数量与名字都是闭集）"
+TOOLS="$(printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | "$MCP" 2>/dev/null)"
+check "恰好 7 个 tool" "7" "$(printf '%s' "$TOOLS" | jget "len(d['result']['tools'])")"
+check "名字集合固定" "lists,note_create,note_delete,note_read,search,task_done,tasks" \
+  "$(printf '%s' "$TOOLS" | jget "','.join(sorted(t['name'] for t in d['result']['tools']))")"
+check "每个 tool 的 inputSchema 都是 object" "True" \
+  "$(printf '%s' "$TOOLS" | jget "all(t['inputSchema']['type']=='object' for t in d['result']['tools'])")"
+check "每个 tool 都有 description" "True" \
+  "$(printf '%s' "$TOOLS" | jget "all(bool(t.get('description')) for t in d['result']['tools'])")"
+
+echo
+echo "4) 逐字节一致 · 成功路径（每个 tool 一次 cmp）"
+"$CLI" --json --db "$DB" add 旧笔记 --body "上周的内容" >/dev/null
+"$CLI" --json --db "$DB" add 周报 --body "这周做了三件事" >/dev/null
+LID="$("$CLI" --json --db "$DB" lists | jget "d['data']['lists'][0]['id']")"
+"$CLI" --json --db "$DB" task-add "写 MCP 契约" --list "$LID" >/dev/null
+"$CLI" --json --db "$DB" task-add "看 CI" --list "$LID" >/dev/null
+TID="$("$CLI" --json --db "$DB" tasks --open | jget "d['data']['tasks'][0]['id']")"
+DID="$("$CLI" --json --db "$DB" search 周报 | jget "d['data']['hits'][0]['id']")"
+
+cmp_tool "lists" "$(req lists '{}')" -- lists
+cmp_tool "tasks" "$(req tasks '{}')" -- tasks
+cmp_tool "tasks --open（出口条件一要的那一步）" "$(req tasks '{"open":true}')" -- tasks --open
+cmp_tool "tasks --tree" "$(req tasks '{"tree":true}')" -- tasks --tree
+cmp_tool "tasks --list+--open+--since" \
+  "$(req tasks "{\"list\":\"$LID\",\"open\":true,\"since\":\"-30d\"}")" -- tasks --list "$LID" --open --since -30d
+cmp_tool "search" "$(req search '{"query":"周报"}')" -- search 周报
+cmp_tool "search --kind doc" "$(req search '{"query":"周报","kind":"doc"}')" -- search --kind doc 周报
+cmp_tool "note_read" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
+
+# 正文走 stdin（`--body @-`）。请求从文件生成、正文从文件读，不走 shell 变量拼接
+# —— 原因见文件头「一个踩过的坑」。
+printf '%s' "$(printf '第一行\n第二行 "带引号" --body 不是开关')" >"$W/body.txt"
+python3 - "$W/body.txt" >"$W/req.json" <<'PY'
+import json, sys
+body = open(sys.argv[1], "r", encoding="utf-8", newline="").read()
+print(json.dumps({
+    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+    "params": {"name": "note_create",
+               "arguments": {"title": '带引号 "标题" --body 陷阱', "body": body}},
+}))
+PY
+: >"$W/mcp.err"
+"$MCP" <"$W/req.json" >"$W/resp.json" 2>>"$W/mcp.err"
+text_of <"$W/resp.json" >"$W/a.txt"
+RID="$(rid_of)"
+"$CLI" --json --db "$DB" --request-id "$RID" add --body @- -- '带引号 "标题" --body 陷阱' \
+  <"$W/body.txt" >"$W/b.txt" 2>/dev/null
+# id 形如 `<毫秒>_<pid>_<seq>`：两个进程的 pid 天然不同，所以 id 与执行时刻
+# 都要归一化，其余（正文、标题、字段集合）比真的。
+norm_exec "$W/a.txt" >"$W/a.norm"
+norm_exec "$W/b.txt" >"$W/b.norm"
+diffcheck "note_create（执行时刻归一化后逐字节相同）" "$W/a.norm" "$W/b.norm"
+check "带引号与 --body 的标题没被当开关" "1" \
+  "$(grep -c '标题' "$W/a.txt" | tr -d ' ')"
+# 正文是否原样落库：直接读库文件，期望值从文件读（不经 argv）
+check "正文的换行与引号原样落库" "yes" \
+  "$(python3 - "$DB" "$W/body.txt" <<'PY'
+import json, sys
+db = json.load(open(sys.argv[1], encoding="utf-8"))
+want = open(sys.argv[2], "r", encoding="utf-8", newline="").read()
+print("yes" if any(d["content"] == want for d in db["documents"]) else "no")
+PY
+)"
+
+cmp_tool_norm "task_done（出口条件二那条命令）" \
+  "$(req task_done "{\"id\":\"$TID\"}")" -- task-done "$TID"
+cmp_tool_norm "task_done --undo" "$(req task_done "{\"id\":\"$TID\",\"undo\":true}")" -- task-done "$TID" --undo
+
+# `--yes` 必须真的传下去。注意**不能靠上面的拒绝对比来验**：权限检查（Gate）
+# 在 `--yes` 检查之前，只读票下无论带不带 `--yes` 都返回同一份 denied —— 
+# 这条差异被挡住，第一次写契约时就是这么漏的。所以这里在**无票**路径上验：
+# 漏传 `--yes` → CLI 返回 3「确认请加 --yes」，笔记不会被删。
+"$CLI" --json --db "$DB" add 待删的 --body "删掉我" >/dev/null
+GID="$("$CLI" --json --db "$DB" search 待删的 | jget "d['data']['hits'][0]['id']")"
+check "无票时 note_delete 真的删掉（--yes 由 MCP 补，漏传会是 3）" "False" \
+  "$(printf '%s\n' "$(req note_delete "{\"id\":\"$GID\"}")" | "$MCP" 2>/dev/null | jget "d['result']['isError']")"
+check "删完它真的没了" "1" "$("$CLI" --json --db "$DB" show "$GID" >/dev/null 2>&1; echo $?)"
+
+echo
+echo "5) 逐字节一致 · 拒绝路径（出口条件三的「删不掉」）"
+PUB="$("$ISSUE" keygen --out "$W/k.key" 2>/dev/null)"
+: >"$W/rev.txt"
+TICKET="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-ro 2>/dev/null)"
+export LANDCNOTE_TICKET="$TICKET"
+export LANDCNOTE_PUBKEY="$PUB"
+export LANDC_REVOCATIONS="$W/rev.txt"
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TICKET")
+
+# 「删不掉」必须由票回答，不能由「MCP 没暴露删除」回答 —— 所以 note_delete 存在。
+cmp_tool "note_delete 在只读票下被拒（与 CLI 逐字节相同）" \
+  "$(req note_delete "{\"id\":\"$DID\"}")" -- note-rm "$DID" --yes
+check "拒绝走 isError=true" "True" "$(jget "d['result']['isError']" <"$W/resp.json")"
+check "拒因是 not_covered/note/delete" "note/delete" \
+  "$(jget "d['result']['content'][0]['text']" <"$W/resp.json" \
+    | jget "d['error']['denied']['reason']['not_covered']['resource'] + '/' + d['error']['denied']['reason']['not_covered']['action']")"
+check "同一张票读得到（不是票废了）" "0" \
+  "$("$CLI" --json --db "$DB" --pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TICKET" show "$DID" >/dev/null 2>&1; echo $?)"
+
+# request_id 必须是「每次一个新的追踪号」。若两次相同，说明它被写死了，
+# 「两端日志对齐」就成了假对齐。
+next_rid() { : >"$W/mcp.err"; printf '%s\n' "$(req note_delete "{\"id\":\"$DID\"}")" | "$MCP" >/dev/null 2>>"$W/mcp.err"; rid_of; }
+R1="$(next_rid)"; R2="$(next_rid)"
+check "两次调用的 request_id 不同" "yes" "$([ -n "$R1" ] && [ "$R1" != "$R2" ] && echo yes || echo no)"
+check "request_id 带 mcp 前缀（一眼看出是谁发的）" "yes" "$(case "$R1" in mcp-*) echo yes;; *) echo no;; esac)"
+unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
+
+echo
+echo "6) 错误形状（MCP 只造一种错：-32602）"
+jcode() { jget "d['error']['code']"; }
+check "坏 JSON → -32700" "-32700" "$(printf '%s\n' '{坏' | "$MCP" 2>/dev/null | jcode)"
+check "未知方法 → -32601" "-32601" \
+  "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"nope"}' | "$MCP" 2>/dev/null | jcode)"
+check "未知 tool → -32602" "-32602" \
+  "$(printf '%s\n' "$(req nope '{}')" | "$MCP" 2>/dev/null | jcode)"
+OUT="$(printf '%s\n' "$(req search '{}')" | "$MCP" 2>/dev/null)"
+check "缺必填 query → -32602" "-32602" "$(printf '%s' "$OUT" | jcode)"
+check "错误信息点名缺哪个字段" "yes" "$(printf '%s' "$OUT" | jget "d['error']['message']" | grep -q query && echo yes || echo no)"
+check "arguments 不是对象 → -32602" "-32602" \
+  "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lists","arguments":[1]}}' | "$MCP" 2>/dev/null | jcode)"
+check "arguments 缺省（合法）→ 正常执行" "False" \
+  "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lists"}}' | "$MCP" 2>/dev/null \
+    | jget "d['result']['isError']")"
+
+echo
+echo "7) MCP 里没有第二份业务（源码级断言，不是口头承诺）"
+# 只看 [dependencies] 段、且只看非注释行：注释里提到 core-note 是有意的
+# （解释为什么不用它），算进去就成了「文档写得好反而红」。
+check "依赖声明里没有 core-note" "0" \
+  "$(sed -n '/^\[dependencies\]/,/^\[/p' "$ROOT/rust/note-mcp/Cargo.toml" \
+    | grep -v '^[[:space:]]*#' | grep -c 'core-note' | tr -d ' ')"
+# 只认代码形态：注释里出现 Gate/Resource 这些词是说明性的，`Gate::` 才是抄表
+check "代码里没有权限类型（Resource::/Action::/Gate::）" "0" \
+  "$(grep -rE 'Resource::|Action::|Gate::' "$ROOT/rust/note-mcp/src" 2>/dev/null | wc -l | tr -d ' ')"
+
+echo
+echo "---- 汇总 ----"
+printf '  通过 %d，失败 %d\n' "$OK" "$BAD"
+if [ "$BAD" -gt 0 ]; then
+  exit 1
+fi
+printf '  注意：本脚本验的是「进程级逐字节」，不含 MCP 客户端里的真实握手与 tool 选择。\n'
+exit 0

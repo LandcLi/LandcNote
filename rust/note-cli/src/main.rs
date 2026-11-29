@@ -61,6 +61,10 @@ fn main() -> ExitCode {
     let (ticket, raw) = take_option(&raw, "--ticket");
     let (pubkey, raw) = take_option(&raw, "--pubkey");
     let (revocations, raw) = take_option(&raw, "--revocations");
+    // 调用方指定的追踪 id。**协议上 `request_id` 是「两端日志对齐」用的，
+    // 那它就该由请求方给**；数据平面自己造一个，对齐就只能靠时间戳猜。
+    // 不给时仍自己生成（桌面端、手工命令走这条路，行为不变）。
+    let (request_id, raw) = take_option(&raw, "--request-id");
 
 
     let (db, rest) = match parse_db(&raw) {
@@ -74,8 +78,8 @@ fn main() -> ExitCode {
     // 票先验，再开库。顺序有意：一张无效的票不该先碰一次磁盘。
     let ctx = match build_ctx(ticket, pubkey, revocations, &db) {
         Ok(c) => c,
-        Err(Fail::Usage(m)) => return finish(Outcome::Usage(m), json),
-        Err(Fail::Denied(d)) => return finish(Outcome::Denied(d), json),
+        Err(Fail::Usage(m)) => return finish(Outcome::Usage(m), json, request_id.as_deref()),
+        Err(Fail::Denied(d)) => return finish(Outcome::Denied(d), json, request_id.as_deref()),
     };
 
     let mut core = match NoteCore::open(&db) {
@@ -93,7 +97,7 @@ fn main() -> ExitCode {
         eprintln!("已与磁盘合并：{}", merge.summary());
     }
 
-    finish(outcome, json)
+    finish(outcome, json, request_id.as_deref())
 }
 
 /// 一条命令的结果。
@@ -113,7 +117,7 @@ enum Outcome {
     Usage(String),
 }
 
-fn finish(out: Outcome, json: bool) -> ExitCode {
+fn finish(out: Outcome, json: bool, request_id: Option<&str>) -> ExitCode {
     match out {
         Outcome::Done => ExitCode::from(EXIT_OK),
         Outcome::Data { text, data } => {
@@ -136,6 +140,7 @@ fn finish(out: Outcome, json: bool) -> ExitCode {
             ExitCode::from(EXIT_ERR)
         }
         Outcome::Denied(d) => {
+            let d = with_request_id(d, request_id);
             let msg = d.to_string();
             if json {
                 // `denied` 是协议层形状（05 要素四），由 CLI 原样透出；
@@ -159,6 +164,22 @@ fn finish(out: Outcome, json: bool) -> ExitCode {
             ExitCode::from(EXIT_USAGE)
         }
     }
+}
+
+/// 把调用方指定的 `request_id` 盖到拒绝回执上。
+///
+/// **只动这一个字段**：`reason` / `retryable` 一个字都不改，所以
+/// 「MCP 与 CLI 对同一请求返回逐字节相同」不再是「除 request_id 外相同」——
+/// 两边给同一个 id，就是真的逐字节。
+///
+/// 这也是把 `request_id` 从「数据平面的自增标记」纠正成「请求方给的追踪号」：
+/// 05 要素四写它是「便于两端日志对齐」，那两端就该是**同一个值**，
+/// 各自生成一个根本对不齐，只能靠时间戳猜。
+fn with_request_id(mut d: Denied, rid: Option<&str>) -> Denied {
+    if let Some(id) = rid {
+        d.request_id = id.to_string();
+    }
+    d
 }
 
 /// 打开资料库就失败时的出口。此时还没有 core，走不了 `Outcome`。
@@ -1349,6 +1370,7 @@ fn usage() -> String {
      \x20                        票里的 created_after 会过滤读结果（越界 = 看不见）\n\
      \x20 --pubkey <64 hex|@文件> 验签公钥。带 --ticket 时必须给\n\
      \x20 --revocations <文件>    撤销表（一行一个 nonce）。也可用 LANDC_REVOCATIONS\n\
+     \x20 --request-id <串>       指定拒绝回执里的 request_id（默认自己生成）\n\
      \x20 -h, --help              本说明\n\
      \n\
      \x20不带 --ticket 时是本地系统身份（全权）：单机可离线用，这是产品语义。\n\

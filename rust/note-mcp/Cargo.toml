@@ -1,0 +1,18 @@
+[package]
+name = "note-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP 薄封装：每个 tool = 一次 note-cli 调用，返回值原样转发"
+
+[[bin]]
+name = "note-mcp"
+path = "src/main.rs"
+
+[dependencies]
+# **只有 serde_json，刻意不依赖 core-note。**
+#
+# 这不是省一个依赖，是让「MCP 不实现业务」从纪律变成编译期保证：
+# 拿不到 `Resource`/`Action`/`Gate`，就抄不了 `requirements()` 那张表，
+# 也就不可能出现「CLI 能做的 MCP 做不了」。05 待复核第 4 条问的正是这件事。
+serde_json = "1"
