@@ -16,13 +16,18 @@
 .PARAMETER Gnu
     回退到 gnu 目标（不依赖 MSVC，但产物 16 倍大）。仅在其他环境没有 MSVC 时使用。
 
+.PARAMETER Locked
+    传 --locked 给 cargo：依赖版本必须与 Cargo.lock 完全一致。
+    CI 里用（本机开发时缺省不加，加依赖忘了更新 lock 时仍有救）。
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tooling\build-desktop.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File tooling\build-desktop.ps1 -Release
 #>
 param(
     [switch]$Release,
-    [switch]$Gnu
+    [switch]$Gnu,
+    [switch]$Locked
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,10 +35,18 @@ $ErrorActionPreference = 'Stop'
 # 独立执行，不 dot-source，所以这里设 Stop 是安全的（见 msvc-env.ps1 的注释）
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-# 工具链统一落位在 Z:\software\conding\tools（见 .workbuddy/skills/local-toolchain）
-$env:RUSTUP_HOME = 'Z:\software\conding\tools\sdk\rustup'
-$env:CARGO_HOME = 'Z:\software\conding\tools\cargo'
-$env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
+# 工具链统一落位在 Z:\software\conding\tools（见 .workbuddy/skills/local-toolchain）。
+#
+# 但只在它真的存在时才接管：CI 的 runner 上没有 Z 盘，rustup/cargo 由
+# dtolnay/rust-toolchain 装在默认位置（%USERPROFILE%\.cargo）。写死会让 CI 上的
+# cargo 指向一个空目录 —— 症状是「明明装了 Rust，脚本却说找不到 cargo」，
+# 而报错信息永远不会提到 Z: 盘。
+$toolchainHome = 'Z:\software\conding\tools'
+if (Test-Path (Join-Path $toolchainHome 'cargo\bin')) {
+    $env:RUSTUP_HOME = Join-Path $toolchainHome 'sdk\rustup'
+    $env:CARGO_HOME = Join-Path $toolchainHome 'cargo'
+    $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
+}
 
 $buildProfile = if ($Release) { 'release' } else { 'debug' }
 $cargoArgs = @('build')
@@ -52,6 +65,7 @@ if ($Gnu) {
 }
 
 if ($Release) { $cargoArgs += '--release' }
+if ($Locked) { $cargoArgs += '--locked' }
 
 Push-Location (Join-Path $repoRoot 'desktop')
 try {

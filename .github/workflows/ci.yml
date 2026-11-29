@@ -164,3 +164,66 @@ jobs:
       # 仓库里有既有的 deprecated / const 提示（info 级），不作为失败条件；
       # warning 与 error 仍会让这一步红。
       - run: flutter analyze --no-fatal-infos
+
+  # 前三层（Rust 单测 / 契约 / 票据 e2e）都只证明「逻辑对」。
+  # 出口条件二是**界面**的话：CLI 写进去的，桌面端要能看见。
+  # 这件事在 Linux 上无解 —— Tauri 的 WebView2 只有 Windows 有。
+  #
+  # 为什么值得一个 40 分钟预算的 job：桌面端是唯一「编译通过但起不来」也算绿的地方。
+  # mac 那台机器上 `cargo build` 全绿、双击没反应的情况发生过（缺 WebView2 运行时），
+  # 而 build-desktop.ps1 结尾只能打印一句「GUI 启动未被自动化验证」——
+  # 那句注释就是这条 job 存在的理由。
+  windows-desktop:
+    name: 桌面端（真起窗口，读 DOM）
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 20 没有全局 WebSocket（Node 21 才加），而 desktop-verify.mjs 用它连 CDP。
+      # runner 预装的是 20，所以这里必须显式装 22 —— 否则报 ReferenceError: WebSocket
+      # is not defined，看起来像脚本写错了。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # 两个独立的 workspace（见 desktop/Cargo.toml 里的 [workspace]）：
+      # rust/ 是 core + CLI + MCP，desktop/ 是 Tauri 壳。分开缓存，别互相拖慢。
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> target
+            desktop -> target
+
+      # 先把「环境缺件」和「代码有 bug」分开。
+      # WebView2 运行时不在 runner 上时，症状是进程秒退且不留日志，
+      # 从日志里根本看不出是环境问题。windows-latest 目前自带它，但镜像会变，
+      # 所以这里显式断言一次 —— 挂了就知道该改的是 runner 而不是代码。
+      - name: 确认 WebView2 运行时在位
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+          if (-not $pv) {
+            throw "runner 上没有 WebView2 运行时（$key 没有 pv 值）：桌面端能编译，但起不了窗口"
+          }
+          "WebView2 Runtime $pv"
+
+      # 夹具的写入口。数据必须由 CLI 造 —— 让界面自己造数据再断言"看得见"，那是自证。
+      - name: 构建 note-cli（夹具写入口）
+        working-directory: rust
+        run: cargo build -p note-cli --locked
+
+      - name: 构建桌面端（MSVC 目标）
+        run: ./tooling/build-desktop.ps1 -Locked
+
+      # 11 条断言：窗口起来 → CDP 可连 → 渲染完成 → CLI 写的笔记出现在列表里
+      # → 切待办视图 → 切清单 → 勾选后磁盘上 done=true。
+      # 不点像素、不截图：读 DOM 才不会被「估差 5px 只是选中了行」骗过去。
+      - name: 桌面端能看见 CLI 写的数据（11 项）
+        run: node tooling/desktop-verify.mjs
+
