@@ -625,6 +625,71 @@ try {
     truthy("界面上勾选后，磁盘上 done=true（CLI 读同一份文件）",
       /"done":true/.test(all) && all.includes(TASK.replace(/"/g, "")));
   }
+
+  // -------------------------------------------------------------------------
+  // 三、运行中写入：这才是「跨端覆盖」的场景
+  // -------------------------------------------------------------------------
+  //
+  // 上面第二段全部是**窗口起来之前**写的夹具。桌面端在 `open()` 时就把它们读进
+  // 内存了，所以那些断言验的是「启动时加载」—— 桌面端之后无论怎么保存，这些记录
+  // 都在它的基准里，**永远不会被覆盖**。2026-12-01 做过双变异验证（同时去掉
+  // `refresh()` 与三方合并），上面那些断言依然全绿，证明它们对「覆盖」没有证明力。
+  //
+  // 有证明力的写法是：窗口已经在跑 → CLI 再写 → 界面刷新看到 → 界面保存一次 →
+  // CLI 回头查还在不在。这条链上任何一环把别人的写入当不存在，最后一步就少东西。
+  const LIVE_NOTE = "运行中写入的笔记";
+  const LIVE_TASK = "运行中写入的待办";
+  const ln = cli(["add", "--body", "@-", "--", LIVE_NOTE], "窗口开着的时候写的");
+  const lt = cli(["task-add", LIVE_TASK, "--list", tl.data?.id ?? ""]);
+  truthy("运行中写入夹具成功（窗口已开着）", ln.ok === true && lt.ok === true);
+
+  // 回笔记视图并点一次笔记本：`setView('notes')` 自己不重载文档，`selectNotebook`
+  // 才会 invoke `list_documents` —— 桌面端每个命令前都 `refresh()`，这一下才把
+  // 磁盘上的新增拉进内存。没有 refresh 的实现会在这里露出马脚。
+  await cdp.eval("document.getElementById('tab-notes').click()");
+  await cdp.eval(`(() => {
+    const el = document.querySelector('#notebooks .item');
+    if (!el) return 'no-notebook';
+    el.click();
+    return 'clicked';
+  })()`);
+  const sawNote = await cdp.waitForText(LIVE_NOTE);
+  truthy(`界面刷新后看到运行中写入的「${LIVE_NOTE}」`, sawNote);
+
+  // 切到待办（bootTasks 会重新拉清单与任务），再勾选一次 —— 这一步让桌面端**保存**。
+  await cdp.eval("document.getElementById('tab-tasks').click()");
+  const sawTask = await cdp.waitForText(LIVE_TASK);
+  truthy(`待办视图看到运行中写入的「${LIVE_TASK}」`, sawTask);
+
+  if (sawTask) {
+    const liveClicked = await cdp.eval(`(() => {
+      const row = [...document.querySelectorAll('.task-row')]
+        .find((r) => r.textContent.includes(${JSON.stringify(LIVE_TASK)}));
+      if (!row) return 'no-row';
+      const box = row.querySelector('input[type=checkbox]');
+      if (!box) return 'no-checkbox';
+      box.click();
+      return 'clicked';
+    })()`);
+    eq("运行中写入的任务可勾选", "clicked", liveClicked);
+
+    if (liveClicked === "clicked") {
+      await sleep(1000);
+      // 桌面端刚保存过（走的是 set_task_done → save）。两条独立的记录都要还在：
+      // 一条是它自己刚改的任务，一条是 CLI 在它不知情时写的笔记。
+      const liveHits = cli(["search", LIVE_NOTE]).data?.hits ?? [];
+      truthy(
+        `桌面端保存后，CLI 运行中写的笔记仍在（跨端覆盖）`,
+        liveHits.some((h) => h.title === LIVE_NOTE),
+      );
+      const liveTasks = (cli(["tasks"]).data?.tasks ?? []).filter((t) => t.title === LIVE_TASK);
+      eq(
+        `桌面端保存后，CLI 运行中写的任务仍在且为完成态`,
+        "1/true",
+        `${liveTasks.length}/${liveTasks[0]?.done}`,
+      );
+    }
+  }
 } catch (e) {
   fail("桌面端验证中断", "跑完所有断言", e.message);
   // 只有「连不上」这一类才值得摊环境：断言失败（DOM 结构变了）摊进程信息是噪音。

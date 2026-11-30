@@ -39,10 +39,14 @@
 # 「ABI 已验」。所以现在：ABI 那一段无论跑没跑都必须表态，有 build 产物就顺手验。
 #
 # 四步：Rust 测试 / Flutter 静态检查 / Flutter 测试（L2）/ 出包 ABI 校验；
-# 外加一步「CLI / MCP 契约」（真 exe、逐字节）——第 5 项只在改动涉及 rust/ 或契约脚本时跑。
+# 外加两步只在改动涉及 rust/ 或契约脚本时跑：
+#   第 5 项 CLI / MCP 契约（真 exe、逐字节）
+#   第 6 项 跨端覆盖（两个真进程，一个持旧基准 —— 压三方合并那条分支）
 #
 # 为什么契约要单列一项：05 落地表第 5/6 步的验收是「CLI 与 MCP 返回逐字节相同」，
 # Rust 单元测试验不了这句话（它只看得到纯函数），只能真跑两个 exe 再 cmp。
+# 为什么跨端覆盖要单列：并发演练里每个进程 open 完立刻写，`base` 都是新的，
+# 合并分支走不到；「桌面端开着时敲 CLI」才是它的真实形状，只有真进程能压。
 #
 # 与 CI（.github/workflows/ci.yml）的关系：
 #   CI 跑第 1、2 项（Linux 上很快）；第 3 项要一个可加载的 native 库、
@@ -214,7 +218,7 @@ if [ "$CHANGED" -eq 1 ]; then
   echo "    决定：$(
     s=""
     [ "$RUN_RUST" -eq 1 ] && s="$s L1"
-    [ "$RUN_CONTRACT" -eq 1 ] && s="$s 契约"
+    [ "$RUN_CONTRACT" -eq 1 ] && s="$s 契约+跨端"
     [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
     [ "$RUN_L3" -eq 1 ] && s="$s L3(需真机)"
     # 有包就顺手验 ABI —— 这里得提前说出来，否则下面「决定：无」却跑了一段，看着像 bug。
@@ -507,6 +511,39 @@ else
   SKIP+=("CLI / MCP 契约（本次改动不涉及）")
 fi
 
+# ---------- 6. 跨端覆盖（两个真进程，一个持旧基准） ----------
+# 第 5 项验的是「两个 exe 的输出逐字节相同」，这一项验的是「两个进程写同一份文件」。
+# 分工不能混：并发演练（concurrency-drill）让 N 个进程同时写，但每个进程 open 完
+# 立刻写、`base` 都是新的，**三方合并那条分支根本走不到**；这里让一个进程先 open、
+# 隔一段时间再写，中间由另一个进程写入 —— 那才是「桌面端开着时敲 CLI」的真实形状。
+#
+# 与第 5 项同条件跑（都是 rust/ 或契约脚本的改动才会碰坏它）。
+if [ "$RUN_CONTRACT" -eq 1 ]; then
+  heading "跨端覆盖（长驻写者持旧基准 vs CLI 运行中写入）"
+  OUT="$(cd "$REPO_ROOT" && bash tooling/cross-host-drill.sh --no-build 2>&1)"
+  RC=$?
+  N_OK="$(printf '%s\n' "$OUT" | sed -n 's/^结果：\([0-9][0-9]*\) 过 .*/\1/p' | tail -1)"
+  N_BAD="$(printf '%s\n' "$OUT" | sed -n 's/^结果：[0-9][0-9]* 过 \/ \([0-9][0-9]*\) 败.*/\1/p' | tail -1)"
+  case "$RC" in
+    0)
+      echo "    跨端覆盖：${N_OK:-?} 条通过（含「合并路径真的被走到」的效力判据）"
+      PASS+=("跨端覆盖（${N_OK:-?} 条）")
+      ;;
+    2)
+      echo "    跨端覆盖：环境不满足（缺 note-cli 或 examples/hold-write），未得出结果"
+      GAP+=("跨端覆盖（产物缺失，先跑一次 cargo test --workspace 或加 --no-build 之外的默认那条）")
+      ;;
+    *)
+      printf '%s\n' "$OUT" | grep '✘' | head -10 | sed 's/^/    /'
+      echo "    跨端覆盖：${N_BAD:-?} 条失败"
+      FAIL+=("跨端覆盖（${N_BAD:-?} 条失败）")
+      ;;
+  esac
+else
+  heading "跨端覆盖（本次改动不涉及 rust/ 或契约脚本，未跑）"
+  SKIP+=("跨端覆盖（本次改动不涉及）")
+fi
+
 # ---------- 汇总 ----------
 # 三条硬规矩：
 #   1. 「未跑」必须永远打印（哪怕退出码 0）—— 它和「通过」是两件事
@@ -530,7 +567,7 @@ if [ "$CHANGED" -eq 1 ]; then
   printf '  本次分流：%s（只跑了改动涉及的层）\n' "$(
     s=""
     [ "$RUN_RUST" -eq 1 ] && s="$s L1"
-    [ "$RUN_CONTRACT" -eq 1 ] && s="$s 契约"
+    [ "$RUN_CONTRACT" -eq 1 ] && s="$s 契约+跨端"
     [ "$RUN_FLUTTER" -eq 1 ] && s="$s L2"
     if [ "$RUN_APK" -eq 1 ]; then s="$s 出包"; elif [ "$DO_APK" -eq 1 ]; then s="$s ABI(顺手)"; fi
     printf '%s' "${s:- 无}"
