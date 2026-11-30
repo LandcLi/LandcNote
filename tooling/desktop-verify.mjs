@@ -469,8 +469,30 @@ const diagnose = () => {
   if (ownWv !== null && ownWv > 0) {
     console.log(`  浏览器命令行带 --remote-debugging-port：${dbgArg ? `是（${dbgArg}）` : "否"}`);
     if (udd) console.log(`  浏览器用户数据目录：${udd}`);
+    // 完整命令行是判「谁挤掉了谁」的唯一依据。若这里**只有** wry 自己那串
+    // （--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection）而一个字
+    // 都不见我们的端口，那就不是「变量没传到 WebView2」，而是 API 参数把环境变量
+    // 覆盖了 —— 两者的改法完全不同，靠猜会一轮一轮白跑。
+    for (const p of ownList) {
+      const c = String(p.CommandLine ?? "");
+      console.log(`  浏览器命令行（pid ${p.ProcessId}）：${c.length > 600 ? `${c.slice(0, 600)}…` : c}`);
+    }
   }
   if (wvVer) console.log(`  WebView2 运行时版本：${wvVer}`);
+  // 企业策略 AdditionalBrowserArguments 一旦存在，会压过环境变量和 API 两者。
+  const policies = [];
+  for (const k of [
+    "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2",
+    "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2",
+  ]) {
+    const v = probe("powershell", [
+      "-NoProfile",
+      "-Command",
+      `(Get-ItemProperty '${k}' -ErrorAction SilentlyContinue).AdditionalBrowserArguments`,
+    ]).trim();
+    if (v && !v.startsWith("（")) policies.push(`${k.includes("HKLM") ? "HKLM" : "HKCU"}: ${v}`);
+  }
+  console.log(`  企业策略 AdditionalBrowserArguments：${policies.length ? policies.join(" | ") : "未设置"}`);
   if (stdout.trim()) console.log(`  桌面端 stdout（前 800 字）：\n${stdout.slice(0, 800)}`);
   if (stderr.trim()) console.log(`  桌面端 stderr（前 800 字）：\n${stderr.slice(0, 800)}`);
 
