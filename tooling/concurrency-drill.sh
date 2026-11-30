@@ -12,6 +12,11 @@
 #   3. 跑完不留 .lock / .tmp 残渣（残锁会让下一次写入等 2 秒再报错）
 #
 # 用法：N=40 ROUNDS=3 bash tooling/concurrency-drill.sh [--no-build]
+#
+# 条数对不上时，光知道「丢了」不够，还得知道「谁丢的、丢在哪一步」：
+#   LANDCNOTE_TRACE=/tmp/trace.log N=60 ROUNDS=3 bash tooling/concurrency-drill.sh
+# 核心层会记下每次加载走的分支与每次落盘的 id 差异，跑完本脚本自动调用
+# `tooling/trace-report.mjs` 指出具体的回归点（`disk` 比上一次 `out` 还少）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -120,4 +125,14 @@ done
 
 echo
 echo "结果：$PASS 过 / $FAIL 败"
+
+# 设了 LANDCNOTE_TRACE 就跑一次归因报告：条数对不上时，这里能指出**是哪一次落盘**
+# 把别人的记录弄没了（核心层的 trace 记录加载分支与每次落盘的 id 差异）。
+# 只数条数只能说明「丢了」，说不出「谁丢的、丢在哪一步」。
+if [ -n "${LANDCNOTE_TRACE:-}" ] && [ -f "$LANDCNOTE_TRACE" ]; then
+  echo
+  echo "—— 追踪归因 ——"
+  node "$ROOT/tooling/trace-report.mjs" "$LANDCNOTE_TRACE" || exit 1
+fi
+
 [ "$FAIL" = 0 ] || exit 1
