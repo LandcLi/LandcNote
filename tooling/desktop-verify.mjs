@@ -407,14 +407,43 @@ const diagnose = () => {
   const wvCount = (wv.match(/msedgewebview2\.exe/gi) || []).length;
   // 机器上其他程序的 WebView2 也会被数进去（本机就是 6 个）。只有「父进程是本次
   // 这个桌面端」的才算数 —— 否则「浏览器进程在」可能是隔壁软件的，结论会指错方向。
-  const own = child.pid
+  //
+  // 这里不数个数，直接取命令行：`--remote-debugging-port` 在不在浏览器进程的
+  // 命令行上，是「参数没送到 WebView2」和「送到了但 WebView2 不认」唯一的分界线。
+  // 2026-11-30 那次 CI 的结论只能写「环境变量被忽略了」—— 那其实是猜的：
+  // 浏览器进程起来了却没开端口，既可能是我们的变量没传下去，也可能是运行时拒绝，
+  // 两种的下一步完全相反。一个字段就能分开，没必要再猜一轮。
+  const ownRaw = child.pid
     ? probe("powershell", [
         "-NoProfile",
         "-Command",
-        `(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -eq ${child.pid} } | Measure-Object).Count`,
+        `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -eq ${child.pid} } | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`,
       ]).trim()
     : "";
-  const ownWv = /^\d+$/.test(own) ? Number(own) : null;
+  // null = 读不到（PS 不可用/无权限），0 = 确实没有 —— 两者不能混，混了就会
+  // 把「我读不出来」说成「它没起来」。
+  let ownList = null;
+  if (child.pid) {
+    try {
+      const j = ownRaw ? JSON.parse(ownRaw) : [];
+      ownList = Array.isArray(j) ? j : [j];
+    } catch {
+      ownList = null;
+    }
+  }
+  const ownWv = ownList ? ownList.length : null;
+  const anyCmd = (ownList ?? []).map((p) => String(p.CommandLine ?? "")).join(" ");
+  const dbgArg = anyCmd ? (anyCmd.match(/--remote-debugging-port=(\d+)/i) || [])[0] ?? null : null;
+  // 浏览器进程的 user-data-dir（顺便确认它和 app 用的是同一个）。
+  // 注意：WebView2 嵌入式模式**不写** DevToolsActivePort —— 本机实测端口 9333
+  // 正常 LISTENING 时该文件也不存在。所以「有没有这个文件」不能当证据，
+  // 写了只会把正常状态说成异常（第一版就这么写了）。
+  const udd = (anyCmd.match(/--user-data-dir="?([^"\s]+)"?/) || [])[1] ?? null;
+  const wvVer = probe("powershell", [
+    "-NoProfile",
+    "-Command",
+    `(Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv`,
+  ]).trim();
   // 存活判据以「我们自己的 exit 事件」为准，tasklist 只作旁证。
   // 第一版拿 tasklist 的输出当判据，且正则写死了产品 exe 名 —— 换个 exe 就报
   // 「进程不在了」，而心跳同时还在说「进程仍在」，两句话互相打架。
@@ -437,6 +466,11 @@ const diagnose = () => {
     `  WebView2 浏览器进程：${ownWv === null ? `共 ${wvCount} 个（分不清归属）` : `属于本次桌面端 ${ownWv} 个（全机共 ${wvCount} 个）`}`,
   );
   console.log(`  端口 ${PORT} 监听：${listening.length ? listening.join(" | ") : "无人监听"}`);
+  if (ownWv !== null && ownWv > 0) {
+    console.log(`  浏览器命令行带 --remote-debugging-port：${dbgArg ? `是（${dbgArg}）` : "否"}`);
+    if (udd) console.log(`  浏览器用户数据目录：${udd}`);
+  }
+  if (wvVer) console.log(`  WebView2 运行时版本：${wvVer}`);
   if (stdout.trim()) console.log(`  桌面端 stdout（前 800 字）：\n${stdout.slice(0, 800)}`);
   if (stderr.trim()) console.log(`  桌面端 stderr（前 800 字）：\n${stderr.slice(0, 800)}`);
 
@@ -451,7 +485,11 @@ const diagnose = () => {
     guess = "进程活着，但它没有拉起任何一个 WebView2 浏览器进程 → 窗口没建起来。" +
       "托管 runner 上最可能是这个会话没有可用的交互桌面";
   } else if (listening.length === 0) {
-    guess = "浏览器进程在，但调试端口没开 → WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 被忽略了";
+    guess = dbgArg
+      ? "命令行确实带上了调试端口，但它没开 → WebView2 自己没进入调试模式" +
+        "（运行时版本或会话窗口站），不是我们传参的问题"
+      : "浏览器进程在，命令行里却没有 --remote-debugging-port → 参数在 WebView2 启动前就丢了" +
+        "（这是我们这一侧的问题，可修；不是环境限制）";
   } else {
     guess = "端口在监听但 HTTP 探测不通 → 回环地址/IPv6 的问题，而不是桌面会话";
   }
