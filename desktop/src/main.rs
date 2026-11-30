@@ -195,7 +195,41 @@ fn db_location(state: State<'_, AppState>) -> String {
     state.db_path.display().to_string()
 }
 
+/// 仅 debug 构建：把外部给的参数接到 WebView2 的 **API 值**上，用于自动化验证。
+///
+/// 为什么不直接用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`：wry 在
+/// `webview2/mod.rs:367` **无条件**调 `set_additional_browser_arguments`，
+/// 而 WebView2 **157** 会让这个 API 值**覆盖**同名环境变量（158 起才是合并）。
+/// 2026-11-30 的 CI 上调试端口就是这样被悄悄丢掉的：窗口起来了、浏览器进程也在，
+/// 命令行里却没有 `--remote-debugging-port`。走 API 值则与运行时版本无关。
+///
+/// release 构建里没有这个函数，产品不带测试开关。
+#[cfg(debug_assertions)]
+fn apply_extra_browser_args(config: &mut tauri::Config) {
+    let Ok(extra) = std::env::var("LANDC_NOTE_BROWSER_ARGS") else {
+        return;
+    };
+    let extra = extra.trim();
+    if extra.is_empty() {
+        return;
+    }
+    // 一旦自己给 API 值，wry 就不再追加它的默认参数（`unwrap_or_else` 只在 None 时
+    // 用默认），所以默认那几项要在这里补齐，否则会悄悄改掉产品行为。
+    let args = format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+         --autoplay-policy=no-user-gesture-required {extra}"
+    );
+    for w in config.app.windows.iter_mut() {
+        w.additional_browser_args = Some(args.clone());
+    }
+}
+
 fn main() {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    apply_extra_browser_args(context.config_mut());
+
     tauri::Builder::default()
         .setup(|app| {
             let dir = app
@@ -234,6 +268,6 @@ fn main() {
             stats,
             db_location,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("启动 LandcNote 桌面端失败");
 }

@@ -327,13 +327,14 @@ if (!fixtureOk) {
   await cleanup(1);
 }
 
-// 起界面。WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 是 WebView2 loader 认的变量，
-// 不需要改一行代码就能开调试端口 —— 这比"给桌面端加个测试开关"更干净：
-// 验证手段不该留在产品里。
+// 起界面。参数走 `LANDC_NOTE_BROWSER_ARGS`（debug 构建里由 main.rs 接到 WebView2
+// 的 API 值上），**不是** `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`。
 //
-// 注意：wry 会**无条件**调 set_additional_browser_arguments（wry 0.57 webview2/mod.rs:367），
-// 本机用同一个变量仍能开端口 —— 说明 WebView2 是「环境变量 + API 参数合并」，
-// 而不是「API 覆盖环境变量」。所以这条通路不是"碰巧在本机成立"。
+// 2026-11-30 的教训：一开始用后者，本机 11/11 全绿，CI 上端口却从来没出现过。
+// 原因是 wry 会**无条件**调 `set_additional_browser_arguments`
+// （wry 0.57.3 `webview2/mod.rs:367`），而 WebView2 **157 让 API 值覆盖环境变量，
+// 158 起才是合并** —— 本机 158、CI 157。于是同一个变量在一台机器上"成立"，
+// 在另一台上根本不生效。「本机能跑」不是通路成立的证据，只是这台机器版本刚好配合。
 let startedAt = 0;
 let stdout = "";
 let stderr = "";
@@ -347,7 +348,8 @@ function boot(extraBrowserArgs = "", timeoutMs = CDP_TIMEOUT) {
   exited = false;
   const args = [`--remote-debugging-port=${PORT}`, extraBrowserArgs].filter(Boolean).join(" ");
   child = spawn(EXE, [], {
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args },
+    // 两个都设没有好处：WebView2 158 上会合并出两个重复的端口参数。
+    env: { ...process.env, LANDC_NOTE_BROWSER_ARGS: args },
     // stdout 也接住：Tauri/wry 的启动错误有时走 stdout，忽略掉就等于闭眼。
     stdio: ["ignore", "pipe", "pipe"],
   });
