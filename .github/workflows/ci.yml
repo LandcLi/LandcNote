@@ -213,6 +213,44 @@ jobs:
             rust -> target
             desktop -> target
 
+      # 守卫，放在最前面：PS 5.1 读 .ps1 时不看 BOM 就按 ANSI 解码，而 GHA 把内联
+      # `run:` 写成**没有 BOM** 的临时 ps1 —— 里面的中文会变乱码，甚至把字符串的
+      # 闭合引号吃掉，直接 ParserError（2026-11-30 真踩过，代价是甲方再贴一次日志）。
+      # 注释行豁免：注释里乱码不影响解析（实测过），而说明本来就该写在注释和 YAML 里。
+      # 只查这个 job：其他 job 在 ubuntu 上跑 bash，读 UTF-8 没这个问题。
+      - name: 守卫：run 块里不许有非 ASCII（注释除外）
+        run: |
+          $lines = [IO.File]::ReadAllLines('.github/workflows/ci.yml', [Text.Encoding]::UTF8)
+          $start = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^  windows-desktop:\s*$') { $start = $i; break }
+          }
+          if ($start -lt 0) { throw 'windows-desktop job not found in ci.yml' }
+          $end = $lines.Count
+          for ($i = $start + 1; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^  [A-Za-z0-9_-]+:\s*$') { $end = $i; break }
+          }
+
+          $bad = @()
+          $inRun = $false
+          $indent = 0
+          for ($i = $start; $i -lt $end; $i++) {
+            $line = $lines[$i]
+            if ($line -match '^(\s*)run:\s*[|>]') { $inRun = $true; $indent = $Matches[1].Length; continue }
+            if (-not $inRun) { continue }
+            $trim = $line.Trim()
+            $lead = $line.Length - $line.TrimStart().Length
+            if ($trim -ne '' -and $lead -le $indent) { $inRun = $false; continue }
+            if ($trim -eq '' -or $trim.StartsWith('#')) { continue }
+            if ($line -match '[^\x00-\x7F]') { $bad += ('  line {0}: {1}' -f ($i + 1), $trim) }
+          }
+          if ($bad.Count -gt 0) {
+            'non-ASCII inside a run: block of windows-desktop (PS 5.1 decodes run: as ANSI):'
+            $bad
+            throw ('{0} offending line(s) above' -f $bad.Count)
+          }
+          'ok: windows-desktop run: blocks are ASCII-only'
+
       # 先把「环境缺件」和「代码有 bug」分开。
       # WebView2 运行时不在 runner 上时，症状是进程秒退且不留日志，
       # 从日志里根本看不出是环境问题。windows-latest 目前自带它，但镜像会变，
@@ -222,7 +260,7 @@ jobs:
           $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
           if (-not $pv) {
-            throw "runner 上没有 WebView2 运行时（$key 没有 pv 值）：桌面端能编译，但起不了窗口"
+            throw "WebView2 Runtime missing on this runner (no pv under $key): the desktop app would build but never open a window"
           }
           "WebView2 Runtime $pv"
 
@@ -243,8 +281,8 @@ jobs:
           "SessionId       : $((Get-Process -Id $PID).SessionId)"
           "SESSIONNAME     : $env:SESSIONNAME"
           "APPDATA         : $env:APPDATA"
-          "WebView2 进程数 : $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
-          try { (query session) 2>&1 | Out-String } catch { "query session 不可用" }
+          "webview2 procs  : $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
+          try { (query session) 2>&1 | Out-String } catch { "query session unavailable" }
 
       # 11 条断言：窗口起来 → CDP 可连 → 渲染完成 → CLI 写的笔记出现在列表里
       # → 切待办视图 → 切清单 → 勾选后磁盘上 done=true。
@@ -255,26 +293,28 @@ jobs:
       # （退出码显式带上：管道会让 PS 把 $LASTEXITCODE 掩盖成 tee 的结果。）
       - name: 桌面端能看见 CLI 写的数据（11 项）
         run: |
-          # GHA 的 PowerShell wrapper 默认 $ErrorActionPreference = 'stop'，
-          # 而下面的 `2>&1` 会把 node 的 stderr 变成 ErrorRecord —— 验证脚本打一行
-          # 告警就能让整步抛异常（本机 2>&1 时就复现过 NativeCommandError）。
-          # 显式放回 Continue，失败判据交给最后那个 exit。
+          # ASCII-only on purpose: GHA writes this block to a temp .ps1 WITHOUT a BOM,
+          # and PS 5.1 then decodes it as ANSI - a Chinese string literal turns into
+          # mojibake and can even eat its closing quote (ParserError, 2026-11-30).
+          # The guard step above enforces this. Keep explanations in YAML comments.
           $ErrorActionPreference = 'Continue'
-          # 5.1 默认按 ANSI 解码子进程的 stdout，node 输出的是 UTF-8 —— 不设这个，
-          # 日志和摘要里的中文全是乱码（实测过，不是猜的）。
+          # PS 5.1 decodes the child's stdout as ANSI by default; node speaks UTF-8.
           [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-          # --cdp-timeout 90s：冷 VM 上 Defender 要扫一遍刚构建出来的 40MB debug 二进制，
-          # 首次创建 WebView2 用户数据目录也慢。本机 30s 够，CI 上第一次实测是 30s 内
-          # 一直 ECONNREFUSED —— 分不清「慢」还是「根本没起」，所以放宽并让心跳把
-          # 「进程是否还在、浏览器进程起了几个」每 5 秒打一行。
-          # --probe-no-sandbox：连不上时再加 --no-sandbox 起一次，只为分清
-          # 「Chromium 沙箱」和「没有交互桌面」，不改变判定。
-          node tooling/desktop-verify.mjs --cdp-timeout 90000 --probe-no-sandbox 2>&1 | Tee-Object -FilePath verify.log
+          # --cdp-timeout 90s: a cold VM needs Defender to scan the fresh 40MB debug
+          # binary, and WebView2 creates its user-data dir on first run.
+          # --probe-no-sandbox: if CDP never comes up, retry once with --no-sandbox to
+          # tell "Chromium sandbox failed" from "no interactive desktop". It does not
+          # change the verdict.
+          # Collect into a variable (and echo live) instead of round-tripping through a
+          # log file: Tee-Object/Get-Content in 5.1 disagree about encoding, which is how
+          # the summary turned into mojibake last round.
+          $out = @(& node tooling/desktop-verify.mjs --cdp-timeout 90000 --probe-no-sandbox 2>&1 |
+                   ForEach-Object { Write-Host $_; $_ })
           $code = $LASTEXITCODE
-          # 去掉 ANSI 颜色：代码块里渲染成乱码
-          $plain = ((Get-Content verify.log) -join "`r`n") -replace '\x1b\[[0-9;]*m', ''
-          $body = "界面断言（desktop-verify.mjs）：`r`n`r`n" + '```' + "`r`n" + $plain + "`r`n" + '```'
-          # 5.1 的 Add-Content -Encoding UTF8 会写 BOM，摘要里会多一个空字符
+          if ($null -eq $code) { $code = 1 }
+          $plain = (($out | ForEach-Object { "$_" }) -join "`r`n") -replace '\x1b\[[0-9;]*m', ''
+          $body = "desktop-verify.mjs (11 assertions):`r`n`r`n" + '```' + "`r`n" + $plain + "`r`n" + '```'
+          # 5.1's Add-Content -Encoding UTF8 writes a BOM; AppendAllText + no-BOM avoids it.
           $enc = New-Object System.Text.UTF8Encoding($false)
           [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $body, $enc)
           exit $code
