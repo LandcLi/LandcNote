@@ -107,8 +107,19 @@ impl NoteCore {
 
         let local = serde_json::to_value(&self.store)?;
         let mut report = MergeReport::default();
+        // 追踪用（只在 LANDCNOTE_TRACE 打开时才付代价）：进入本次落盘时内存里
+        // 认为的「与磁盘对齐的基准」。它若比磁盘旧，就说明本进程的 base 漂移了。
+        let trace_on = std::env::var_os("LANDCNOTE_TRACE").is_some();
+        let base_before = if trace_on { Some(self.base.clone()) } else { None };
+        // 追踪用：磁盘快照取到没有、以及它有多少条任务。`disk=None` 意味着
+        // 「读不到磁盘」，此时下面的合并整段被跳过 —— 那本身就是一个丢记录的入口。
+        let mut disk_seen: Option<serde_json::Value> = None;
 
         if let Some(disk) = persist::read_snapshot(&self.path) {
+            // 只在追踪时留一份副本，正常路径不为诊断付内存与拷贝的代价。
+            if trace_on {
+                disk_seen = Some(disk.clone());
+            }
             if disk != self.base {
                 let (mut merged, rep) = merge::merge_stores(&self.base, &local, &disk)?;
                 // 合并可能让跨记录关系失效（任务指向的清单被对方删了），交给 normalize 收拾。
@@ -122,6 +133,39 @@ impl NoteCore {
         self.base = serde_json::to_value(&self.store)?;
         self.stamp = persist::file_stamp(&self.path);
         self.last_report = report.clone();
+
+        if let (true, Some(base_before)) = (trace_on, base_before.as_ref()) {
+            let ids = |v: &serde_json::Value| persist::trace_ids(v, "tasks");
+            let out = ids(&self.base);
+            let disk = disk_seen.as_ref().map(ids).unwrap_or_default();
+            let base_ids = ids(base_before);
+            // gone：基准里有、这次写出去却没有 —— 这一方把别人的记录弄没了。
+            // lost：磁盘上有、写出去却没有 —— 更直接，但空库写空盘时它为空。
+            let gone: Vec<&str> = base_ids
+                .iter()
+                .filter(|id| !out.iter().any(|o| o == *id))
+                .map(String::as_str)
+                .collect();
+            let lost: Vec<&str> = disk
+                .iter()
+                .filter(|id| !out.iter().any(|o| o == *id))
+                .map(String::as_str)
+                .collect();
+            persist::trace(&format!(
+                "SAVE base={} disk={} out={} gone={} lost={} merge_events={}",
+                base_ids.len(),
+                if disk_seen.is_some() {
+                    disk.len().to_string()
+                } else {
+                    "none".to_string()
+                },
+                out.len(),
+                if gone.is_empty() { "-".to_string() } else { gone.join(",") },
+                if lost.is_empty() { "-".to_string() } else { lost.join(",") },
+                report.added + report.removed + report.conflicts.len(),
+            ));
+        }
+
         Ok(report)
     }
 

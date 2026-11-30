@@ -27,6 +27,53 @@ use crate::store::NoteStore;
 /// 写锁最长持有时间：持有超过这个时长还没释放，视为进程崩溃后遗留。
 const STALE_LOCK: Duration = Duration::from_secs(10);
 
+/// 诊断追踪：`LANDCNOTE_TRACE` 指向一个文件时，把加载分支与每次落盘的
+/// 「磁盘 id 集合 / 写出 id 集合」追加进去。
+///
+/// 存在的唯一理由是**并发丢记录无法从事后状态反推**：事后只能看到少了几条，
+/// 看不到是谁在哪一步少的。进程级对抗测试（`tooling/concurrency-drill.sh`）
+/// 打开它就能直接指认那次写。
+///
+/// 不设变量时每次调用只做一次 `env::var`，无文件 I/O；生产路径上不该依赖它，
+/// 但它留着不会改变任何行为 —— 只写旁路文件，不碰数据。
+pub fn trace(msg: &str) {
+    let Ok(p) = std::env::var("LANDCNOTE_TRACE") else {
+        return;
+    };
+    if p.is_empty() {
+        return;
+    }
+    use std::io::Write;
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&p) {
+        // 必须先拼成一行、再一次 write_all 写出。
+        // 用 `writeln!(f, "{} pid={} {msg}", ...)` 时格式化会拆成多次写系统调用，
+        // 多进程追加就会互相插进对方半行里（实际踩到：`pid=3000pid=7180 SAVE ...`）。
+        let line = format!("{} pid={} {msg}\n", now_ms(), std::process::id());
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+/// 从任意一份快照里取某个集合的 `id` 列表；取不到就返回空。
+/// 只给 [`trace`] 的调用方拼日志用，不参与业务判断。
+pub fn trace_ids(v: &Value, collection: &str) -> Vec<String> {
+    v.get(collection)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|i| i.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// 抢锁最长等待时间。正常写入是毫秒级，2 秒还没拿到只可能是真有另一个写者在跑。
 const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -40,6 +87,16 @@ const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 ///
 /// 即：返回 `Ok` 时，`path` 一定已经存在于磁盘上。
 ///
+/// # 后三条分支都在写锁里做
+///
+/// 它们都会写盘，而且判断依据（「文件在不在」）是别的进程会改的状态。锁外判断
+/// 再写盘属于 TOCTOU：并发演练实测过它的后果 —— 一个进程在别人替换文件的瞬间
+/// 启动，会把旧备份回灌成主文件、甚至建一个空库盖掉整份数据，而**所有进程退出码
+/// 都是 0**。所以慢路径统一「先拿锁、再重判、才动手」。
+///
+/// 快路径（主文件可读）不拿锁：rename 是原子替换，读到的要么是旧版要么是新版，
+/// 两份都是完整 JSON，不会读到半截。
+///
 /// # 副作用：只读用法也会创建文件
 ///
 /// 第二条是「初始化契约」的要求：core 被打开之后，磁盘上就该有库，不能只存在内存里。
@@ -49,48 +106,64 @@ const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 /// 需要「不存在就什么都不做」的流程（备份、迁移、安装后自检），必须先判空再调用，
 /// 不能靠本函数返回什么来区分。这条与 sqlite 的 `SQLITE_OPEN_CREATE` 语义一致。
 pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
-    if !path.exists() {
-        // 主文件不在、备份还在：说明上次替换中途失败（改名成功但换入失败，或进程被杀），
-        // 这时必须从备份恢复。直接 bootstrap 会把用户数据变成空库。
-        let backup = backup_path(path);
-        if backup.exists() {
-            if let Ok(store) = read_store(&backup) {
-                let _ = fs::copy(&backup, path);
-                return Ok(store);
-            }
-        }
-        // 全新资料库：bootstrap 完必须立刻落盘。
-        //
-        // 早先这里只返回内存里的空库、不写文件，于是「已初始化」只存在于内存中：
-        // 文件系统上看这个 App 从没建过库。任何以「文件存在与否」判断库是否可用的
-        // 调用方（CLI 首次只读、备份、迁移、安装后的自检）都会把它当成未初始化。
-        // 首次写操作确实会把文件补出来，但那是「写入契约」，不是「初始化契约」——
-        // 真机上表现为装完 App 打开一次、什么都没做，私有目录里空空如也。
-        //
-        // 写失败就往上抛：连初始化都写不了盘，后续第一次写操作只会以更难懂的方式失败。
-        let store = NoteStore::bootstrap();
-        save(path, &store)?;
+    // 快路径：主文件可读就直接返回，不碰锁（绝大多数调用走这里）。
+    if let Ok(store) = read_store(path) {
+        trace(&format!("LOAD branch=main tasks={}", store.tasks.len()));
         return Ok(store);
     }
-    match read_store(path) {
-        Ok(store) => Ok(store),
-        Err(first_err) => {
-            // 主文件坏了，尝试备份；两者都坏则保留现场再报错，绝不静默清空。
-            let backup = backup_path(path);
-            if backup.exists() {
-                if let Ok(store) = read_store(&backup) {
-                    let _ = fs::copy(&backup, path);
-                    return Ok(store);
-                }
-            }
-            let corrupt = path.with_extension("corrupt");
-            let _ = fs::rename(path, &corrupt);
-            Err(CoreError::Decode(format!(
-                "{first_err}（原文件已另存为 {}）",
-                corrupt.display()
-            )))
+
+    // 慢路径：读不到主文件。**必须在写锁里重新判断**，原因有两条：
+    //
+    // 1. 「文件在不在」是会被别人改的状态，锁外看一眼就下结论属于 TOCTOU；
+    // 2. 下面两条分支**都会写盘**（把备份复制回去 / 建一个空库），而写盘必须有锁，
+    //    否则会和另一个正在保存的进程互相覆盖。
+    //
+    // 2026-11-30 的并发演练里，40 个进程同时写一份库，丢了 1–5 条且全部退出码 0。
+    // 追踪指认的直接原因就是这里：进程在别的写者替换文件的瞬间启动，锁外看到
+    // 「主文件不在」，要么把旧备份回灌到主文件（退回旧版），要么 bootstrap 一个
+    // 空库（最严重的一次把 31 条写成 0 条再写回 1 条）。
+    let _lock = WriteLock::acquire(path)?;
+
+    // 拿到锁后重读：刚才很可能只是撞上了别的进程的原子替换（现在替换已不可见，
+    // 但保留这次重读，锁外那次失败也可能是因为文件正被写、随后就绪）。
+    let first_err = match read_store(path) {
+        Ok(store) => {
+            trace(&format!("LOAD branch=main-after-lock tasks={}", store.tasks.len()));
+            return Ok(store);
         }
+        Err(e) => e,
+    };
+    let backup = backup_path(path);
+
+    // 主文件不在或已损坏：从备份恢复（此时持锁，不会与任何写者交叉）。
+    if let Ok(store) = read_store(&backup) {
+        trace(&format!("LOAD branch=backup-recopy tasks={}", store.tasks.len()));
+        fs::copy(&backup, path)?;
+        return Ok(store);
     }
+
+    // 主文件和备份都没有：才是真的全新资料库，bootstrap 一份空库并落盘。
+    //
+    // 「必须立刻落盘」是初始化契约：早先这里只返回内存里的空库、不写文件，于是
+    // 「已初始化」只存在于内存中 —— 装完 App 打开一次、什么都没做，私有目录里空空如也，
+    // 任何以「文件存在与否」判断库可用的调用方（CLI 首次只读、备份、迁移、安装后自检）
+    // 都会把它当成从没初始化过。写失败就往上抛：连初始化都写不了盘，第一次写操作
+    // 只会以更难懂的方式失败。
+    if !path.exists() {
+        let store = NoteStore::bootstrap();
+        trace("LOAD branch=bootstrap tasks=0");
+        // 已持锁，直接 write_atomic；走 save() 会二次抢锁把自己锁死。
+        write_atomic(path, &store)?;
+        return Ok(store);
+    }
+
+    // 主文件在、但内容坏了，备份也没救：保留现场再报错，绝不静默清空。
+    let corrupt = path.with_extension("corrupt");
+    let _ = fs::rename(path, &corrupt);
+    Err(CoreError::Decode(format!(
+        "{first_err}（原文件已另存为 {}）",
+        corrupt.display()
+    )))
 }
 
 fn read_store(path: &Path) -> CoreResult<NoteStore> {
@@ -143,18 +216,32 @@ pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
     let tmp = path.with_extension("json.tmp");
     write_and_sync(&tmp, json.as_bytes())?;
 
-    // 旧版先「复制」成备份再删主文件；改成「改名」有两个好处：
-    //   1. 不做全量复制，大库也快；
-    //   2. 主文件从不出现「已删但新文件还没就位」的空窗——任一步失败，
-    //      要么 path 是旧的、要么 .bak 是完整的旧的，load 都能救回来。
-    // 注意不能拿空文件去覆盖 .bak：那会把最后一份好数据毁掉。
+    // 备份轮换。**主文件这一步绝不能被移走、改名或删除。**
+    //
+    // 早先的写法是 `rename(path, .bak)` 再 `rename(tmp, path)`：两步之间 path
+    // 不存在，而 `.bak` 已被先删掉，于是「主文件与备份同时不见」这个状态是真实
+    // 存在过的窗口。另一个进程此刻启动，`load_or_bootstrap` 看到「什么都没有」，
+    // 就会回灌旧备份、甚至 bootstrap 一个空库并写盘 —— 2026-11-30 的并发演练里，
+    // 40 个进程写同一份库丢了 1–5 条，全部进程退出码 0，就是这条分支造成的。
+    //
+    // 现在用「硬链接保留上一版 + rename 原子替换」：
+    // - `hard_link` 是 O(1)，不复制内容（大库也不会变慢），旧 inode 由 `.bak` 持有；
+    // - `rename` 在 POSIX 是 rename(2)、在 Windows 是 MoveFileEx(REPLACE_EXISTING)，
+    //   都是**原子替换**：任何读者只会看到「旧版」或「新版」，看不到缺失。
+    //
+    // 备份本身仍是尽力而为：它只是恢复用的第二条命，失败不能连累这次写入 ——
+    // 主文件这一份是完整的新数据，用户的数据不靠 .bak 兜底。
     if path.exists() {
         let backup = backup_path(path);
-        // 空的主文件说明它本身已损坏，不能拿它顶掉可能还有效的旧备份。
+        // 空的主文件说明它本身已损坏，不能拿它顶掉可能还有效的旧备份；
+        // 删掉它也不会丢数据（内容本来就是空的）。
         let healthy = fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
         if healthy {
             let _ = fs::remove_file(&backup);
-            fs::rename(path, &backup)?;
+            if fs::hard_link(path, &backup).is_err() {
+                // 不支持硬链接的文件系统（exFAT、部分网络盘）退回复制。
+                let _ = fs::copy(path, &backup);
+            }
         } else {
             fs::remove_file(path)?;
         }
@@ -249,10 +336,13 @@ impl WriteLock {
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                     if is_stale(&lock) {
                         // 上一个写者崩了，锁留了下来；回收后立刻重试。
+                        // 追踪它：回收活锁 = 两个写者同时进临界区，是最直接的丢记录原因。
+                        trace("LOCK stale-steal");
                         let _ = fs::remove_file(&lock);
                         continue;
                     }
                     if Instant::now() >= deadline {
+                        trace("LOCK timeout");
                         return Err(CoreError::Io(
                             "另一个实例正在写入这份数据，请稍后重试".to_string(),
                         ));

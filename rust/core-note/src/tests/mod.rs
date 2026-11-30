@@ -7,6 +7,7 @@
 //! 代价（要记住）：搬进来就失去了「集成测试证明公共 API 够用」这层价值，
 //! 所以另留 `tests/public_api.rs` 只走带票入口，专门盯这件事。
 
+mod concurrency;
 mod edge;
 mod merge;
 mod store;
