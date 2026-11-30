@@ -275,14 +275,31 @@ jobs:
       # 桌面端能不能真起窗口，取决于这台机器给这个进程什么会话和窗口站。
       # 首次实测卡在「CDP 连不上」时，光看日志分不清是「没有桌面」还是「沙箱起不来」，
       # 只能来回猜。这步把环境摊开，一次运行就能定性。
+      #
+      # 但它是**纯诊断**：只许提供信息，不许决定成败。2026-11-30 那次它自己 exit 1
+      # （`query session` 的退出码被 GHA 的包装器透传成整个步骤的退出码），于是后面的
+      # 构建与 11 条断言全被跳过 —— 一个用来解释失败的步骤，把失败本身挡住了。
+      # 三重保险，任何一层单独成立都够：
+      #   1. $ErrorActionPreference='Continue' —— 2>&1 不会把 stderr 变成终止错误
+      #   2. continue-on-error: true —— 即使真红了，job 继续往下跑
+      #   3. 末尾 exit 0 —— 不把上一条外部命令的退出码当成自己的结论
       - name: 会话环境指纹
+        continue-on-error: true
         run: |
+          $ErrorActionPreference = 'Continue'
           "UserInteractive : $([Environment]::UserInteractive)"
           "SessionId       : $((Get-Process -Id $PID).SessionId)"
-          "SESSIONNAME     : $env:SESSIONNAME"
+          "SESSIONNAME     : [$env:SESSIONNAME]"
           "APPDATA         : $env:APPDATA"
-          "webview2 procs  : $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
-          try { (query session) 2>&1 | Out-String } catch { "query session unavailable" }
+          # query.exe 不在 PATH 或被策略拦住时，只是少一条信息，不是失败。
+          $q = "$env:SystemRoot\System32\query.exe"
+          if (Test-Path -LiteralPath $q) {
+            try { (& $q session 2>&1 | Out-String).Trim() }
+            catch { "query session failed: $($_.Exception.Message)" }
+          } else {
+            "query.exe not present at $q"
+          }
+          exit 0
 
       # 11 条断言：窗口起来 → CDP 可连 → 渲染完成 → CLI 写的笔记出现在列表里
       # → 切待办视图 → 切清单 → 勾选后磁盘上 done=true。
