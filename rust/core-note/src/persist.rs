@@ -214,7 +214,25 @@ pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
     }
     let json = serde_json::to_string_pretty(store)?;
     let tmp = path.with_extension("json.tmp");
-    write_and_sync(&tmp, json.as_bytes())?;
+
+    // 上一次写失败留下的 `.tmp` 必须先清掉，否则这份库会变成**永久只读**。
+    //
+    // 实测（2026-12-01，30 MB 虚拟盘跑到满）：写满时 create 出来的 0 字节 `.tmp`，
+    // 之后即使腾出空间，连 `open(O_TRUNC)` 都会被拒 —— EACCES(5)。Python 里同一句
+    // `open(tmp, "wb")` 报的是 PermissionError，可见不是 Rust 特有行为，是文件停在了
+    // 那个状态。手工删掉 `.tmp` 之后，同一条命令立刻成功。
+    //
+    // 后果有多严重：用户清掉一些文件、磁盘又有空间了，App 依然一次都存不进去，
+    // 而且报的是「拒绝访问」—— 看起来像权限问题，实际是上一次磁盘满的余波。
+    //
+    // 能安全删除的前提：`write_atomic` 的所有调用方都持着 [`WriteLock`]
+    // （`save` 与 `load_or_bootstrap` 都是），不会有另一个写者正在写同一个 tmp。
+    let _ = fs::remove_file(&tmp);
+    if let Err(e) = write_and_sync(&tmp, json.as_bytes()) {
+        // 这次也失败了（磁盘满最典型），同样不能把半成品留在盘上。
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
 
     // 备份轮换。**主文件这一步绝不能被移走、改名或删除。**
     //
