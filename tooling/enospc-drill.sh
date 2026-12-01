@@ -46,16 +46,48 @@ CLI="$REPO_ROOT/rust/target/debug/note-cli"
 
 WS="$VOL/enospc-drill"
 DB="$WS/note.json"
-FILLER="$VOL/enospc-filler.bin"
+# 填充文件放在工作目录里，不放卷根：卷根的 ACL 因卷而异（这台机器上曾出现
+# 「根上建文件被拒、子目录里正常」），而这里要验的是写满，不是卷根权限。
+FILLER="$WS/filler.bin"
 BAK="$DB.bak"
 
 cleanup() {
   if [ "$KEEP" -eq 0 ]; then
-    rm -f "$FILLER" 2>/dev/null
-    rm -rf "$WS" 2>/dev/null
+    pyrm "$FILLER" "$WS"
   fi
 }
 trap cleanup EXIT
+
+# 为什么要绕开 rm：这台机器的删除被重定向进回收站，而不是真删。
+# 在只有 30 MB 的卷上，「删掉」19 MB 的填充文件不会释放一个字节 ——
+# 第二轮跑就从「盘是满的」开始，判据 D 会报出「拒绝访问」这种看不懂的错。
+# 实测对照（V:，3 MB 文件）：删除后剩余 0 字节变化；截断后立刻回来 3145728 字节。
+# 所以先 os.truncate 到 0（释放空间），再 remove（此时它已经是空文件，进回收站也无所谓）。
+pyrm() {
+  python - "$@" <<'PY'
+import os, shutil, sys
+
+def drop_file(p):
+    try:
+        if os.path.getsize(p) > 0:
+            os.truncate(p, 0)
+    except OSError:
+        pass
+    try:
+        os.remove(p)
+    except FileNotFoundError:
+        pass
+
+for p in sys.argv[1:]:
+    if os.path.isdir(p) and not os.path.islink(p):
+        for root, _, files in os.walk(p):
+            for f in files:
+                drop_file(os.path.join(root, f))
+        shutil.rmtree(p, ignore_errors=True)
+    else:
+        drop_file(p)
+PY
+}
 
 PASS=0; FAIL=0
 ok()   { echo "  [PASS] $1"; PASS=$((PASS+1)); }
@@ -77,8 +109,17 @@ mkdir -p "$WS" || { echo "建目录失败" >&2; exit 2; }
 DB_W="$(cygpath -m "$DB" 2>/dev/null || echo "$DB")"
 
 for i in 1 2 3; do
-  "$CLI" --db "$DB_W" task-add "磁盘满测试 $i" >/dev/null 2>&1 || {
-    echo "初始写入失败（盘上还有空间吗？）" >&2; exit 2; }
+  # 失败时把 CLI 的原话打出来：只写「盘上还有空间吗？」等于让人猜，
+  # 而这条错误在盘满、锁竞争、权限三种情况下长得完全不一样。
+  if ! ERR="$("$CLI" --db "$DB_W" task-add "磁盘满测试 $i" 2>&1)"; then
+    echo "初始写入失败（第 $i 条）：$ERR" >&2
+    echo "  卷剩余：$(python - "$VOL" <<'PY'
+import shutil, sys
+print(shutil.disk_usage(sys.argv[1]).free)
+PY
+) 字节" >&2
+    exit 2
+  fi
 done
 BASE_COUNT="$(count)"
 echo "  初始任务数：$BASE_COUNT"
@@ -91,22 +132,46 @@ echo "=== 填满 $VOL ==="
 FILL_BYTES="$(python - "$VOL" "$FILLER" <<'PY'
 import os, sys
 vol, filler = sys.argv[1], sys.argv[2]
-# 分块写直到 ENOSPC。留 4 KB 空隙的意义：让下一次「写文件」真的走到 ENOSPC，
-# 而不是因为「连目录项都建不出来」失败得莫名其妙。
+# 一档一档往下降，直到 1 字节都写不进去。
+#
+# 为什么要降档：只用 64 KB 块填，会在「最后一块 64 KB 放不下」时停下，
+# 此时盘上还剩最多 64 KB —— 而任务记录只有几百字节，照样写得进去。
+# 第一版就是这么错的：判据 A 报「写入返回 0」，其实是脚本没把盘填满。
 total = 0
-chunk = b"x" * 65536
+fd = os.open(filler, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_BINARY)
 try:
-    with open(filler, "wb") as f:
+    for size in (65536, 4096, 512, 1):
+        chunk = b"x" * size
         while True:
-            f.write(chunk); f.flush(); os.fsync(f.fileno())
-            total += len(chunk)
-except OSError as e:
-    print(total, e.errno, file=sys.stderr)
+            try:
+                n = os.write(fd, chunk)
+            except OSError:
+                break
+            if n <= 0:
+                break
+            total += n
+            if n < size:          # 部分写入说明这一档到底了，换更小档
+                break
+    os.fsync(fd)
+finally:
+    os.close(fd)
 print(total)
 PY
 )"
-echo "  填充：$((FILL_BYTES / 1024)) KB 后写不进去了"
+echo "  填充：$((FILL_BYTES / 1024)) KB 后连 1 字节都写不进去了"
 [ "$FILL_BYTES" -gt 0 ] 2>/dev/null || { echo "一个字节都没写进去 —— 盘本来就是满的？" >&2; exit 2; }
+
+# 填满这件事本身要能被证伪：不打印剩余空间，「填满了」就只是脚本的一句话。
+FREE_BYTES="$(python - "$VOL" <<'PY'
+import shutil, sys
+print(shutil.disk_usage(sys.argv[1]).free)
+PY
+)"
+echo "  卷剩余：${FREE_BYTES} 字节"
+if [ "${FREE_BYTES:-999999}" -gt 8192 ] 2>/dev/null; then
+  echo "  [WARN] 盘上还剩 ${FREE_BYTES} 字节 —— 一条任务记录只有几百字节，照样写得进去，"
+  echo "         判据 A 会得到「写入返回 0」这种假红。先修填满逻辑再看结论。"
+fi
 
 echo
 echo "=== 判据 A：写满后再写，必须报错 ==="
@@ -164,7 +229,17 @@ fi
 echo
 echo "=== 判据 D：腾出空间后还能继续写 ==="
 if [ "$KEEP" -eq 0 ]; then
-  rm -f "$FILLER"
+  pyrm "$FILLER"
+  # 「腾出空间」本身也要能被证伪：不验剩余空间，D 就只是「删了个文件再写一次」。
+  FREE2="$(python - "$VOL" <<'PY'
+import shutil, sys
+print(shutil.disk_usage(sys.argv[1]).free)
+PY
+)"
+  echo "  删掉填充文件后剩余：${FREE2} 字节"
+  if [ "${FREE2:-0}" -lt 1024 ] 2>/dev/null; then
+    bad "删了填充文件空间也没回来（剩余 ${FREE2} 字节）—— 删除走了回收站，D 的结论不可信"
+  fi
   OUT2="$("$CLI" --db "$DB_W" task-add "腾出空间之后这条" 2>&1)"
   RC2=$?
   N2="$(count)"
