@@ -36,8 +36,8 @@ use std::process::ExitCode;
 use core_note::ticket::ed25519::KeyRing;
 use core_note::ticket::ReadScope;
 use core_note::{
-    verify_ticket, Action, AuthContext, CoreError, Denied, FileRevocations, NoteCore, ReadBounds,
-    ReadView, Resource, SearchKind, Task, TaskPriority,
+    verify_ticket, Action, AuthContext, CoreError, Denied, Document, FileRevocations, Folder,
+    NoteCore, Notebook, ReadBounds, ReadView, Resource, SearchKind, Task, TaskList, TaskPriority,
 };
 use serde_json::{json, Value};
 
@@ -533,6 +533,96 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> O
             Outcome::Done
         }
 
+        "export" => {
+            let p = match parse_cmd(tail, &[]) {
+                Ok(p) => p,
+                Err(m) => return Outcome::Usage(m),
+            };
+            let format = match p.value("--format").map(|s| s.to_ascii_lowercase()) {
+                None => ExportFormat::Json,
+                Some(f) => match f.as_str() {
+                    "json" => ExportFormat::Json,
+                    "md" | "markdown" => ExportFormat::Markdown,
+                    other => {
+                        return Outcome::Usage(format!("--format 只接受 json|md，收到 {other}"))
+                    }
+                },
+            };
+            let out = p.value("--out").map(|s| s.to_string());
+            // markdown 只有一种形态（文本），塞进 `{ok,data}` 就不是 markdown 了。
+            // 与其悄悄把正文塞进 JSON 字符串（调用方还得再解一层），不如直接拒。
+            if format == ExportFormat::Markdown && json {
+                return Outcome::Usage(
+                    "--json 与 --format md 不能同用（markdown 是文本，不是 data）".into(),
+                );
+            }
+
+            let view = core.read_as(ctx);
+            let snap = collect_export(view);
+
+            if format == ExportFormat::Markdown {
+                let md = export_markdown(&snap);
+                if let Some(path) = out {
+                    if let Err(e) = std::fs::write(&path, md.as_bytes()) {
+                        return Outcome::Err {
+                            kind: "io",
+                            msg: format!("写入 {path} 失败：{e}"),
+                        };
+                    }
+                    println!("已导出 {}（{} 字节）", path, md.len());
+                } else {
+                    print!("{md}");
+                }
+                return Outcome::Done;
+            }
+
+            let body = json!({
+                "schema": "landc-note/1",
+                "notebooks": snap.notebooks,
+                "folders": snap.folders,
+                "documents": snap.documents,
+                "task_lists": snap.task_lists,
+                "tasks": snap.tasks,
+            });
+
+            match out {
+                None => Outcome::Data {
+                    text: vec![],
+                    data: body,
+                },
+                Some(path) => {
+                    // 落盘的是一份**能再读回来**的快照，不套 `{ok,data}` 信封 ——
+                    // 它是数据，不是一次调用的响应。
+                    let text = match serde_json::to_string_pretty(&body) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            return Outcome::Err {
+                                kind: "io",
+                                msg: format!("序列化失败：{e}"),
+                            }
+                        }
+                    };
+                    if let Err(e) = std::fs::write(&path, text.as_bytes()) {
+                        return Outcome::Err {
+                            kind: "io",
+                            msg: format!("写入 {path} 失败：{e}"),
+                        };
+                    }
+                    Outcome::Data {
+                        text: vec![format!("已导出 {}（{} 字节）", path, text.len())],
+                        data: json!({
+                            "path": path,
+                            "bytes": text.len(),
+                            "notebooks": body["notebooks"].as_array().map_or(0, |a| a.len()),
+                            "documents": body["documents"].as_array().map_or(0, |a| a.len()),
+                            "task_lists": body["task_lists"].as_array().map_or(0, |a| a.len()),
+                            "tasks": body["tasks"].as_array().map_or(0, |a| a.len()),
+                        }),
+                    }
+                }
+            }
+        }
+
         // ---------- 写：笔记 ----------
         "add" => {
             let p = match parse_cmd(tail, &[]) {
@@ -1001,6 +1091,10 @@ fn requirements(cmd: &str) -> Option<Gate> {
         // 打印整棵树 / 全库统计 / 不带 --kind 的搜索：票给到哪几样就显示哪几样。
         // 一条都不给才拒（`Gate::Any` 的语义）。
         "list" | "stats" => Gate::Any(READ_ALL),
+        // 导出与 list/stats 同口径：票给到哪几样就导出哪几样。要求「全给」的话，
+        // 只读笔记的票就永远导不出数据 —— 而「注销前把自己的数据带走」恰恰是
+        // 只读场景。缺的那几样由 `meta.visible_range` 说明，不静默。
+        "export" => Gate::Any(READ_ALL),
         "show" => Gate::All(&[(Note, Read)]),
         "search" => Gate::Any(&[(Note, Read), (Task, Read)]),
         "tasks" => Gate::All(&[(Task, Read)]),
@@ -1416,6 +1510,186 @@ fn now_ms() -> i64 {
 ///
 /// 标准库没有本地时区支持，加依赖只为格式化不值当；这个 CLI 面向中文环境，
 /// 固定按东八区显示比显示原始时间戳有用得多。
+/// 导出格式。`json` 给机器（能再读回来、能两两 `cmp`），`md` 给人（走的时候带走一份能读的）。
+#[derive(Clone, Copy, PartialEq)]
+enum ExportFormat {
+    Json,
+    Markdown,
+}
+
+/// 一份导出快照：**扁平**五个集合，关系用 id 表达。
+///
+/// 不做嵌套是有意的。嵌套会把「文档在哪个分支」变成位置的函数，而可见性按
+/// `created_at` 判 —— 同一个库在两张不同票下会导出不同的树形，逐条比对差集
+/// 就变成比对结构。扁平结构 + `folder_id`/`parent_id`/`list_id` 已经能无歧义
+/// 重建整棵树，且顺序由排序键固定（见下）。
+struct ExportSnapshot {
+    notebooks: Vec<Notebook>,
+    folders: Vec<Folder>,
+    documents: Vec<Document>,
+    task_lists: Vec<TaskList>,
+    tasks: Vec<Task>,
+}
+
+/// 收集导出内容。**只经 [`ReadView`]** —— 这是「导出不能绕过票」的唯一保证：
+/// 视图层的每个方法都已按 `ReadBounds` 过滤，这里不做任何补充判断。
+fn collect_export(view: ReadView<'_>) -> ExportSnapshot {
+    let mut notebooks = view.notebooks();
+    notebooks.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+
+    let mut folders = Vec::new();
+    for nb in &notebooks {
+        walk_folders(view, &nb.id, None, &mut folders);
+    }
+    folders.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+
+    // 按**笔记本**枚举文档，不按文件夹：`folder:read` 被限住时，文件夹看不见，
+    // 但里面的文档本身是可读的 —— 顺着文件夹走会把它们整片漏掉。
+    let mut documents = Vec::new();
+    for nb in &notebooks {
+        documents.extend(view.documents_in_notebook(&nb.id));
+    }
+    documents.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+
+    let mut task_lists = view.task_lists();
+    task_lists.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+
+    let mut tasks = Vec::new();
+    for l in &task_lists {
+        walk_tasks(view, &l.id, None, &mut tasks);
+    }
+    tasks.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+
+    ExportSnapshot { notebooks, folders, documents, task_lists, tasks }
+}
+
+fn walk_folders(
+    view: ReadView<'_>,
+    notebook_id: &str,
+    parent: Option<&str>,
+    out: &mut Vec<Folder>,
+) {
+    for f in view.child_folders(notebook_id, parent.map(|s| s.to_string())) {
+        let id = f.id.clone();
+        out.push(f);
+        walk_folders(view, notebook_id, Some(&id), out);
+    }
+}
+
+fn walk_tasks(view: ReadView<'_>, list_id: &str, parent: Option<&str>, out: &mut Vec<Task>) {
+    for t in view.tasks(Some(list_id.to_string()), parent.map(|s| s.to_string())) {
+        let id = t.id.clone();
+        out.push(t);
+        walk_tasks(view, list_id, Some(&id), out);
+    }
+}
+
+/// 人被导出时的可读形态。**不截断正文**：`show` 打印的是 `preview()`（压成一行），
+/// 那是给人看的摘要；导出是数据，截断就等于丢。
+fn export_markdown(s: &ExportSnapshot) -> String {
+    let mut out = String::new();
+    out.push_str("# LandcNote 导出\n\n");
+    out.push_str(&format!(
+        "笔记本 {}｜文件夹 {}｜文档 {}｜清单 {}｜任务 {}\n",
+        s.notebooks.len(),
+        s.folders.len(),
+        s.documents.len(),
+        s.task_lists.len(),
+        s.tasks.len()
+    ));
+
+    for nb in &s.notebooks {
+        out.push_str(&format!("\n## 笔记本：{}\n", nb.name));
+        // 文件夹用路径形式列一行，让「文档在哪个分支」在扁平结构里也读得出来。
+        let mut folders: Vec<&Folder> =
+            s.folders.iter().filter(|f| f.notebook_id == nb.id).collect();
+        folders.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+        for f in folders {
+            let path = folder_path(&s.folders, f);
+            out.push_str(&format!("\n- 文件夹：{path}\n"));
+        }
+        let docs: Vec<&Document> = s.documents.iter().filter(|d| d.notebook_id == nb.id).collect();
+        if docs.is_empty() {
+            out.push_str("\n（无文档）\n");
+        }
+        for d in docs {
+            out.push_str(&format!(
+                "\n### {}\n\n- id: `{}`\n- 创建：{}\n- 更新：{}",
+                d.title,
+                d.id,
+                fmt_local(d.created_at),
+                fmt_local(d.updated_at)
+            ));
+            if let Some(fid) = &d.folder_id {
+                if let Some(f) = s.folders.iter().find(|f| &f.id == fid) {
+                    out.push_str(&format!("\n- 文件夹：{}", folder_path(&s.folders, f)));
+                }
+            }
+            if d.is_favorite {
+                out.push_str("\n- 收藏：是");
+            }
+            if !d.content.trim().is_empty() {
+                out.push_str("\n\n");
+                out.push_str(&d.content);
+                out.push('\n');
+            } else {
+                out.push('\n');
+            }
+        }
+    }
+
+    for l in &s.task_lists {
+        out.push_str(&format!("\n## 任务清单：{}\n\n", l.name));
+        let mut any = false;
+        write_tasks_md(&mut out, s, &l.id, None, 0, &mut any);
+        if !any {
+            out.push_str("（无任务）\n");
+        }
+    }
+    out
+}
+
+fn write_tasks_md(
+    out: &mut String,
+    s: &ExportSnapshot,
+    list_id: &str,
+    parent: Option<&str>,
+    depth: usize,
+    any: &mut bool,
+) {
+    for t in s
+        .tasks
+        .iter()
+        .filter(|t| t.list_id == list_id && t.parent_id.as_deref() == parent)
+    {
+        *any = true;
+        let indent = "  ".repeat(depth);
+        let mark = if t.done { "[x]" } else { "[ ]" };
+        out.push_str(&format!("{indent}- {mark} {}", t.title));
+        if let Some(due) = t.due_at {
+            out.push_str(&format!("（截止 {}）", fmt_local(due).split(' ').next().unwrap_or("")));
+        }
+        out.push('\n');
+        let id = t.id.clone();
+        write_tasks_md(out, s, list_id, Some(&id), depth + 1, any);
+    }
+}
+
+/// 文件夹的完整路径（`父/子`）。数据里的 `parent_id` 是 id，人读不懂。
+fn folder_path(all: &[Folder], f: &Folder) -> String {
+    let mut parts = vec![f.name.clone()];
+    let mut cur = f.parent_id.clone();
+    // 上限防环：脏数据里若出现 A→B→A，宁可截断也不挂死。
+    for _ in 0..64 {
+        let Some(pid) = cur else { break };
+        let Some(p) = all.iter().find(|x| x.id == pid) else { break };
+        parts.push(p.name.clone());
+        cur = p.parent_id.clone();
+    }
+    parts.reverse();
+    parts.join("/")
+}
+
 fn fmt_local(ms: i64) -> String {
     let secs = ms.div_euclid(1000) + 8 * 3600;
     let days = secs.div_euclid(86_400);

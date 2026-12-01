@@ -511,6 +511,24 @@ impl NoteStore {
         list
     }
 
+    /// 一本笔记本里的全部文档，**不分文件夹层级**。
+    ///
+    /// 存在的理由只有一个：导出必须能枚举「这本笔记本里有哪些文档」，而不能靠
+    /// 「先拿到文件夹列表再逐层取」。后者在票限制了 `folder:read` 时会漏 ——
+    /// 文件夹看不见，里面的文档就不在遍历路径上，但它们本身是可读的。
+    pub fn documents_in_notebook(&self, notebook_id: &str) -> Vec<Document> {
+        let mut list: Vec<Document> = self
+            .documents
+            .iter()
+            .filter(|d| d.notebook_id == notebook_id)
+            .cloned()
+            .collect();
+        // 排序键选 (created_at, id) 而不是 updated_at：导出要能两两 `cmp`，
+        // 而 updated_at 会在两次导出之间被别的进程改掉。
+        list.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+        list
+    }
+
     pub fn favorites(&self) -> Vec<Document> {
         let mut list: Vec<Document> = self.documents.iter().filter(|d| d.is_favorite).cloned().collect();
         list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));

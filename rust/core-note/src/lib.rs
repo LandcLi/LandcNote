@@ -291,6 +291,10 @@ impl NoteCore {
         self.store.documents_in_folder(notebook_id, folder_id.as_deref())
     }
 
+    pub(crate) fn documents_in_notebook(&self, notebook_id: &str) -> Vec<Document> {
+        self.store.documents_in_notebook(notebook_id)
+    }
+
     pub(crate) fn favorites(&self) -> Vec<Document> {
         self.store.favorites()
     }

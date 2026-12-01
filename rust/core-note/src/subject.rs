@@ -203,6 +203,19 @@ impl ReadView<'_> {
         )
     }
 
+    /// 一本笔记本里的全部文档，不分文件夹层级。导出用。
+    ///
+    /// 与 [`Self::documents_in_folder`] 的区别是「按什么枚举」：那个按文件夹，
+    /// 遇到 `folder:read` 被限住的文件夹就取不到里面的文档，而文档本身是可读的。
+    /// 过滤口径与其它读方法一致 —— 只按 `documents` 的 `created_at` 判。
+    pub fn documents_in_notebook(&self, notebook_id: &str) -> Vec<Document> {
+        within(
+            self.core.documents_in_notebook(notebook_id),
+            self.bounds().documents,
+            |d| d.created_at,
+        )
+    }
+
     pub fn favorites(&self) -> Vec<Document> {
         within(self.core.favorites(), self.bounds().documents, |d| d.created_at)
     }

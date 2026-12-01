@@ -372,6 +372,50 @@ PY
   check "主体先于能力：配错 --as 时报 subject_mismatch 而非 not_covered" "subject_mismatch" \
     "$("$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$TN" --json --as user-c \
         search 笔记 2>/dev/null | jget "d['error']['denied']['reason']")"
+  echo
+  echo "15) export：导出的是「我能看到的全部」，不是「库里的全部」（阶跃 2 条件三）"
+  # 为什么导出必须走票：条件三是「注销并导出自己的数据」。如果导出绕开票，
+  # 它同时就是一个越权通道 —— 一张 note:read(30d) 的票能把全部历史一次带走。
+  # 这里钉的是「导出和 list/stats 同口径」，而不是另开一条不受约束的读路径。
+  check "无票导出：文档数 = stats 的 documents" "$ALL_DOCS" \
+    "$(run --json export | jget "len(d['data']['documents'])")"
+  check "导出带 schema 版本（常量，不许静默漂移）" "landc-note/1" \
+    "$(run --json export | jget "d['data']['schema']")"
+  # 这张票比 T30 多一条 `notebook:read`：**必须加**，否则 `view.notebooks()` 是空的，
+  # 导出循环一次都不进、结果天然为空 —— 「越界那篇不出现」会变成空转的绿。
+  # 第一版就栽在这里：去掉约束过滤的变异版本仍然 89/89 全绿。
+  TX="$(  "$ISSUE" issue --key "$W/k.key" --subject u-1 \
+            --cap "notebook:read" --cap "note:read?created_after=-30d" --nonce n-30x 2>/dev/null)"
+  tx() { "$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$TX" "$@"; }
+  # 正对照：界内那篇必须在。少了这条，「什么都导不出来」也能过「越界那篇不出现」。
+  check "带票导出：界内那篇在（正对照）" "1" \
+    "$(tx --json export | jget "len([x for x in d['data']['documents'] if x['id'] == '$DID'])")"
+  check "带票导出：越界那篇不出现" "0" \
+    "$(tx --json export | jget "len([x for x in d['data']['documents'] if x['id'] == '$OLD_ID'])")"
+  check "带票导出的 meta 说明 documents 是 -30d" "-30d" \
+    "$(tx --json export | jget "d['meta']['visible_range']['documents']")"
+  check "带票导出把没覆盖的资源标 denied" "denied" \
+    "$(tx --json export | jget "d['meta']['visible_range']['tasks']")"
+  # 正文不截断：`show` 打的是 preview（压行 + 截断），导出是数据，截断就等于丢。
+  # 走 `--body @文件` 而不是命令行传值：12000 个汉字放进 argv 会撞 Windows 的
+  # 「Argument list too long」（实测 36000 字节就挂），那是测试环境限制，不是产品限制。
+  python3 -c "open(r'$W/long.txt','w',encoding='utf-8').write('甲' * 12000)"
+  run add 长文 --body "@$W/long.txt" >/dev/null 2>&1
+  check "导出正文不截断（12000 字原样出来）" "12000" \
+    "$(run --json export | jget "max(len(x['content']) for x in d['data']['documents'])")"
+  # 确定性：导出要能当备份来 diff，每次多一个导出时间戳就 diff 不了。
+  run --json export >"$W/e1.json" 2>/dev/null
+  run --json export >"$W/e2.json" 2>/dev/null
+  check "两次导出逐字节相同（没有时间戳漂移）" "same" \
+    "$(cmp -s "$W/e1.json" "$W/e2.json" && echo same || echo diff)"
+  # --out 落盘的是**数据**，不是 {ok,data} 信封 —— 它要能被别的工具直接读。
+  run --json export --out "$W/snap.json" >/dev/null 2>&1
+  check "落盘文件顶层是 schema 而不是信封" "landc-note/1" \
+    "$(python3 -c "import json,sys;print(json.load(open(sys.argv[1],encoding='utf-8'))['schema'])" "$W/snap.json" 2>/dev/null)"
+  check "--json 与 --format md 同用 → 3（markdown 不是 data）" "3" \
+    "$(run --json export --format md >/dev/null 2>&1; echo $?)"
+  check "md 导出含正文（人走了也读得懂）" "yes" \
+    "$(run export --format md 2>/dev/null | grep -q '三十天前的正文' && echo yes || echo no)"
 fi
 
 echo
