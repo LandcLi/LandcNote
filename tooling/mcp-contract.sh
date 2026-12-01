@@ -310,7 +310,7 @@ check "request_id 带 mcp 前缀（一眼看出是谁发的）" "yes" "$(case "$
 unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
 
 echo
-echo "5c) 约束可见性：meta.visible_range 必须透到 MCP（模型看到的 = CLI 看到的）"
+echo "5a) 约束可见性：meta.visible_range 必须透到 MCP（模型看到的 = CLI 看到的）"
 # 这一段的存在理由就是 2026-11-30 那次真实对话：票挡掉了 10 月的两条，模型看到 3 条
 # 就答「你的待办有 3 条」。**模型没有第二个信息源** —— 它只拿到 tool 返回的那段文本。
 # 所以「CLI 里有 meta」不够，必须证明它原样出现在 MCP 的 content[0].text 里。
