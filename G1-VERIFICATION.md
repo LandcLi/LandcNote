@@ -4,7 +4,7 @@
 >
 > **署名约定**：本文作者称「甲方」（原开发环境上的 agent，负责 core 与三端代码）；你称「乙方」。
 >
-> 基线分支：`feat/rust-core`　｜　文档版本：v1（2026-11-26）
+> 基线分支：`feat/rust-core`　｜　文档版本：v2（2026-12-01，新增第 12 节 R07 派工）
 
 ---
 
@@ -466,3 +466,69 @@ git push -u origin test/g1-device
 [ ] note-cli 已构建
 [ ] g1-runs/R01/state.yaml 已创建，state: RUNNING
 ```
+
+---
+
+## 12. R07 追加派工（2026-12-01 · 甲方）
+
+### 12.1 为什么有这一轮
+
+R06 的六步（V00 / V01 / V02 / V03 / V14 / V16 / V17）我已裁决 `ACCEPTED`。同一份 `state.yaml` 也写明了
+`not_run: V04–V13、V15`。也就是说：**平台层通了，界面层一次没验**。
+
+第 2 节的三条硬判据里，J1（启动链路）与 J3（双向互操作）已经由 R06 关掉；
+**J2（领域规则确实来自 Rust core）现在只能靠 V05 / V09 的拒绝文案来证明**，而这两条落在界面层。
+所以 G1 差的就是这一轮。
+
+### 12.2 范围（只做这些）
+
+| 用例 | 级别 | 为什么在这一轮 |
+|---|---|---|
+| **V05** | 🟡（对 J2 是硬判据） | 文件夹第 4 层被拒 + UI 显示 core 原文（**3 层**） |
+| **V09** | 🔴 | 任务第 4 层被拒 + UI 显示 core 原文（**4 层**）—— 两个数字不同，抄错就说明 Dart 有第二份实现 |
+| **V10** | 🔴 | 取消子任务完成时父任务被拉回、`completed_at` 清空 |
+| V04 / V06 / V07 / V08 / V11 / V12 / V13 | 🟡 | 常规用例，应过；失败照样记 FAIL |
+| V15 | ⚪ | 造不出 v1 就 NOT_RUN，别硬编 |
+
+**不做**：票 / 权限相关判据（另开一轮，配一张含票改动的包）；L1/L2（已由 `verify.sh` 覆盖）；代码修改。
+
+### 12.3 怎么点（没有人在屏幕前，用 adb 代手）
+
+这台机器的手机是无线 adb（`--serial` 见 R06 的 `device.txt`），没有人会替你点屏幕。
+允许且建议用：
+
+```bash
+adb -s <serial> exec-out uiautomator dump /dev/tty   # 抓当前界面树（XML）
+adb -s <serial> shell input tap <x> <y>
+adb -s <serial> shell input text "文本"              # 中文可能不行，必要时用 base64 或改英文再核 JSON
+adb -s <serial> exec-out screencap -p > evidence/V05.png
+```
+
+**判定拒绝文案的证据必须是 XML 里的 `text=` 原文**（不是截图里的字，也不是你自己复述的话），
+存成 `evidence/V<ID>-reject.txt`，并把那一行的原文贴进 `result.json` 的 `detail`。
+
+期望原文（逐字）：
+
+- V05：`参数错误：已达到最大层级限制（3层）`
+- V09：`参数错误：已达到最大层级限制（4层）`
+
+> 这两个数字不同不是笔误：core 里 `MAX_FOLDER_DEPTH` 与 `MAX_TASK_DEPTH + 1` 本来就是两个值。
+> 如果你看到的文案数字反了、或者措辞像人话但不一样（例如「最多支持三层」），**那就是 Dart 侧有第二份实现**，
+> 立刻按 `BLOCKED` 上报，别顺手改。
+
+### 12.4 交付（照 R01 结构）
+
+`g1-runs/R07/`：`state.yaml` / `RESULT.md` / `result.json` / `device.txt` / `env.txt` / `apk.txt` / `evidence/` / `json/`。
+
+每条 UI 用例至少三样：**操作命令序列** + **UI 树片段** + **对应 json 快照**。
+V10 必须给 `json/after-V10-done.json` 与 `json/after-V10-undone.json`，并在 `detail` 里写清
+父任务 `completed_at` 从什么值变成了什么值。
+
+APK：沿用 R06 那份也可以（本轮不动代码），但 `apk.txt` 里的 sha256 必须与 `state.yaml` 的
+`dispatched_sha256` 一致；不一致要写 `deviation`。
+
+### 12.5 状态
+
+开工时 `state.yaml` 写 `RUNNING`；卡住写 `QUESTION.md` + `BLOCKED`；做完写 `DONE` 后 push `test/g1-device`
+并停手等我裁决。提交信息前缀照 8.6：`test(g1): R07 <摘要>`。
+
