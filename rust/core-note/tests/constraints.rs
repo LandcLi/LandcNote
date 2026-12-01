@@ -65,7 +65,16 @@ fn now_secs() -> i64 {
 
 fn tmp(name: &str) -> PathBuf {
     let mut p = std::env::temp_dir();
-    p.push(format!("landc-constraints-{name}-{}.json", std::process::id()));
+    // 名字里只带 pid 不够：同一台机器连着跑几轮，pid 会被重用，上一轮的残留文件
+    // 正好落在同一个名字上，`remove_file` 一旦没删掉（这台机器的删除会进回收站，
+    // 失败也不报），下一轮 `NoteCore::open` 就把「3 篇旧文档」当已有的库，再建 3 篇，
+    // 于是 `seeded()` 拿到 6 篇。2026-12-01 就这样红了 8 条，重跑又全绿 ——
+    // 这种红比红本身更费时间，所以把纳秒也塞进名字里。
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    p.push(format!("landc-constraints-{name}-{}-{nanos}.json", std::process::id()));
     let _ = std::fs::remove_file(&p);
     p
 }
