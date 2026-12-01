@@ -310,6 +310,28 @@ check "request_id 带 mcp 前缀（一眼看出是谁发的）" "yes" "$(case "$
 unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
 
 echo
+echo "5c) 约束可见性：meta.visible_range 必须透到 MCP（模型看到的 = CLI 看到的）"
+# 这一段的存在理由就是 2026-11-30 那次真实对话：票挡掉了 10 月的两条，模型看到 3 条
+# 就答「你的待办有 3 条」。**模型没有第二个信息源** —— 它只拿到 tool 返回的那段文本。
+# 所以「CLI 里有 meta」不够，必须证明它原样出现在 MCP 的 content[0].text 里。
+T30M="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read?created_after=-30d" --nonce n-30m 2>/dev/null)"
+export LANDCNOTE_TICKET="$T30M"
+export LANDCNOTE_PUBKEY="$PUB"
+export LANDC_REVOCATIONS="$W/rev.txt"
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$T30M")
+
+cmp_tool "带约束的票搜同一份库，MCP 与 CLI 逐字节相同（meta 一起）" \
+  "$(req search "{\"query\":\"重构\"}")" -- search 重构
+check "MCP 侧也看得到 documents 的窗口（-30d，相对形式）" "-30d" \
+  "$(jget "d['meta']['visible_range']['documents']" <"$W/a.txt")"
+check "MCP 侧也看得到 note 里「我能看到 N 条」的口径" "yes" \
+  "$(jget "'yes' if '我能看到' in d['meta']['note'] else 'no'" <"$W/a.txt")"
+check "票没覆盖的资源在 MCP 侧同样写 denied" "denied" \
+  "$(jget "d['meta']['visible_range']['tasks']" <"$W/a.txt")"
+CLI_AUTH=()
+unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
+
+echo
 echo "5b) 身份声明（LANDCNOTE_ACT_AS = 05 要素二 on_behalf_of 的 MCP 入口）"
 # 身份是**宿主的配置**，不是 tool 参数：模型一次 arguments 就能改写审计的话，
 # 「代谁操作」就失去意义了。这一组同时验「配错被拒」和「模型改不了」。

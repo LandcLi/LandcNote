@@ -34,9 +34,10 @@
 use std::process::ExitCode;
 
 use core_note::ticket::ed25519::KeyRing;
+use core_note::ticket::ReadScope;
 use core_note::{
-    verify_ticket, Action, AuthContext, CoreError, Denied, FileRevocations, NoteCore, ReadView,
-    Resource, SearchKind, Task, TaskPriority,
+    verify_ticket, Action, AuthContext, CoreError, Denied, FileRevocations, NoteCore, ReadBounds,
+    ReadView, Resource, SearchKind, Task, TaskPriority,
 };
 use serde_json::{json, Value};
 
@@ -81,8 +82,10 @@ fn main() -> ExitCode {
     // 票先验，再开库。顺序有意：一张无效的票不该先碰一次磁盘。
     let ctx = match build_ctx(ticket, pubkey, revocations, act_as, &db) {
         Ok(c) => c,
-        Err(Fail::Usage(m)) => return finish(Outcome::Usage(m), json, request_id.as_deref()),
-        Err(Fail::Denied(d)) => return finish(Outcome::Denied(d), json, request_id.as_deref()),
+        Err(Fail::Usage(m)) => return finish(Outcome::Usage(m), json, request_id.as_deref(), None),
+        Err(Fail::Denied(d)) => {
+            return finish(Outcome::Denied(d), json, request_id.as_deref(), None)
+        }
     };
 
     let mut core = match NoteCore::open(&db) {
@@ -92,6 +95,10 @@ fn main() -> ExitCode {
 
     let outcome = run(&mut core, &rest, json, &ctx);
 
+    // 「这次能看见什么」必须在**跑完命令之后**求：`bounds` 的锚点是调用时刻，
+    // 与 `run` 里那次求值同源（同一毫秒都不一定，但 `-Nd` 的粒度是天，无影响）。
+    let meta = visible_meta(ctx.read_bounds(now_ms()));
+
     // 落盘时若发现磁盘被别人（桌面端、另一个终端）改过，把合并结果说清楚，
     // 免得用户看到「怎么突然多了几条」时以为是 bug。
     // --json 时必须闭嘴：stdout 只允许一个 JSON 对象，多一行提示就 diff 不过。
@@ -100,7 +107,7 @@ fn main() -> ExitCode {
         eprintln!("已与磁盘合并：{}", merge.summary());
     }
 
-    finish(outcome, json, request_id.as_deref())
+    finish(outcome, json, request_id.as_deref(), meta)
 }
 
 /// 一条命令的结果。
@@ -120,12 +127,19 @@ enum Outcome {
     Usage(String),
 }
 
-fn finish(out: Outcome, json: bool, request_id: Option<&str>) -> ExitCode {
+fn finish(out: Outcome, json: bool, request_id: Option<&str>, meta: Option<Value>) -> ExitCode {
     match out {
         Outcome::Done => ExitCode::from(EXIT_OK),
         Outcome::Data { text, data } => {
             if json {
-                print_json(&json!({"ok": true, "data": data}));
+                // `meta` 只在**票真的缩小了可见范围**时出现（见 `visible_meta`）。
+                // 不加票时它恒为 `None`，所以无票输出与改造前逐字节相同 ——
+                // CLI/MCP 契约脚本的逐字节基线不用改。
+                let mut v = json!({"ok": true, "data": data});
+                if let Some(m) = meta {
+                    v["meta"] = m;
+                }
+                print_json(&v);
             } else {
                 for line in text {
                     println!("{line}");
@@ -136,7 +150,15 @@ fn finish(out: Outcome, json: bool, request_id: Option<&str>) -> ExitCode {
         Outcome::Err { kind, msg } => {
             if json {
                 // 错误也写 stdout：让 MCP 只读一个流，`cmp` 才能逐字节比对。
-                print_json(&json!({"ok": false, "error": {"kind": kind, "message": msg}}));
+                //
+                // 错误也带 `meta`：一张只覆盖 `task:read` 的票跑 `tasks` 会以
+                // 「（无清单）」失败 —— 真正的因是 `task_lists` 不可见。
+                // 不带 meta 的话，「看不到清单」和「真的没有清单」是同一句话。
+                let mut v = json!({"ok": false, "error": {"kind": kind, "message": msg}});
+                if let Some(m) = meta {
+                    v["meta"] = m;
+                }
+                print_json(&v);
             } else {
                 eprintln!("{msg}");
             }
@@ -198,6 +220,83 @@ fn fatal(json: bool, kind: &'static str, msg: &str) -> ExitCode {
 /// 紧凑 JSON + 换行。不 pretty：MCP 要 `cmp` 逐字节相同，多一个空白就是一个差异。
 fn print_json(v: &Value) {
     println!("{v}");
+}
+
+/// 把「这次调用能看见什么」写进输出的 `meta`。
+///
+/// # 它修的是什么
+///
+/// 2026-11-30 的真实对话里，一张带 `created_after=-30d` 的票挡掉了 10 月那两条，
+/// 模型看到 3 条就答「你的待办有 3 条」。**数据没错，对世界的描述不完整** ——
+/// 模型不知道自己视野被缩小，于是把「我能看到 3 条」说成「一共 3 条」。
+/// 这是「成功但答错」的温和版：退出码 0、JSON 合法、只是答案错。
+///
+/// 判据因此不是「多给一个字段」，而是**模型有没有可能知道**。所以给两样东西：
+/// 结构化的 `visible_range`（可被脚本逐项断言）+ 一句 `note`（模型会照抄进回答）。
+///
+/// # 为什么无票时整个 `meta` 都不出现
+///
+/// `is_unbounded()` 为真 = 与不带票看到的完全一致，此时 `meta` 只是噪声，
+/// 而且会让「CLI 与 MCP 逐字节相同」的既有基线全部要重写。
+/// 只在**约束真的生效**时加，无票输出与改造前逐字节相同。
+/// # 为什么写相对窗口（`-30d`）而不是绝对时间戳
+///
+/// 第一版写的是绝对时间（`since 2026-11-01 09:17`），结果 `mcp-contract.sh`
+/// 偶发假红：`floor = now - 30d` 随调用时刻漂移，两次 CLI 调用跨过一次整分钟，
+/// 格式化出来的字节就不同 —— 而「MCP 与 CLI 逐字节相同」正是这条契约的核心。
+///
+/// **这不是测试不够宽容，是字段选错了。** 一个「每次调用都在变」的值放在
+/// 被逐字节比对的输出里，等于把时钟写进了契约。相对形式既稳定，又更接近
+/// 用户能听懂的说法（「我只能看到最近 30 天」）。
+fn visible_meta(bounds: ReadBounds) -> Option<Value> {
+    if bounds.is_unbounded() {
+        return None;
+    }
+    let mut range = serde_json::Map::new();
+    // 按天数归并：一张票里五个资源通常共用同一个 `-Nd`，逐项写五遍是噪声。
+    let mut since: Vec<(u32, Vec<&str>)> = Vec::new();
+    let mut denied: Vec<&str> = Vec::new();
+    for (key, scope) in [
+        ("notebooks", bounds.notebooks),
+        ("folders", bounds.folders),
+        ("documents", bounds.documents),
+        ("tasks", bounds.tasks),
+        ("task_lists", bounds.task_lists),
+    ] {
+        let text = match scope {
+            ReadScope::All => "all".to_string(),
+            ReadScope::Denied => {
+                denied.push(key);
+                "denied".to_string()
+            }
+            ReadScope::Since { days, .. } => {
+                match since.iter_mut().find(|(d, _)| *d == days) {
+                    Some((_, keys)) => keys.push(key),
+                    None => since.push((days, vec![key])),
+                }
+                format!("-{days}d")
+            }
+        };
+        range.insert(key.to_string(), Value::String(text));
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    for (days, keys) in &since {
+        parts.push(format!("{} 只覆盖最近 {} 天", keys.join("/"), days));
+    }
+    if !denied.is_empty() {
+        parts.push(format!(
+            "{} 完全不可见（票里没有这项读权限）",
+            denied.join("/")
+        ));
+    }
+    let note = format!(
+        "本票缩小了可见范围（窗口按调用时刻往前算）：{}。范围外的记录不会出现在结果里，\
+         也不代表不存在 —— 回答时请说「我能看到 N 条」，而不是「一共 N 条」。",
+        parts.join("；")
+    );
+
+    Some(json!({ "visible_range": Value::Object(range), "note": note }))
 }
 
 fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> Outcome {
@@ -1531,5 +1630,34 @@ mod tests {
         assert_eq!(parse_priority(Some("NORMAL")).unwrap(), Some(TaskPriority::Normal));
         assert_eq!(parse_priority(None).unwrap(), None);
         assert!(parse_priority(Some("超高")).is_err());
+    }
+
+    /// `meta.visible_range` 是「模型知不知道自己的视野被缩小」的唯一出口，
+    /// 两条边界都要钉住：
+    /// - 无约束时**一个字段都不加**（否则 CLI/MCP 的逐字节基线全废）；
+    /// - 有约束时**五个资源都点名**（只写受限的那几个，模型会以为其余的不可见）；
+    /// - 窗口写**相对形式**（`-30d`）而不是绝对时间：后者随调用时刻漂移，
+    ///   会把「逐字节相同」变成一条随时可能假红的契约。
+    #[test]
+    fn visible_meta_only_when_constrained() {
+        assert!(visible_meta(ReadBounds::default()).is_none(), "无票不该出现 meta");
+
+        let bounds = ReadBounds {
+            tasks: ReadScope::Since { floor: 1_764_000_000_000, days: 30 },
+            documents: ReadScope::Denied,
+            ..ReadBounds::default()
+        };
+        let m = visible_meta(bounds).expect("有约束就必须给 meta");
+        assert_eq!(m["visible_range"]["tasks"], json!("-30d"));
+        assert_eq!(m["visible_range"]["documents"], json!("denied"));
+        assert_eq!(m["visible_range"]["notebooks"], json!("all"));
+        assert_eq!(m["visible_range"]["folders"], json!("all"));
+        assert_eq!(m["visible_range"]["task_lists"], json!("all"));
+
+        let note = m["note"].as_str().unwrap();
+        assert!(note.contains("tasks 只覆盖最近 30 天"), "note={note}");
+        assert!(note.contains("documents 完全不可见"), "note={note}");
+        // 这句话是给模型照抄的：只给窗口、不给口径，等于还是让它自己猜
+        assert!(note.contains("我能看到"), "note={note}");
     }
 }

@@ -299,6 +299,27 @@ PY
   ALL_DOCS="$(run --json stats | jget "d['data']['documents']")"
   SCOPED_DOCS="$(t30 --json stats | jget "d['data']['documents']")"
   check "stats 也少算越界那篇（统计与可见集合同口径）" "1" "$((ALL_DOCS - SCOPED_DOCS))"
+
+  # meta.visible_range：约束真的生效时，必须让调用方（模型）知道「我只看到一部分」。
+  # 2026-11-30 的真实对话里，模型看到 3 条就答「你的待办有 3 条」——
+  # 退出码 0、JSON 合法、数据也没错，错在对世界的描述不完整。
+  check "带票的 ok 输出带 meta.visible_range（窗口是相对形式，不是时间戳）" "-30d" \
+    "$(t30 --json stats 2>/dev/null | jget "d['meta']['visible_range']['documents']")"
+  check "票没覆盖的资源写 denied（不是假装没有数据）" "denied" \
+    "$(t30 --json stats 2>/dev/null | jget "d['meta']['visible_range']['tasks']")"
+  check "meta.note 给出「我能看到 N 条」的口径" "yes" \
+    "$(t30 --json stats 2>/dev/null | jget "'yes' if '我能看到' in d['meta']['note'] else 'no'")"
+  # 这条是逐字节基线的前提：无票时一个字段都不许多，否则 CLI/MCP 的 74+65 条全要重写。
+  check "无票输出没有 meta" "absent" \
+    "$(run --json stats | jget "'absent' if 'meta' not in d else 'present'")"
+  # 错误路径同样带：一张只覆盖 task:read 的票跑 tasks 会以「（无清单）」失败，
+  # 真正的因是 task_lists 不可见 —— 不带 meta，这两件事是同一句话。
+  check "错误路径也带 meta（「无清单」能归因到 task_lists 不可见）" "denied" \
+    "$(
+      TL="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "task:read" --nonce n-no-list 2>/dev/null)"
+      "$CLI" --db "$DB" --pubkey "$PUB" --revocations "$REV" --ticket "$TL" --json tasks 2>/dev/null \
+        | jget "d['meta']['visible_range']['task_lists']"
+    )"
   # 同一张票去掉约束就该看得见 —— 证明「挡住的」是票，不是数据没了
   check "同一份库、无约束的票看得到它" "1" "$(
     TALL="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-all 2>/dev/null)"

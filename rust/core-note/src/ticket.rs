@@ -304,7 +304,12 @@ pub enum ReadScope {
     /// 覆盖，且没有时间边界。
     All,
     /// 覆盖，但只到 `created_at >= floor`（毫秒）。
-    Since(i64),
+    ///
+    /// `days` 是票上**写的**那个窗口（`-30d` 的 30），不是从 `floor` 反推的。
+    /// 保留它有实际用途：`floor` 随调用时刻漂移，任何「把约束讲给调用方听」的输出
+    /// 只要用绝对时间戳，两次调用的字节就不一样（2026-12-01 的 mcp 契约因此假红过一次，
+    /// 两次 CLI 调用跨了整分钟边界）。相对形式才是稳定的，也才是用户能听懂的说法。
+    Since { floor: i64, days: u32 },
 }
 
 impl Default for ReadScope {
@@ -319,7 +324,7 @@ impl ReadScope {
         match self {
             ReadScope::Denied => false,
             ReadScope::All => true,
-            ReadScope::Since(floor) => created_at >= *floor,
+            ReadScope::Since { floor, .. } => created_at >= *floor,
         }
     }
 
@@ -383,7 +388,13 @@ fn scope_for(caps: &[Capability], resource: Resource, now_millis: i64) -> ReadSc
     if !found {
         return ReadScope::Denied;
     }
-    ReadScope::Since(RelativeTime::days(max_days.unwrap_or(0)).cutoff_millis(now_millis))
+    // `found` 为真时 `max_days` 一定是 `Some`：只有 `Some(rel)` 分支会设置它，
+    // 而 `None` 分支直接 return 了。这里 unwrap 的前提就这两行，别再收窄。
+    let days = max_days.unwrap_or(0);
+    ReadScope::Since {
+        floor: RelativeTime::days(days).cutoff_millis(now_millis),
+        days,
+    }
 }
 
 // ---------------- 拒绝 ----------------
