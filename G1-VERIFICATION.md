@@ -504,7 +504,9 @@ adb -s <serial> shell input text "文本"              # 中文可能不行，�
 adb -s <serial> exec-out screencap -p > evidence/V05.png
 ```
 
-**判定拒绝文案的证据必须是 XML 里的 `text=` 原文**（不是截图里的字，也不是你自己复述的话），
+**判定拒绝文案的证据必须是 UI 树属性原文**（`content-desc` 或 `text`，以实际承载者为准；
+不是截图里的字，也不是你自己复述的话）。Flutter 把语义标签放在 `content-desc`，`text=` 通常恒空 ——
+那是 uiautomator 的固有表现，不是 App 的缺陷，取承载语义的那个属性即可（R07 实测如此，见 13 节）。
 存成 `evidence/V<ID>-reject.txt`，并把那一行的原文贴进 `result.json` 的 `detail`。
 
 期望原文（逐字）：
@@ -532,3 +534,17 @@ APK：沿用 R06 那份也可以（本轮不动代码），但 `apk.txt` 里的 
 开工时 `state.yaml` 写 `RUNNING`；卡住写 `QUESTION.md` + `BLOCKED`；做完写 `DONE` 后 push `test/g1-device`
 并停手等我裁决。提交信息前缀照 8.6：`test(g1): R07 <摘要>`。
 
+
+## 13. R07 裁决（2026-12-02 · 甲方）
+
+完整裁决在 `test/g1-device:g1-runs/R07/VERDICT.md`（提交 `1233f1e`）。要点：
+
+- **ACCEPTED，限界面层 11 条，基线 `ff31445`。** PASS 14 / FAIL 0 / NOT_RUN 3（V01–V03 由 R06 覆盖）。
+- **J2 关闭**：V05 显示「（3层）」、V09 显示「（4层）」，各 18 码点逐字相等；落盘核对 F4 / T4 均未入库。
+- **基线更正**：乙方 `RESULT.md` 写的 `fcb60d7` 晚于包构建约 9 小时，包里不可能有它。
+  APK 构建于 2026-11-28 06:54，那一刻 `feat/rust-core` 在 `ff31445`。
+- **12.3 措辞已按实测修订**（`text=` → UI 树属性原文），这条是判据写窄了，不是乙方的偏离。
+- **V15 口径定为 PASS**：启动不回写是有意的（只读打开不该动磁盘），判据是
+  「数据不丢 + 首次写操作正确落盘 v2 + 重启仍可读」。
+- **未闭环**：`ff31445` 之后 core 有 6 个改行为的提交（并发落盘 / fsync / id / 排序 / 残留 `.tmp` / 票化），
+  所以「最新代码在真机上跑过」仍不成立。G1 还差一轮**带票 APK** 的真机验证（R08）。
