@@ -1,6 +1,7 @@
 # G1 验证结果 · R07
 
-- 提交：`fcb60d7`（feat/rust-core，本轮未改任何代码）
+- 交付提交：`74a850e`（test/g1-device）
+- 被测源码基线：`fcb60d7`（feat/rust-core，本轮未改任何代码、未重出包）
 - 设备：24122RKC7C / Redmi miro / Android 17（API 37）/ arm64-v8a / serial `192.168.0.101:37325`
 - 真机确认：`ro.kernel.qemu` = 空 → `check-real-device.sh` 判「合格：arm64 物理设备」
 - APK：sha256 `96214e3d…b10cdb93`，155,501,837 B，构建于 2026-11-28 06:54
