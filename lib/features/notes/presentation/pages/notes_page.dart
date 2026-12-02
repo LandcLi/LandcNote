@@ -126,16 +126,17 @@ class _NotesPageState extends State<NotesPage> {
 
   Widget _buildNotebookList() {
     if (_notebooks.isEmpty) {
-      return const Center(
+      final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+      return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.folder_outlined, size: 64, color: Colors.grey),
-            SizedBox(height: 16),
-            Text('暂无笔记本', style: TextStyle(color: Colors.grey)),
-            SizedBox(height: 8),
+            Icon(Icons.folder_outlined, size: 64, color: muted.withValues(alpha: 0.5)),
+            const SizedBox(height: 16),
+            Text('暂无笔记本', style: TextStyle(color: muted)),
+            const SizedBox(height: 8),
             Text('点击右上角按钮创建新笔记本',
-                style: TextStyle(color: Colors.grey, fontSize: 12)),
+                style: TextStyle(color: muted, fontSize: 12)),
           ],
         ),
       );
@@ -144,11 +145,15 @@ class _NotesPageState extends State<NotesPage> {
     return ListView(
       children: [
         if (_recent.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
             child: Text(
               '最近文档',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.primary,
+              ),
             ),
           ),
           for (final doc in _recent)
@@ -157,7 +162,9 @@ class _NotesPageState extends State<NotesPage> {
               leading: Icon(
                 doc.isFavorite ? Icons.star : Icons.history,
                 size: 20,
-                color: doc.isFavorite ? Colors.amber : Colors.grey,
+                color: doc.isFavorite
+                    ? Theme.of(context).colorScheme.tertiary
+                    : null,
               ),
               title: Text(
                 doc.title.isEmpty ? '未命名笔记' : doc.title,
@@ -187,7 +194,7 @@ class _NotesPageState extends State<NotesPage> {
               height: 40,
               decoration: BoxDecoration(
                 color: _parseColor(notebook.color),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(Icons.folder_outlined, color: Colors.white),
             ),

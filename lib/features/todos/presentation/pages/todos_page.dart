@@ -108,7 +108,9 @@ class _TodosPageState extends State<TodosPage> {
                     ListTile(
                       leading: Icon(
                         list.isDefault ? Icons.star : Icons.list_alt_outlined,
-                        color: list.isDefault ? Colors.amber : null,
+                        color: list.isDefault
+                            ? Theme.of(context).colorScheme.tertiary
+                            : null,
                       ),
                       title: Text(list.name),
                       subtitle: list.isDefault ? const Text('默认清单') : null,
@@ -261,7 +263,7 @@ class _TodosPageState extends State<TodosPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+            child: Text('删除', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ],
       ),
@@ -464,17 +466,20 @@ class _TodosPageState extends State<TodosPage> {
                         ? Icons.check_circle_outline
                         : Icons.task_alt_outlined,
                     size: 64,
-                    color: Colors.grey,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
                   ),
                   const SizedBox(height: 16),
                   Text(
                     _filter == TaskFilter.completed ? '暂无已完成任务' : '暂无待办任务',
-                    style: const TextStyle(color: Colors.grey),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '点击右上角按钮创建新任务',
-                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ),
@@ -517,7 +522,7 @@ class _TodosPageState extends State<TodosPage> {
             task.title,
             style: TextStyle(
               decoration: task.isCompleted ? TextDecoration.lineThrough : null,
-              color: task.isCompleted ? Colors.grey : null,
+              color: task.isCompleted ? Theme.of(context).colorScheme.onSurfaceVariant : null,
             ),
           ),
           subtitle: list != null ? Text(list.name) : null,
@@ -539,15 +544,25 @@ class _TodosPageState extends State<TodosPage> {
         Dismissible(
           key: Key(task.id),
           background: Container(
-            color: Colors.red,
+            color: Theme.of(context).colorScheme.error,
             alignment: Alignment.centerRight,
             padding: const EdgeInsets.only(right: 16),
             child: const Icon(Icons.delete, color: Colors.white),
           ),
           direction: DismissDirection.endToStart,
           onDismissed: (_) => _deleteTask(task),
-          child: Padding(
+          child: Container(
             padding: EdgeInsets.only(left: indent),
+            decoration: depth > 0
+                ? BoxDecoration(
+                    border: Border(
+                      left: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                        width: 1,
+                      ),
+                    ),
+                  )
+                : null,
             child: ListTile(
               leading: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -575,7 +590,7 @@ class _TodosPageState extends State<TodosPage> {
                 style: TextStyle(
                   decoration:
                       task.isCompleted ? TextDecoration.lineThrough : null,
-                  color: task.isCompleted ? Colors.grey : null,
+                  color: task.isCompleted ? Theme.of(context).colorScheme.onSurfaceVariant : null,
                 ),
               ),
               subtitle: _buildSubtitle(task),
@@ -630,7 +645,7 @@ class _TodosPageState extends State<TodosPage> {
     return Text(
       parts.join(' · '),
       style: TextStyle(
-        color: task.isOverdue ? Colors.red : null,
+        color: task.isOverdue ? Theme.of(context).colorScheme.error : null,
         fontSize: 12,
       ),
       maxLines: 1,
@@ -649,15 +664,17 @@ class _TodosPageState extends State<TodosPage> {
   }
 
   Color _getPriorityColor(Priority priority) {
+    // 水墨丹青低饱和语义色，与桌面端 --danger/--warn/--info 对齐
+    final colors = Theme.of(context).colorScheme;
     switch (priority) {
       case Priority.high:
-        return Colors.red;
+        return colors.error;
       case Priority.medium:
-        return Colors.orange;
+        return colors.tertiary;
       case Priority.low:
-        return Colors.blue;
+        return colors.primary;
       case Priority.none:
-        return Colors.grey;
+        return colors.onSurfaceVariant;
     }
   }
 
@@ -748,7 +765,7 @@ class _TodosPageState extends State<TodosPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+            child: Text('删除', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ],
       ),

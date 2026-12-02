@@ -64,8 +64,10 @@ class _SettingsPageState extends State<SettingsPage> {
           const Divider(),
           _buildSectionHeader('数据管理'),
           ListTile(
-            leading: const Icon(Icons.delete_outline, color: Colors.red),
-            title: const Text('清除所有数据', style: TextStyle(color: Colors.red)),
+            leading: Icon(Icons.delete_outline,
+                color: Theme.of(context).colorScheme.error),
+            title: Text('清除所有数据',
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
             subtitle: const Text('删除所有笔记和任务数据'),
             onTap: () => _showClearDataDialog(),
           ),
@@ -80,8 +82,8 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Text(
         title,
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: Theme.of(context).primaryColor,
-              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w600,
             ),
       ),
     );
@@ -259,7 +261,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SnackBar(content: Text('数据已清除')),
               );
             },
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
             child: const Text('清除'),
           ),
         ],

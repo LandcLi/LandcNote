@@ -91,14 +91,15 @@ class _SearchPageState extends State<SearchPage> {
       return const Center(child: CircularProgressIndicator());
     }
 
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     if (_searchController.text.isEmpty) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.search, size: 64, color: Colors.grey),
-            SizedBox(height: 16),
-            Text('输入关键词搜索', style: TextStyle(color: Colors.grey)),
+            Icon(Icons.search, size: 64, color: muted.withValues(alpha: 0.5)),
+            const SizedBox(height: 16),
+            Text('输入关键词搜索', style: TextStyle(color: muted)),
           ],
         ),
       );
@@ -109,9 +110,9 @@ class _SearchPageState extends State<SearchPage> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.search_off, size: 64, color: Colors.grey),
+            Icon(Icons.search_off, size: 64, color: muted.withValues(alpha: 0.5)),
             const SizedBox(height: 16),
-            Text('未找到"${_searchController.text}"相关结果', style: const TextStyle(color: Colors.grey)),
+            Text('未找到"${_searchController.text}"相关结果', style: TextStyle(color: muted)),
           ],
         ),
       );
@@ -124,7 +125,9 @@ class _SearchPageState extends State<SearchPage> {
         return ListTile(
           leading: Icon(
             result.type == 'note' ? Icons.description : Icons.task,
-            color: result.type == 'note' ? Colors.blue : Colors.green,
+            color: result.type == 'note'
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).colorScheme.tertiary,
           ),
           title: Text(result.title),
           subtitle: result.preview != null

@@ -131,17 +131,18 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       padding: const EdgeInsets.all(8),
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
-        color: Colors.grey.shade200,
+        color: Theme.of(context).colorScheme.primaryContainer,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
-          const Icon(Icons.subdirectory_arrow_right, size: 20),
+          Icon(Icons.subdirectory_arrow_right,
+              size: 20, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               '子任务: ${parentTask.title}',
-              style: const TextStyle(color: Colors.grey),
+              style: TextStyle(color: Theme.of(context).colorScheme.onPrimaryContainer),
             ),
           ),
         ],
@@ -294,15 +295,17 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   Color _getPriorityColor(Priority priority) {
+    // 水墨丹青低饱和语义色，与桌面端 --danger/--warn/--info 对齐
+    final colors = Theme.of(context).colorScheme;
     switch (priority) {
       case Priority.high:
-        return Colors.red;
+        return colors.error;
       case Priority.medium:
-        return Colors.orange;
+        return colors.tertiary;
       case Priority.low:
-        return Colors.blue;
+        return colors.primary;
       case Priority.none:
-        return Colors.grey;
+        return colors.onSurfaceVariant;
     }
   }
 
@@ -408,7 +411,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('放弃退出', style: TextStyle(color: Colors.red)),
+            child: Text('放弃退出', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ],
       ),
@@ -440,7 +443,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+            child: Text('删除', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ],
       ),

@@ -6,20 +6,41 @@
   <title>LandcNote</title>
   <style>
     :root {
-      --bg: #f7f7f8;
-      --panel: #ffffff;
-      --line: #e6e6ea;
-      --text: #1c1c1e;
-      --muted: #7a7a80;
-      --accent: #2196f3;
-      --danger: #d32f2f;
-      --warn: #e8890c;
+      /* 水墨丹青 token —— 与 Flutter lib/app/theme/app_tokens.dart 同名同值 */
+      --bg: #FAFAF7;
+      --panel: #FFFFFF;
+      --line: #E4E4DE;
+      --text: #24262A;
+      --muted: #73756F;
+      --accent: #3F4548;
+      --accent-soft: #E8E8E3;
+      --danger: #B04A4A;
+      --favorite: #B8933A;
+      --success: #4A7C66;
+      --warn: #B07D3A;
+      --radius: 8px;
+      --radius-lg: 12px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #17191B;
+        --panel: #202326;
+        --line: #34383C;
+        --text: #E8E8E3;
+        --muted: #94968F;
+        --accent: #AEB6B8;
+        --accent-soft: #2A2F31;
+        --danger: #D97A7A;
+        --favorite: #D4B25A;
+        --success: #7FB39A;
+        --warn: #D4A25A;
+      }
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body {
       margin: 0;
-      font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font: 14px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
       background: var(--bg);
       color: var(--text);
       height: 100vh;
@@ -29,68 +50,79 @@
     }
     /* ---------- 顶栏 ---------- */
     #topbar {
-      height: 44px; flex: 0 0 44px; display: flex; align-items: center; gap: 16px;
-      padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+      height: 48px; flex: 0 0 48px; display: flex; align-items: center; gap: 16px;
+      padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line);
     }
-    #topbar .brand { font-weight: 600; letter-spacing: .3px; }
-    #topbar nav { display: flex; gap: 4px; }
+    #topbar .brand { font-weight: 600; letter-spacing: .3px; display: flex; align-items: center; gap: 8px; }
+    #topbar .brand::before {
+      content: ''; width: 16px; height: 16px; border-radius: 4px; background: var(--accent);
+    }
+    #topbar nav { display: flex; gap: 4px; align-self: stretch; }
     #topbar nav button {
-      border: none; background: transparent; padding: 6px 12px; border-radius: 6px;
-      color: var(--muted);
+      border: none; background: transparent; padding: 0 14px; border-radius: 0;
+      color: var(--muted); position: relative;
     }
-    #topbar nav button.on { background: #e8f2fd; color: var(--accent); font-weight: 600; }
+    #topbar nav button.on { color: var(--accent); font-weight: 600; }
+    #topbar nav button.on::after {
+      content: ''; position: absolute; left: 12px; right: 12px; bottom: 0;
+      height: 2px; background: var(--accent);
+    }
     #topbar .spacer { flex: 1; }
-    #topbar .conn { color: var(--muted); font-size: 12px; }
+    #topbar .conn { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+    #topbar .conn::before {
+      content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--success);
+    }
     /* ---------- 布局 ---------- */
-    #views { flex: 1; min-height: 0; position: relative; }
-    .view { display: grid; height: 100%; }
+    #views { flex: 1; min-height: 0; position: relative; padding: 12px; }
+    .view { display: grid; height: 100%; gap: 12px; }
     #view-notes { grid-template-columns: 220px 280px 1fr; }
     #view-tasks { grid-template-columns: 220px 1fr 320px; }
     .col {
-      background: var(--panel); border-right: 1px solid var(--line);
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg);
       overflow-y: auto; display: flex; flex-direction: column; min-width: 0;
     }
-    .col:last-child { border-right: none; }
+    .col:last-child { border-right: 1px solid var(--line); }
     .head {
-      padding: 12px 14px; font-weight: 600; border-bottom: 1px solid var(--line);
+      padding: 12px 16px; font-weight: 600; border-bottom: 1px solid var(--line);
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       position: sticky; top: 0; background: var(--panel); z-index: 1;
-      font-size: 13px; min-height: 44px;
+      font-size: 13px; min-height: 46px; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
     .head small { font-weight: 400; color: var(--muted); }
     button {
-      border: 1px solid var(--line); background: #fff; color: var(--text);
-      border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13px;
-      font-family: inherit;
+      border: 1px solid var(--line); background: var(--panel); color: var(--text);
+      border-radius: var(--radius); padding: 5px 11px; cursor: pointer; font-size: 13px;
+      font-family: inherit; transition: border-color .15s, color .15s;
     }
     button:hover { border-color: var(--accent); color: var(--accent); }
-    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    button.primary:hover { opacity: .9; color: #fff; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+    button.primary:hover { opacity: .88; color: var(--bg); }
     button.ghost { border-color: transparent; color: var(--muted); padding: 2px 6px; }
     button.ghost:hover { color: var(--accent); border-color: var(--line); }
     button:disabled { opacity: .4; cursor: not-allowed; }
     .item {
-      padding: 9px 14px; cursor: pointer; border-bottom: 1px solid #f2f2f4;
-      display: flex; flex-direction: column; gap: 2px;
+      padding: 10px 16px 10px 14px; cursor: pointer; border-bottom: 1px solid var(--line);
+      display: flex; flex-direction: column; gap: 3px; border-left: 3px solid transparent;
     }
-    .item:hover { background: #f4f9ff; }
-    .item.active { background: #e8f2fd; }
+    .item:hover { background: var(--accent-soft); }
+    .item.active { background: var(--accent-soft); border-left-color: var(--accent); }
     .item .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item.active .t { color: var(--accent); font-weight: 600; }
     .item .s { color: var(--muted); font-size: 12px; }
     .item .row { display: flex; align-items: center; gap: 6px; }
     .item .row .t { flex: 1; }
-    .empty { padding: 36px 18px; color: var(--muted); text-align: center; }
-    .status { padding: 8px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; margin-top: auto; }
+    .empty { padding: 36px 18px; color: var(--muted); text-align: center; line-height: 1.7; }
+    .status { padding: 9px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; margin-top: auto; }
     .toolbar { display: flex; gap: 6px; align-items: center; }
     input.search, input.text {
-      padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
-      outline: none; font: inherit; background: #fff; color: var(--text);
+      padding: 7px 11px; border: 1px solid var(--line); border-radius: var(--radius);
+      outline: none; font: inherit; background: var(--panel); color: var(--text);
     }
-    input.search { margin: 10px 14px; }
+    input.search { margin: 12px 14px; }
     input.search:focus, input.text:focus, select:focus, textarea:focus { border-color: var(--accent); }
     /* ---------- 笔记视图 ---------- */
     #editor { display: flex; flex-direction: column; }
-    #title { border: none; outline: none; font-size: 20px; font-weight: 600; padding: 18px 24px 6px; background: transparent; color: var(--text); }
+    #title { border: none; outline: none; font-size: 20px; font-weight: 600; padding: 20px 24px 8px; background: transparent; color: var(--text); }
     #content {
       flex: 1; border: none; outline: none; resize: none; padding: 4px 24px 24px;
       font: inherit; line-height: 1.7; background: transparent; color: var(--text);
@@ -99,42 +131,54 @@
     .newtask { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
     .newtask input { flex: 1; }
     .task-row {
-      display: flex; align-items: center; gap: 8px; padding: 7px 14px;
-      border-bottom: 1px solid #f6f6f8; cursor: pointer;
+      display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+      border-bottom: 1px solid var(--line); cursor: pointer;
+      border-left: 3px solid transparent; position: relative;
     }
-    .task-row:hover { background: #f4f9ff; }
-    .task-row.sel { background: #e8f2fd; }
-    .task-row input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; flex: 0 0 auto; }
-    .task-row .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .task-row:not(.root)::before {
+      content: ''; position: absolute; left: calc(6px + var(--depth, 0) * 18px);
+      top: 0; bottom: 0; border-left: 1px solid var(--line);
+    }
+    .task-row:hover { background: var(--accent-soft); }
+    .task-row.sel { background: var(--accent-soft); border-left-color: var(--accent); }
+    .task-row input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; flex: 0 0 auto; position: relative; z-index: 1; accent-color: var(--accent); }
+    .task-row .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; z-index: 1; }
     .task-row .t.done { text-decoration: line-through; color: var(--muted); }
-    .task-row .acts { display: flex; gap: 2px; opacity: 0; }
-    .task-row:hover .acts { opacity: 1; }
-    .tag { font-size: 11px; padding: 0 5px; border-radius: 3px; border: 1px solid currentColor; flex: 0 0 auto; }
+    .task-row .acts { display: flex; gap: 2px; opacity: 0; position: relative; z-index: 1; }
+    .task-row:hover .acts, .task-row.sel .acts { opacity: 1; }
+    .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid currentColor; flex: 0 0 auto; position: relative; z-index: 1; }
     .tag.high { color: var(--warn); }
     .tag.urgent { color: var(--danger); }
     .tag.low { color: var(--muted); }
-    .due { font-size: 12px; color: var(--muted); flex: 0 0 auto; }
+    .due { font-size: 12px; color: var(--muted); flex: 0 0 auto; position: relative; z-index: 1; }
     .due.over { color: var(--danger); }
-    .meta { padding: 10px 14px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
-    .detail { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
+    .meta { padding: 10px 16px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
+    .detail { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
     .field label { font-size: 12px; color: var(--muted); }
     .field input, .field select, .field textarea {
-      padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
-      font: inherit; outline: none; width: 100%; background: #fff; color: var(--text);
+      padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius);
+      font: inherit; outline: none; width: 100%; background: var(--panel); color: var(--text);
     }
     .field textarea { resize: vertical; min-height: 80px; }
     .field .inline { display: flex; align-items: center; gap: 8px; }
     .detail .actions { display: flex; gap: 8px; margin-top: 4px; }
     /* ---------- 提示条 ---------- */
+    /* 文案由 call() 原样传入,此处只换容器外观,不做任何包装或改写 */
     #toast {
-      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
-      background: #26262b; color: #fff; padding: 8px 16px; border-radius: 8px;
-      font-size: 13px; max-width: 70vw; opacity: 0; pointer-events: none;
-      transition: opacity .18s; z-index: 9;
+      position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+      background: var(--text); color: var(--bg); padding: 10px 18px 10px 14px;
+      border-radius: var(--radius-lg); font-size: 13px; max-width: 70vw;
+      opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 9;
+      display: flex; align-items: center; gap: 8px;
     }
     #toast.show { opacity: 1; }
-    #toast.err { background: var(--danger); }
+    #toast.err { background: var(--danger); color: #FFFFFF; }
+    #toast.err::before {
+      content: '!'; display: inline-flex; align-items: center; justify-content: center;
+      width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%;
+      font-size: 11px; flex: 0 0 auto;
+    }
   </style>
 </head>
 <body>
@@ -492,7 +536,10 @@
 
     function taskRow(t, depth) {
       const el = document.createElement('div');
-      el.className = 'task-row' + (t.id === state.selectedId ? ' sel' : '');
+      el.className = 'task-row'
+        + (depth === 1 ? ' root' : '')
+        + (t.id === state.selectedId ? ' sel' : '');
+      el.style.setProperty('--depth', String(depth - 1));
       el.style.paddingLeft = `${10 + (depth - 1) * 18}px`;
       const p = t.priority;
       const tag = p === 'Urgent' ? '<span class="tag urgent">紧急</span>'

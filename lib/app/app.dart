@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:landc_note/app/theme/app_tokens.dart';
 import 'package:landc_note/features/notes/presentation/pages/notes_page.dart';
 import 'package:landc_note/features/todos/presentation/pages/todos_page.dart';
 import 'package:landc_note/features/settings/presentation/pages/settings_page.dart';
@@ -26,10 +27,11 @@ class LandcNoteApp extends StatelessWidget {
         Locale('en', 'US'),
       ],
       locale: const Locale('zh', 'CN'),
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-        useMaterial3: true,
-      ),
+      // 水墨丹青主题：浅深两套 token 同源（见 lib/app/theme/app_tokens.dart），
+      // 与桌面端 :root 同名同值；深色跟随系统。
+      theme: AppTokens.theme(Brightness.light),
+      darkTheme: AppTokens.theme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: const MainPage(),
     );
   }

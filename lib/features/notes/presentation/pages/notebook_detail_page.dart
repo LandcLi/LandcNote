@@ -158,16 +158,17 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
     final items = _buildItemsList(null, 0);
 
     if (items.isEmpty) {
+      final muted = Theme.of(context).colorScheme.onSurfaceVariant;
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.note_add_outlined, size: 64, color: Colors.grey),
+            Icon(Icons.note_add_outlined, size: 64, color: muted.withValues(alpha: 0.5)),
             const SizedBox(height: 16),
-            const Text('暂无内容', style: TextStyle(color: Colors.grey)),
+            Text('暂无内容', style: TextStyle(color: muted)),
             const SizedBox(height: 8),
-            const Text('点击右上角菜单创建笔记或分组',
-                style: TextStyle(color: Colors.grey, fontSize: 12)),
+            Text('点击右上角菜单创建笔记或分组',
+                style: TextStyle(color: muted, fontSize: 12)),
           ],
         ),
       );
@@ -217,8 +218,18 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
 
     if (item.isFolder) {
       final folder = item.folder!;
-      return Padding(
+      return Container(
         padding: EdgeInsets.only(left: indent),
+        decoration: item.depth > 0
+            ? BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                    width: 1,
+                  ),
+                ),
+              )
+            : null,
         child: ListTile(
           leading: Row(
             mainAxisSize: MainAxisSize.min,
@@ -229,7 +240,7 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
               ),
               Icon(
                 item.isExpanded ? Icons.folder_open : Icons.folder_outlined,
-                color: Colors.amber,
+                color: Theme.of(context).colorScheme.tertiary,
               ),
             ],
           ),
@@ -254,17 +265,30 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
     } else {
       final doc = item.document!;
       final isHighlighted = doc.id == widget.highlightDocumentId;
-      return Padding(
+      return Container(
         padding: EdgeInsets.only(left: indent),
+        decoration: item.depth > 0
+            ? BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                    width: 1,
+                  ),
+                ),
+              )
+            : null,
         child: ListTile(
           leading: Icon(
             doc.isFavorite ? Icons.star : Icons.description_outlined,
-            color: doc.isFavorite ? Colors.amber : null,
+            color: doc.isFavorite ? Theme.of(context).colorScheme.tertiary : null,
           ),
           title: Text(
             doc.title,
             style: isHighlighted
-                ? const TextStyle(fontWeight: FontWeight.bold)
+                ? TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.primary,
+                  )
                 : null,
           ),
           trailing: PopupMenuButton<String>(
