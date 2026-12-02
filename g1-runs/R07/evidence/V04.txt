@@ -1,0 +1,21 @@
+== V04 新建笔记，标题自动取正文首行（真机）==
+
+操作：笔记页 → 右上「+」→ 新建笔记本 NB1 → 进 NB1 → 菜单「新建笔记」
+      → 点正文输入区 → 输入三行（标题框一个字都没填）：
+        V04 draft title line
+        second line with zebrafish
+        third line end
+      → 返回（自动保存）
+命令序列：tmp_docs/r07_v04_a.txt / _b.txt / _c.txt
+
+落盘（json/after-V04.json，documents[0]）：
+  title   = "V04 draft title line"
+  content = [{"insert":"V04 draft title line\nsecond line with zebrafish\nthird line end\n"}]
+  notebook_id = NB1；folder_id = null；is_favorite = false
+
+判据：
+  标题自动取正文首行 —— 成立（标题框为空，title 就是第一行原文）
+  正文完整、无吞字 —— 成立（三行都在 content 里，末行结尾的 \n 也在）
+  截图：evidence/V04-list.png（列表里以首行为标题显示）
+
+补充：这一步刻意没走「标题框打一个字再删掉」的绕过路径，标题框自始至终为空。

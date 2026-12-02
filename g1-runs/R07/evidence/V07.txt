@@ -1,0 +1,14 @@
+== V07 搜索命中与片段（真机 UI 树原文） ==
+
+操作：笔记页 → 右上角放大镜 → 输入 zebrafish（该词只出现在正文第二行，标题里没有）
+命令序列：tmp_docs/r07_v07_b.txt
+
+命中的结果行（content-desc 原文，&#10; 已还原为换行）：
+  V04 draft title line
+  NB1 · V04 draft title line second line with zebrafish th...
+
+说明：
+- 标题行是「V04 draft title line」，命中词在正文第二行，说明搜索走的是 core 的
+  search（标题+正文），不是只过滤标题。
+- 片段给了上下文（命中词前后都有字），不是只把关键词扔出来。
+- 片段不是把命中词放正中（开头是正文首行），这是已知的 P3 观察 O3，不影响本判据。

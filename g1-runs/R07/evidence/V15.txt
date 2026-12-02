@@ -1,0 +1,30 @@
+== V15 v1 库升级（真机）==
+
+输入：json/v1-input.json —— 一份真正的 v1 文件（顶层没有 task_lists，任务没有 list_id / completed_at / reminder_at），
+      内容照 rust/core-note/src/tests/v1_upgrade.rs 的 V1_JSON 形状构造：
+      1 个笔记本「默认笔记本」、1 个分组「旧分组」、1 篇笔记「旧笔记」、1 条任务「旧任务」。
+
+步骤：
+  1) adb push v1-input.json → run-as cp 成 files/landc_note.json（同时删掉 .bak）
+  2) am force-stop → am start -W → Status: ok, LaunchState: COLD, TotalTime: 853，进程存活
+  3) 界面检查：笔记页出现「旧笔记 / 第一行」，待办页出现「旧任务」—— 数据一条不少
+  4) 取落盘 → schema_version 仍是 1、task_lists 为空 —— **启动本身不写盘**
+  5) 在界面上勾选「旧任务」一次（一次写操作）→ 再取落盘
+
+  第 5 步之后（json/v2-output.json）：
+    schema_version = 2
+    task_lists     = [("default","默认列表",is_default=true)]
+    tasks          = [("旧任务", list_id="default", done=true, completed_at=1796213128307)]
+    documents      = [("旧笔记", folder_id="fd_1")]   ← 分组归属没丢
+    folders        = ["旧分组"]
+
+判据：能启动 —— 成立（COLD 启动 853ms，无崩溃、无解析失败）
+      数据迁移到 v2 —— 成立（第一次写入后落盘即 v2，task_lists 与 list_id 都补齐）
+      原有内容不丢 —— 成立（笔记本/分组/笔记/任务全在，folder_id 仍指向 fd_1）
+      第一次写入不炸 —— 成立（这正是 v1_upgrade.rs 里那条曾经静默失败的路径）
+
+【要请甲方裁决的一点】（不是 FAIL，是口径问题）
+  v1→v2 的升级只在**内存**里完成，启动时不回写；必须在界面上做一次写操作，
+  schema_version 才会变成 2。实测第 4 步的落盘仍是 1。
+  如果要求「启动即落盘升版」，那是另一条改动（与 N7 那次「首开建库」同类），
+  本轮不改代码，只把事实写清楚。

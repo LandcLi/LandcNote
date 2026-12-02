@@ -1,0 +1,14 @@
+== 设备 ==
+model:       24122RKC7C (Redmi miro)
+android:     17 (API 37)
+abi:         arm64-v8a
+serial:      192.168.0.101:37325（无线调试；端口每次重连都会变）
+fingerprint: Redmi/miro/miro:17/CP2A.260605.016/OS4.0.3.0.XOMCNXM:user/release-keys
+is_emulator: false（ro.kernel.qemu 为空）
+
+== 连接备注 ==
+- 无线调试的「配对端口」与「连接端口」不是一个，必须先 adb pair 再 adb connect。
+- 这台机器的 adb server 会在命令间隙退出；每条真机命令都要先 connect，
+  或者把 connect 和实际操作写在同一条 shell 里。
+- 熄屏与「已连接到无线调试」横幅都会吃掉 tap：脚本里先 svc power stayon true，
+  再等 5 秒让横幅消失。

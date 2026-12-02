@@ -1,0 +1,14 @@
+== V06 收藏笔记 + 最近文档（真机）==
+
+操作：进 NB1 → 笔记行右侧「显示菜单」→「收藏」→ 返回首页看「最近文档」
+命令序列：tmp_docs/r07_v06_c.txt / _d.txt
+
+落盘（json/after-V06.json）：documents[0].is_favorite = true
+
+首页 UI 树（evidence/V06-recent.xml）：
+  content-desc="最近文档"
+  content-desc="V04 draft title line\n..."（收藏的那篇出现在最近文档里）
+截图：evidence/V06-recent.png
+
+判据：收藏状态生效 —— 成立（is_favorite=true 落盘）
+      最近文档列表出现该笔记 —— 成立

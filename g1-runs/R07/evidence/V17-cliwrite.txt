@@ -1,0 +1,18 @@
+== V17：CLI → 手机 ==
+$ note-cli --db json/17-cli-written.json task "来自 CLI 的任务 2005"
+已创建任务：tk_1796212827144_12  来自 CLI 的任务 2005
+
+$ note-cli --db json/17-cli-written.json tasks
+默认列表（默认）
+  未完成 1 项
+  [ ] 来自 CLI 的任务 2005
+
+L1
+  未完成 3 项
+  [ ] T1
+    [ ] T2  !高
+      [ ] T3  截止 2026-11-28 00:00（已逾期）
+
+
+$ sha256sum json/17-cli-written.json
+16cf45c223c0a767ea00e6770b1bb02e6174878080807329fffd44af34cee6ac *g1-runs/R07/json/17-cli-written.json

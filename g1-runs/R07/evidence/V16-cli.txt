@@ -1,0 +1,22 @@
+== V16：手机 → CLI（完全不经过 Flutter 的另一进程）==
+$ sha256sum json/16-phone-written.json
+fae8eb34c1f4bf579c7a38856b8f6e009fd36a9eb782120e2aeae2144fb08896 *g1-runs/R07/json/16-phone-written.json
+
+$ note-cli --db json/16-phone-written.json lists
+* 默认列表（顶层 0 项）
+  L1（顶层 1 项）
+
+$ note-cli --db json/16-phone-written.json tasks
+默认列表（默认）
+  未完成 0 项
+  （空）
+
+L1
+  未完成 3 项
+  [ ] T1
+    [ ] T2  !高
+      [ ] T3  截止 2026-11-28 00:00（已逾期）
+
+
+$ note-cli --db json/16-phone-written.json docs
+未知命令：docs

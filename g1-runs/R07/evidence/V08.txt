@@ -1,0 +1,20 @@
+== V08 新建清单 → 任务 → 子任务，任务树层级正确（真机）==
+
+操作：待办 → 顶部「任务清单」→ 新建清单 L1 → 关闭 → 下拉切到 L1
+      → 右上「+」新建任务 T1 → 保存
+      → T1 行菜单「添加子任务」→ 输入 T2 → 保存
+      → 展开 T1 → T2 行菜单「添加子任务」→ 输入 T3 → 保存
+命令序列：tmp_docs/r07_tasks.py v08 / v08b（UI 树存证 evidence/V08-tree.xml）
+
+落盘（json/after-V08.json）：
+  task_lists: default(默认列表), tl_1796140702985_7(L1)
+  tasks:
+    T1  parent=-   list=L1
+    T2  parent=T1  list=L1
+    T3  parent=T2  list=L1
+  三条的 list_id 全部等于 L1 的 id —— 子任务跟随父任务所在清单。
+
+UI：evidence/V08-tree.png 里树形缩进为 T1 / 缩进 T2 / 再缩进 T3，
+    折叠箭头只在有子任务的行出现。
+
+判据：清单、任务、子任务都能建立；任务树正确显示层级 —— 成立

@@ -1,0 +1,114 @@
+{
+  "round": "R07",
+  "commit": "fcb60d7",
+  "apk_sha256": "96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93",
+  "built_at": "2026-11-28T06:54:46+08:00",
+  "device": {
+    "model": "24122RKC7C (Redmi miro)",
+    "android": "17 (API 37)",
+    "abi": "arm64-v8a",
+    "serial": "192.168.0.101:37325",
+    "fingerprint": "Redmi/miro/miro:17/CP2A.260605.016/OS4.0.3.0.XOMCNXM:user/release-keys",
+    "is_emulator": false
+  },
+  "env": {
+    "flutter": "3.41.4 (stable)",
+    "dart": "3.11.1",
+    "rustc": "1.94.0",
+    "ndk": "28.2.13676358"
+  },
+  "cases": {
+    "V01": {
+      "status": "NOT_RUN",
+      "evidence": "",
+      "note": "R06 已 ACCEPTED，12.2 范围不含；本轮不重跑"
+    },
+    "V02": {
+      "status": "NOT_RUN",
+      "evidence": "",
+      "note": "R06 已 ACCEPTED，12.2 范围不含；本轮不重跑"
+    },
+    "V03": {
+      "status": "NOT_RUN",
+      "evidence": "",
+      "note": "R06 已 ACCEPTED，12.2 范围不含；本轮不重跑"
+    },
+    "V04": {
+      "status": "PASS",
+      "evidence": "evidence/V04.txt + json/after-V04.json",
+      "note": "标题框全程为空，title=正文首行原文；三行正文无吞字"
+    },
+    "V05": {
+      "status": "PASS",
+      "evidence": "evidence/V05-reject.txt + V05-reject.xml + V05.png",
+      "note": "第4层文件夹被拒，UI 原文「参数错误：已达到最大层级限制（3层）」18 码点逐字相等；库中仍 3 层"
+    },
+    "V06": {
+      "status": "PASS",
+      "evidence": "evidence/V06.txt + json/after-V06.json + V06-recent.png",
+      "note": "is_favorite=true；首页「最近文档」出现该笔记"
+    },
+    "V07": {
+      "status": "PASS",
+      "evidence": "evidence/V07.txt + V07-search.png",
+      "note": "搜 zebrafish（只在正文第二行）命中，片段带上下文"
+    },
+    "V08": {
+      "status": "PASS",
+      "evidence": "evidence/V08.txt + V08-tree.xml + json/after-V08.json",
+      "note": "L1 下 T1→T2→T3 三级，三条 list_id 均为 L1"
+    },
+    "V09": {
+      "status": "PASS",
+      "evidence": "evidence/V09-reject.txt + V09-reject.xml + V09.png",
+      "note": "第4层任务被拒，UI 原文「参数错误：已达到最大层级限制（4层）」18 码点逐字相等；T4 未入库"
+    },
+    "V10": {
+      "status": "PASS",
+      "evidence": "json/after-V10-done.json + after-V10-undone.json",
+      "note": "勾选 T1 后 completed_at=1796211878559；取消 T3 后 T1.completed_at 清空为 null、done=false"
+    },
+    "V11": {
+      "status": "PASS",
+      "evidence": "evidence/V11.txt + json/after-V11.json + V11.png",
+      "note": "删 L1 后 T1/T2/T3（含两级子任务）全部消失；默认列表、文件夹、笔记不受影响"
+    },
+    "V12": {
+      "status": "PASS",
+      "evidence": "evidence/V12.txt + json/after-V12-*.json",
+      "note": "低→Low、中→Normal、高→High；手工改 Urgent 后界面显示「高」，落盘仍 Urgent"
+    },
+    "V13": {
+      "status": "PASS",
+      "evidence": "evidence/V13.txt + json/after-V13.json + V13.png",
+      "note": "due_at=1795795200000 即 2026-11-28 00:00+08:00；列表显示「已过期 11/28」且为红色"
+    },
+    "V14": {
+      "status": "PASS",
+      "evidence": "evidence/V14.txt + json/after-V14.json",
+      "note": "附验（R06 已 ACCEPTED）：force-stop 后 COLD 启动 812ms，落盘 sha256 前后完全一致"
+    },
+    "V15": {
+      "status": "PASS",
+      "evidence": "evidence/V15.txt + json/v1-input.json + json/v2-output.json",
+      "note": "v1 文件能启动、数据全在；首次写操作之后落盘即 v2（task_lists/list_id 补齐）。启动本身不回写，口径见 RESULT.md「给甲方的判断依据」"
+    },
+    "V16": {
+      "status": "PASS",
+      "evidence": "evidence/V16-cli.txt + json/16-phone-written.json",
+      "note": "附验：CLI 读出 L1 的 T1/T2/T3 树、优先级、截止与逾期，不经过 Flutter"
+    },
+    "V17": {
+      "status": "PASS",
+      "evidence": "evidence/V17-ui.txt + V17.png + json/17-cli-written.json + json/18-pushed-back.json",
+      "note": "附验：CLI 建任务后推回、重启 App，界面「默认列表」首条即该任务；推回文件重启后字节未变"
+    }
+  },
+  "summary": {
+    "pass": 14,
+    "fail": 0,
+    "not_run": 3,
+    "blocked": 0
+  },
+  "self_verdict": "G1_NOT_CLOSED"
+}

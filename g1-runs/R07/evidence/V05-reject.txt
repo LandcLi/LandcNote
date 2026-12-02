@@ -1,0 +1,15 @@
+== V05 文件夹第 4 层被拒（真机 UI 树原文） ==
+
+操作：NB1 → F1 →（行内菜单）新建子分组 → F2 →（行内菜单）新建子分组 → F3
+      →（行内菜单）新建子分组 → 输入 F4 → 点「创建」
+命令序列：tmp_docs/r07_v05_j.txt（taprow 只点 clickable 节点，避免点到同名标题）
+
+UI 树里的原文（evidence/V05-reject.xml，uiautomator dump）：
+  content-desc="参数错误：已达到最大层级限制（3层）"
+
+期望原文：参数错误：已达到最大层级限制（3层）
+逐字比对：len(got)=18 len(exp)=18 相等=True
+码点：0x53c2 0x6570 0x9519 0x8bef 0xff1a 0x5df2 0x8fbe 0x5230 0x6700 0x5927 0x5c42 0x7ea7 0x9650 0x5236 0xff08 0x33 0x5c42 0xff09
+
+落盘核对（json/after-V05.json）：folders 仍为 3，且深度为 F1(0)→F2(1)→F3(2)，
+F4 没有出现在库里 —— 拒绝发生在 core，不是 UI 自己藏了一手。

@@ -1,0 +1,20 @@
+== V14 force-stop 后重启，数据仍在（真机）==
+
+命令（同一 shell 会话内执行，避免 adb server 掉线）：
+  adb exec-out "run-as forever.landc.landcnote cat files/landc_note.json" > json/after-V14-before.json
+  adb shell am force-stop forever.landc.landcnote
+  adb shell "pidof forever.landc.landcnote || echo '(进程已退出)'"   → (进程已退出)
+  adb shell am start -W -n forever.landc.landcnote/.MainActivity
+    Status: ok   LaunchState: COLD   TotalTime: 812
+  adb exec-out "run-as ... cat files/landc_note.json" > json/after-V14.json
+
+比对：
+  before fae8eb34c1f4bf579c7a38856b8f6e009fd36a9eb782120e2aeae2144fb08896
+  after  fae8eb34c1f4bf579c7a38856b8f6e009fd36a9eb782120e2aeae2144fb08896
+  → 字节完全一致
+
+结构：notebooks=2 folders=3 documents=1 task_lists=2 tasks=3
+  tasks: T1/T2/T3（均未完成，T3 带 2026-11-28 逾期截止）
+  documents: V04 draft title line（已收藏）
+
+判据：之前建的笔记、清单、任务全部还在 —— 成立（进程真被 kill，LaunchState=COLD）

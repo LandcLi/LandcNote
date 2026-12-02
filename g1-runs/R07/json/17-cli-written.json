@@ -1,0 +1,153 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796139436092,
+      "updated_at": 1796139436092
+    },
+    {
+      "id": "nb_1796139547339_1",
+      "name": "NB1",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 1,
+      "is_expanded": true,
+      "created_at": 1796139547339,
+      "updated_at": 1796139547339
+    }
+  ],
+  "folders": [
+    {
+      "id": "fd_1796139926620_3",
+      "notebook_id": "nb_1796139547339_1",
+      "name": "F1",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796139926620,
+      "updated_at": 1796139926620
+    },
+    {
+      "id": "fd_1796140113496_5",
+      "notebook_id": "nb_1796139547339_1",
+      "name": "F2",
+      "parent_id": "fd_1796139926620_3",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796140113496,
+      "updated_at": 1796140113496
+    },
+    {
+      "id": "fd_1796140156799_6",
+      "notebook_id": "nb_1796139547339_1",
+      "name": "F3",
+      "parent_id": "fd_1796140113496_5",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796140156799,
+      "updated_at": 1796140156799
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc_1796139847525_2",
+      "notebook_id": "nb_1796139547339_1",
+      "folder_id": null,
+      "title": "V04 draft title line",
+      "content": "[{\"insert\":\"V04 draft title line\\nsecond line with zebrafish\\nthird line end\\n\"}]",
+      "is_favorite": true,
+      "sort_order": 0,
+      "created_at": 1796139847525,
+      "updated_at": 1796140318280
+    }
+  ],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1796139436092,
+      "updated_at": 1796139436092
+    },
+    {
+      "id": "tl_1796140702985_7",
+      "name": "L1",
+      "color": "#4CAF50",
+      "sort_order": 1,
+      "is_default": false,
+      "created_at": 1796140702985,
+      "updated_at": 1796140702985
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_1796140850708_8",
+      "list_id": "tl_1796140702985_7",
+      "title": "T1",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1796140850708,
+      "updated_at": 1796211887197
+    },
+    {
+      "id": "tk_1796141239998_10",
+      "list_id": "tl_1796140702985_7",
+      "title": "T2",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "High",
+      "due_at": null,
+      "parent_id": "tk_1796140850708_8",
+      "sort_order": 0,
+      "created_at": 1796141239998,
+      "updated_at": 1796212348619
+    },
+    {
+      "id": "tk_1796141442718_11",
+      "list_id": "tl_1796140702985_7",
+      "title": "T3",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": 1795795200000,
+      "parent_id": "tk_1796141239998_10",
+      "sort_order": 0,
+      "created_at": 1796141442718,
+      "updated_at": 1796212609057
+    },
+    {
+      "id": "tk_1796212827144_12",
+      "list_id": "default",
+      "title": "来自 CLI 的任务 2005",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "Normal",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1796212827144,
+      "updated_at": 1796212827144
+    }
+  ],
+  "next_seq": 12
+}

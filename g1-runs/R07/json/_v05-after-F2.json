@@ -1,0 +1,73 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796139436092,
+      "updated_at": 1796139436092
+    },
+    {
+      "id": "nb_1796139547339_1",
+      "name": "NB1",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 1,
+      "is_expanded": true,
+      "created_at": 1796139547339,
+      "updated_at": 1796139547339
+    }
+  ],
+  "folders": [
+    {
+      "id": "fd_1796139926620_3",
+      "notebook_id": "nb_1796139547339_1",
+      "name": "F1",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796139926620,
+      "updated_at": 1796139926620
+    },
+    {
+      "id": "fd_1796139972384_4",
+      "notebook_id": "nb_1796139547339_1",
+      "name": "F2",
+      "parent_id": null,
+      "sort_order": 1,
+      "is_expanded": true,
+      "created_at": 1796139972384,
+      "updated_at": 1796139972384
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc_1796139847525_2",
+      "notebook_id": "nb_1796139547339_1",
+      "folder_id": null,
+      "title": "V04 draft title line",
+      "content": "[{\"insert\":\"V04 draft title line\\nsecond line with zebrafish\\nthird line end\\n\"}]",
+      "is_favorite": false,
+      "sort_order": 0,
+      "created_at": 1796139847525,
+      "updated_at": 1796139847525
+    }
+  ],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1796139436092,
+      "updated_at": 1796139436092
+    }
+  ],
+  "tasks": [],
+  "next_seq": 4
+}

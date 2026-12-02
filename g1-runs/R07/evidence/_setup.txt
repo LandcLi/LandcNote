@@ -1,0 +1,20 @@
+== R07 开工环境（2026-12-01 23:3x）==
+
+1) 卸载重装（避免上一轮遗留的库造成假起点）
+   adb uninstall forever.landc.landcnote
+   adb exec-out run-as forever.landc.landcnote ls -l files/   → run-as: unknown package（目录随包删除）
+   adb install -r build/app/outputs/flutter-apk/app-debug.apk → Success
+
+2) 冷启动后首开建库（这是 R06 那条 N7 修复在真机上的复现）
+   json/00-bootstrap.json：
+     schema_version = 2
+     notebooks = ["默认笔记本"]，task_lists = ["默认列表"]
+     documents = 0，tasks = 0
+   快照时间 2026-12-01 23:37:27，与装包后首次启动一致。
+
+3) 本轮所有 UI 操作都在这个空库上从零造数据，没有写任何落盘 JSON
+   来伪造界面状态（V12 的 Urgent、V15 的 v1 文件是判据本身要求的手工构造，
+   且都写明了是手工构造）。
+
+4) 当前包路径
+   package:/data/app/~~RxKcd4vZIt3BggLaWUuXKg==/forever.landc.landcnote-vPFov2dNrDr9NbU7zByH2w==/base.apk

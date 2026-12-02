@@ -1,0 +1,27 @@
+== V12 优先级映射（真机 UI + 落盘）==
+
+路径：待办 → 清单 L1 → 展开 T1 → 打开 T2 详情 → 点「优先级」行 → 选择器选档 → 点右上角保存
+命令序列：tmp_docs/r07_v12.py（Urgent 阶段）+ r07_v12b.py（显示阶段）+ r07_v12c.py（落盘阶段）
+
+【阶段一】低 / 中 / 高（选完必须点保存，_isEditing 时保存图标在右上角且无 content-desc）
+  选「低」→ 详情行 优先级:低   json.priority = "Low"      evidence/_v12-low-saved.png
+  选「中」→ 详情行 优先级:中   json.priority = "Normal"   evidence/_v12-medium-saved.png
+  选「高」→ 详情行 优先级:高   json.priority = "High"     evidence/_v12-high-saved.png
+  （对应快照：json/after-V12-low.json / -medium.json / -high.json）
+
+  「中」落到 core 是 Normal 而不是 Medium，与 todo_service.dart:259-269 的映射注释一致：
+  Dart 只有 none/low/medium/high 四档，core 多一个 Urgent。
+
+【阶段二】手工把 json 里 T2.priority 改成字符串 "Urgent"（core 的第 5 档），
+  force-stop 后重启，重进 T2 详情：
+    界面显示 优先级:高
+    落盘仍是 "Urgent"（core 保留 5 档，Dart 只在读出时并入 high，不回写降级）
+  快照：json/after-V12-urgent.json、输入 json/V12-urgent-input.json，截图 evidence/V12-urgent.png
+
+【判据】
+  低/中/高正常显示 —— 成立（三档界面与落盘一一对应）
+  Urgent 应显示为「高」 —— 成立
+
+【一个坑，记下来免得下一轮再踩】
+  第一遍没点保存就取落盘，读到的还是上一个值（Urgent），差点被写成「选档不落盘」。
+  这个页面是「编辑任务」，改任何字段都要按右上角保存；新建任务页也一样。

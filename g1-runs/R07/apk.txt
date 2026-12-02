@@ -1,0 +1,14 @@
+== R07 被测包 ==
+
+文件：build/app/outputs/flutter-apk/app-debug.apk
+sha256：96214e3d7b19947500c36cc6db8571b83c2d6b1fb54c4b3908481546b10cdb93
+大小：155,501,837 B
+构建时间：2026-11-28 06:54:46 +0800
+
+与派工单的关系：
+  12.4 允许沿用 R06 那份包（本轮不动代码）。这台机器上 dist/ 是空的，
+  build/ 下只有这一份 06:54 的包，就是 R06 用过的同一份，sha256 与 R06 一致。
+  R07 全程没有重新出包。
+
+安装方式：先 adb uninstall（清掉 R04 遗留的库），再 install -r。
+  卸载后 run-as 报 unknown package，见 evidence/_setup.txt。

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "notebooks": [
+    { "id": "default", "name": "默认笔记本", "color": "#2196F3", "parent_id": null,
+      "sort_order": 0, "is_expanded": true, "created_at": 1700000000000, "updated_at": 1700000000000 }
+  ],
+  "folders": [
+    { "id": "fd_1", "notebook_id": "default", "name": "旧分组", "parent_id": null,
+      "sort_order": 0, "is_expanded": true, "created_at": 1700000000000, "updated_at": 1700000000000 }
+  ],
+  "documents": [
+    { "id": "doc_1", "notebook_id": "default", "folder_id": "fd_1", "title": "旧笔记",
+      "content": "[{\"insert\":\"第一行\\n\"}]", "is_favorite": false, "sort_order": 0,
+      "created_at": 1700000000000, "updated_at": 1700000000000 }
+  ],
+  "tasks": [
+    { "id": "tk_1", "title": "旧任务", "note": "", "done": false, "priority": "Normal",
+      "due_at": null, "parent_id": null, "sort_order": 0,
+      "created_at": 1700000000000, "updated_at": 1700000000000 }
+  ],
+  "next_seq": 2
+}
