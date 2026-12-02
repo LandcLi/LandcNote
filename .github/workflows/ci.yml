@@ -278,7 +278,7 @@ jobs:
       #
       # 但它是**纯诊断**：只许提供信息，不许决定成败。2026-11-30 那次它自己 exit 1
       # （`query session` 的退出码被 GHA 的包装器透传成整个步骤的退出码），于是后面的
-      # 构建与 11 条断言全被跳过 —— 一个用来解释失败的步骤，把失败本身挡住了。
+      # 构建与断言全被跳过 —— 一个用来解释失败的步骤，把失败本身挡住了。
       # 三重保险，任何一层单独成立都够：
       #   1. $ErrorActionPreference='Continue' —— 2>&1 不会把 stderr 变成终止错误
       #   2. continue-on-error: true —— 即使真红了，job 继续往下跑
@@ -301,14 +301,16 @@ jobs:
           }
           exit 0
 
-      # 11 条断言：窗口起来 → CDP 可连 → 渲染完成 → CLI 写的笔记出现在列表里
-      # → 切待办视图 → 切清单 → 勾选后磁盘上 done=true。
+      # 断言数不写死：脚本自己会增（2026-12-01 加了「运行中写入」三段）。
+      # 覆盖范围：窗口起来 → CDP 可连 → 渲染完成 → CLI 写的笔记出现在列表 →
+      # 切待办视图 → 切清单 → 勾选后磁盘上 done=true → 运行中写入
+      # （窗口开着时 CLI 写，界面刷新看到，界面保存后 CLI 复查仍在）。
       # 不点像素、不截图：读 DOM 才不会被「估差 5px 只是选中了行」骗过去。
       #
       # 同时写进 step summary：这条 job 的读者是「打开 Actions 页面的人」，
       # 不是愿意翻两千行 cargo 日志的人。红的时候第一眼就能看到是第几条断了。
       # （退出码显式带上：管道会让 PS 把 $LASTEXITCODE 掩盖成 tee 的结果。）
-      - name: 桌面端能看见 CLI 写的数据（11 项）
+      - name: 桌面端能看见 CLI 写的数据（全部断言）
         run: |
           # ASCII-only on purpose: GHA writes this block to a temp .ps1 WITHOUT a BOM,
           # and PS 5.1 then decodes it as ANSI - a Chinese string literal turns into
@@ -330,7 +332,7 @@ jobs:
           $code = $LASTEXITCODE
           if ($null -eq $code) { $code = 1 }
           $plain = (($out | ForEach-Object { "$_" }) -join "`r`n") -replace '\x1b\[[0-9;]*m', ''
-          $body = "desktop-verify.mjs (11 assertions):`r`n`r`n" + '```' + "`r`n" + $plain + "`r`n" + '```'
+          $body = "desktop-verify.mjs (all assertions):`r`n`r`n" + '```' + "`r`n" + $plain + "`r`n" + '```'
           # 5.1's Add-Content -Encoding UTF8 writes a BOM; AppendAllText + no-BOM avoids it.
           $enc = New-Object System.Text.UTF8Encoding($false)
           [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $body, $enc)
