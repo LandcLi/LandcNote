@@ -204,3 +204,8 @@ landc_note.json
 # MCP 客户端验证用的依赖（tooling/mcp-client）。package-lock.json 要入库：
 # CI 里 `npm ci` 靠它复现依赖版本，不然今天绿明天红。
 tooling/mcp-client/node_modules/
+
+# 测试脚本的 Python 缓存与工作区元数据
+__pycache__/
+ui-refresh-test/**/__pycache__/
+.workbuddy/
