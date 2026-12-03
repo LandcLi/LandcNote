@@ -6,6 +6,12 @@
   },
   "results": [
     {
+      "id": "D-SEED",
+      "status": "PASS",
+      "detail": "预置清单=true 任务=4/4 笔记=true",
+      "evidence": ""
+    },
+    {
       "id": "D-TOKEN-BG",
       "status": "PASS",
       "detail": "期望 #FAFAF7，实测 #FAFAF7",
@@ -18,9 +24,33 @@
       "evidence": ""
     },
     {
+      "id": "D-TOKEN-LINE",
+      "status": "PASS",
+      "detail": "期望 #E4E4DE，实测 #E4E4DE",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-TEXT",
+      "status": "PASS",
+      "detail": "期望 #24262A，实测 #24262A",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-MUTED",
+      "status": "PASS",
+      "detail": "期望 #73756F，实测 #73756F",
+      "evidence": ""
+    },
+    {
       "id": "D-TOKEN-ACCENT",
       "status": "PASS",
       "detail": "期望 #3F4548，实测 #3F4548",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-ACCENT-SOFT",
+      "status": "PASS",
+      "detail": "期望 #E8E8E3，实测 #E8E8E3",
       "evidence": ""
     },
     {
@@ -36,33 +66,45 @@
       "evidence": ""
     },
     {
-      "id": "D-RADIUS-COL",
+      "id": "D-TOKEN-SUCCESS",
       "status": "PASS",
-      "detail": "期望 12px，实测 12px",
+      "detail": "期望 #4A7C66，实测 #4A7C66",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-WARN",
+      "status": "PASS",
+      "detail": "期望 #B07D3A，实测 #B07D3A",
+      "evidence": ""
+    },
+    {
+      "id": "D-COL-PANEL",
+      "status": "PASS",
+      "detail": "列面板底 rgb(255, 255, 255)",
+      "evidence": ""
+    },
+    {
+      "id": "D-COL-RADIUS",
+      "status": "PASS",
+      "detail": "列面板圆角 12px",
+      "evidence": ""
+    },
+    {
+      "id": "D-COL-BORDER",
+      "status": "PASS",
+      "detail": "列边框 0.666667px rgb(228, 228, 222)（CSS 1px）",
       "evidence": ""
     },
     {
       "id": "D-GAP",
       "status": "PASS",
-      "detail": "期望 12px，实测 12px",
-      "evidence": ""
-    },
-    {
-      "id": "D-TAB-UNDERLINE",
-      "status": "PASS",
-      "detail": "期望 2px，实测 2px",
+      "detail": "三栏间距 12px",
       "evidence": ""
     },
     {
       "id": "D-BRAND-SQUARE",
       "status": "PASS",
-      "detail": "期望 4px，实测 4px",
-      "evidence": ""
-    },
-    {
-      "id": "D-TASK-HINT",
-      "status": "PASS",
-      "detail": "\"点任务看详情；行尾 ＋ 加子任务（core 限制 3 层）\"",
+      "detail": "品牌方块 16px×16px r=4px rgb(63, 69, 72)",
       "evidence": ""
     },
     {
@@ -72,9 +114,69 @@
       "evidence": ""
     },
     {
+      "id": "D-TAB-ACTIVE",
+      "status": "PASS",
+      "detail": "选中 tab 文字 rgb(63, 69, 72) w=600",
+      "evidence": ""
+    },
+    {
+      "id": "D-TAB-UNDERLINE",
+      "status": "PASS",
+      "detail": "下划线 2px / rgb(63, 69, 72)",
+      "evidence": ""
+    },
+    {
       "id": "D-CONN-DOT",
       "status": "PASS",
-      "detail": "连接状态点 rgb(74, 124, 102)",
+      "detail": "连接点 6px×6px rgb(74, 124, 102)",
+      "evidence": ""
+    },
+    {
+      "id": "D-COLHEAD",
+      "status": "PASS",
+      "detail": "列头字重 600",
+      "evidence": ""
+    },
+    {
+      "id": "D-SECONDARY-MUTED",
+      "status": "PASS",
+      "detail": "列表辅助文字 rgb(115, 117, 111) / 12px（期望 muted 12px）",
+      "evidence": ""
+    },
+    {
+      "id": "D-DIVIDER",
+      "status": "PASS",
+      "detail": "分割线 0.666667px rgb(228, 228, 222)（CSS 1px）",
+      "evidence": ""
+    },
+    {
+      "id": "D-EMPTY-MUTED",
+      "status": "PASS",
+      "detail": "空状态文字 rgb(115, 117, 111)",
+      "evidence": ""
+    },
+    {
+      "id": "D-DOC-SELECT",
+      "status": "PASS",
+      "detail": "点击笔记列表项=true，active=true",
+      "evidence": ""
+    },
+    {
+      "id": "D-DOC-SEL-BG",
+      "status": "PASS",
+      "detail": "选中底 rgb(232, 232, 227)",
+      "evidence": ""
+    },
+    {
+      "id": "D-DOC-SEL-BAR",
+      "status": "PASS",
+      "detail": "左侧竖条 2.66667px rgb(63, 69, 72)（CSS 3px）",
+      "evidence": ""
+    },
+    {
+      "id": "D-DOC-SEL-TITLE",
+      "status": "PASS",
+      "detail": "选中标题 rgb(63, 69, 72) w=600",
       "evidence": ""
     },
     {
@@ -90,9 +192,33 @@
       "evidence": ""
     },
     {
+      "id": "D-DARK-LINE",
+      "status": "PASS",
+      "detail": "期望 #34383C，实测 #34383C",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-TEXT",
+      "status": "PASS",
+      "detail": "期望 #E8E8E3，实测 #E8E8E3",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-MUTED",
+      "status": "PASS",
+      "detail": "期望 #94968F，实测 #94968F",
+      "evidence": ""
+    },
+    {
       "id": "D-DARK-ACCENT",
       "status": "PASS",
       "detail": "期望 #AEB6B8，实测 #AEB6B8",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-ACCENT-SOFT",
+      "status": "PASS",
+      "detail": "期望 #2A2F31，实测 #2A2F31",
       "evidence": ""
     },
     {
@@ -108,45 +234,117 @@
       "evidence": ""
     },
     {
-      "id": "D-DARK-TEXT",
+      "id": "D-DARK-SUCCESS",
       "status": "PASS",
-      "detail": "期望 #E8E8E3，实测 #E8E8E3",
+      "detail": "期望 #7FB39A，实测 #7FB39A",
       "evidence": ""
     },
     {
-      "id": "D-LIST-CREATED",
+      "id": "D-DARK-WARN",
       "status": "PASS",
-      "detail": "清单「UI刷新验收清单」已创建并选中",
+      "detail": "期望 #D4A25A，实测 #D4A25A",
+      "evidence": ""
+    },
+    {
+      "id": "D-LIST-SELECT",
+      "status": "PASS",
+      "detail": "清单「UI刷新色板清单」已选中",
+      "evidence": ""
+    },
+    {
+      "id": "D-PRIO-URGENT",
+      "status": "PASS",
+      "detail": "紧急标签 rgb(176, 74, 74)（期望朱砂 #B04A4A）",
+      "evidence": ""
+    },
+    {
+      "id": "D-PRIO-HIGH",
+      "status": "PASS",
+      "detail": "高标签 rgb(176, 125, 58)（期望橙 #B07D3A，非朱砂）",
+      "evidence": ""
+    },
+    {
+      "id": "D-PRIO-LOW",
+      "status": "PASS",
+      "detail": "低标签 rgb(115, 117, 111)（期望 muted #73756F）",
+      "evidence": ""
+    },
+    {
+      "id": "D-OVERDUE",
+      "status": "PASS",
+      "detail": "逾期文字 rgb(176, 74, 74)",
+      "evidence": ""
+    },
+    {
+      "id": "D-TASK-HINT",
+      "status": "PASS",
+      "detail": "\"点任务看详情；行尾 ＋ 加子任务（core 限制 3 层）\"",
+      "evidence": ""
+    },
+    {
+      "id": "D-TASK-SELECT",
+      "status": "PASS",
+      "detail": "点击任务行=true，sel=true",
+      "evidence": ""
+    },
+    {
+      "id": "D-TASK-SEL-BG",
+      "status": "PASS",
+      "detail": "任务行选中底 rgb(232, 232, 227)",
+      "evidence": ""
+    },
+    {
+      "id": "D-TASK-SEL-BAR",
+      "status": "PASS",
+      "detail": "任务行竖条 2.66667px rgb(63, 69, 72)（CSS 3px）",
+      "evidence": ""
+    },
+    {
+      "id": "D-BTN-PRIMARY",
+      "status": "PASS",
+      "detail": "主按钮 底 rgb(63, 69, 72) 字 rgb(250, 250, 247) r=8px",
       "evidence": ""
     },
     {
       "id": "D-CREATE-DEPTH-2",
       "status": "PASS",
-      "detail": "点击第 1 层行尾 ＋：clicked",
+      "detail": "在「UI刷新-根任务」行尾 ＋ 成功建出「UI刷新-第2层」",
       "evidence": ""
     },
     {
       "id": "D-CREATE-DEPTH-3",
       "status": "PASS",
-      "detail": "点击第 2 层行尾 ＋：clicked",
+      "detail": "在「UI刷新-第2层」行尾 ＋ 成功建出「UI刷新-第3层」",
       "evidence": ""
     },
     {
-      "id": "D-CREATE-DEPTH-4",
+      "id": "D-CREATE-LIMIT",
       "status": "PASS",
-      "detail": "点击第 3 层行尾 ＋：clicked",
+      "detail": "在「UI刷新-第3层」（第 3 层）上建第 4 层被 core 拒绝；入口可点=true",
+      "evidence": ""
+    },
+    {
+      "id": "D-DEPTH-CAP",
+      "status": "PASS",
+      "detail": "core 允许 3 层、第 4 层被拒；简报 §2.1 明确「MAX_TASK_DEPTH + 1」即文案报 4 层，故该行为符合设计",
       "evidence": ""
     },
     {
       "id": "D-TREE-GUIDE",
       "status": "PASS",
-      "detail": "子层引导线 0.666667px / rgb(228, 228, 222)（CSS 1px，WebView2 当前 DPI 折算为 0.666667px）",
+      "detail": "子层引导线 0.666667px / rgb(228, 228, 222)（CSS 1px，当前 DPI 折算 0.666667px）",
+      "evidence": ""
+    },
+    {
+      "id": "D-TREE-GUIDE-ROOT-ONLY",
+      "status": "PASS",
+      "detail": "顶层无引导线（root ::before 宽度 0px）",
       "evidence": ""
     },
     {
       "id": "D-ENTRY-NOT-PREJUDGED",
       "status": "PASS",
-      "detail": "{\"count\":3,\"titles\":[\"UI刷新-根任务\",\"UI刷新-第2层\",\"UI刷新-第3层\"],\"guideWidth\":\"0.666667px\",\"guideColor\":\"rgb(228, 228, 222)\",\"subBtnExists\":true,\"subBtnHidden\":false,\"subBtnDisabled\":false}",
+      "detail": "最深一行（UI刷新-第3层）的 ＋ 存在=true 隐藏=false 禁用=false",
       "evidence": ""
     },
     {
@@ -162,9 +360,27 @@
       "evidence": ""
     },
     {
+      "id": "D-TOAST-BG",
+      "status": "PASS",
+      "detail": "toast 底 rgb(176, 74, 74)",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOAST-TEXTCOLOR",
+      "status": "PASS",
+      "detail": "toast 字色 rgb(255, 255, 255)",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOAST-RADIUS",
+      "status": "FAIL",
+      "detail": "toast 圆角 12px（文档 §3.4 要求 8px；移动端 SnackBar 亦为 8）",
+      "evidence": ""
+    },
+    {
       "id": "D-DATA-PERSIST",
       "status": "PASS",
-      "detail": "CLI 读取到写入的任务：true",
+      "detail": "CLI 读到本次写入：true",
       "evidence": ""
     },
     {

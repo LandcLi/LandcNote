@@ -1,0 +1,112 @@
+[
+  {
+    "id": "PARITY-LIGHT-bg",
+    "status": "PASS",
+    "detail": "桌面 #FAFAF7 / 移动 #FAFAF7"
+  },
+  {
+    "id": "PARITY-LIGHT-panel",
+    "status": "PASS",
+    "detail": "桌面 #FFFFFF / 移动 #FFFFFF"
+  },
+  {
+    "id": "PARITY-LIGHT-line",
+    "status": "PASS",
+    "detail": "桌面 #E4E4DE / 移动 #E4E4DE"
+  },
+  {
+    "id": "PARITY-LIGHT-text",
+    "status": "PASS",
+    "detail": "桌面 #24262A / 移动 #24262A"
+  },
+  {
+    "id": "PARITY-LIGHT-muted",
+    "status": "PASS",
+    "detail": "桌面 #73756F / 移动 #73756F"
+  },
+  {
+    "id": "PARITY-LIGHT-accent",
+    "status": "PASS",
+    "detail": "桌面 #3F4548 / 移动 #3F4548"
+  },
+  {
+    "id": "PARITY-LIGHT-accent-soft",
+    "status": "PASS",
+    "detail": "桌面 #E8E8E3 / 移动 #E8E8E3"
+  },
+  {
+    "id": "PARITY-LIGHT-danger",
+    "status": "PASS",
+    "detail": "桌面 #B04A4A / 移动 #B04A4A"
+  },
+  {
+    "id": "PARITY-LIGHT-favorite",
+    "status": "PASS",
+    "detail": "桌面 #B8933A / 移动 #B8933A"
+  },
+  {
+    "id": "PARITY-LIGHT-success",
+    "status": "PASS",
+    "detail": "桌面 #4A7C66 / 移动 #4A7C66"
+  },
+  {
+    "id": "PARITY-LIGHT-warn",
+    "status": "PASS",
+    "detail": "桌面 #B07D3A / 移动 #B07D3A"
+  },
+  {
+    "id": "PARITY-DARK-bg",
+    "status": "PASS",
+    "detail": "桌面 #17191B / 移动 #17191B"
+  },
+  {
+    "id": "PARITY-DARK-panel",
+    "status": "PASS",
+    "detail": "桌面 #202326 / 移动 #202326"
+  },
+  {
+    "id": "PARITY-DARK-line",
+    "status": "PASS",
+    "detail": "桌面 #34383C / 移动 #34383C"
+  },
+  {
+    "id": "PARITY-DARK-text",
+    "status": "PASS",
+    "detail": "桌面 #E8E8E3 / 移动 #E8E8E3"
+  },
+  {
+    "id": "PARITY-DARK-muted",
+    "status": "PASS",
+    "detail": "桌面 #94968F / 移动 #94968F"
+  },
+  {
+    "id": "PARITY-DARK-accent",
+    "status": "PASS",
+    "detail": "桌面 #AEB6B8 / 移动 #AEB6B8"
+  },
+  {
+    "id": "PARITY-DARK-accent-soft",
+    "status": "PASS",
+    "detail": "桌面 #2A2F31 / 移动 #2A2F31"
+  },
+  {
+    "id": "PARITY-DARK-danger",
+    "status": "PASS",
+    "detail": "桌面 #D97A7A / 移动 #D97A7A"
+  },
+  {
+    "id": "PARITY-DARK-favorite",
+    "status": "PASS",
+    "detail": "桌面 #D4B25A / 移动 #D4B25A"
+  },
+  {
+    "id": "PARITY-DARK-success",
+    "status": "PASS",
+    "detail": "桌面 #7FB39A / 移动 #7FB39A"
+  },
+  {
+    "id": "PARITY-DARK-warn",
+    "status": "PASS",
+    "detail": "桌面 #D4A25A / 移动 #D4A25A"
+  }
+]

@@ -1,133 +1,248 @@
-# UI-REFRESH 测试报告
+# UI 刷新 · 双端测试报告
 
-> 被测分支：`feat/ui-refresh`（本地新建并跟踪 `origin/feat/ui-refresh`）
-> HEAD：`a9c443f style(ui): 添加 UI 刷新测试指点文档`；UI 实现提交 `c2e4cdf`
-> 测试依据：`UI-REFRESH-TEST-PLAN.md`（v1，2026-12-02）
-> 测试时间：2026-12-02 22:14 – 23:59（GMT+8）
-> 证据目录：`ui-refresh-test/evidence/`
+> 分支 `feat/ui-refresh` · HEAD `ce8aeb8` · 依据 `UI-REFRESH-TEST-PLAN.md` **v2**（2026-12-03）
+> 测试时间：2026-12-03 20:05 – 21:05（GMT+8）· 报告版本 v2
 
 ---
 
-## 1. 结论摘要
+## 0. 结论摘要
 
-| 范围 | 结论 | 说明 |
-|---|---|---|
-| 自动化回归（Rust / Dart 静态 / MCP 契约） | **通过** | Rust 159 项全绿；Dart analyze 0 error / 0 warning；MCP/CLI 逐字节契约 69 项全绿 |
-| 桌面端（Tauri，真实窗口 + CDP 读 DOM/计算样式） | **通过** | 28 PASS / 0 FAIL；P0 文案原样、层级不预判、数据落盘与重启全部验证；截图 5 张 |
-| 移动端（Flutter，本地模拟器） | **未覆盖（NOT_RUN）** | APK 未成功产出，环境/构建链问题，非 UI 缺陷；模拟器已启动并完成前置准备，未形成有效移动端结论 |
-| 整体判定 | **有条件通过** | 按测试计划「通过 = P0 全过 + P1 无阻断」，桌面端满足；移动端因未运行不能判过，需出包后补测 |
+| 范围 | 项数 | PASS | FAIL | INFO | 判定 |
+|---|---:|---:|---:|---:|---|
+| 桌面端（Tauri 真实窗口 + CDP） | 64 | 63 | 1 | 0 | 通过（1 项 P1 偏差） |
+| 移动端（Android 模拟器 + 真机像素取色） | 31 | 28 | 2 | 1 | 有条件通过（2 项 P1 偏差） |
+| 两端 token 同名同值（静态比对） | 22 | 22 | 0 | 0 | 通过 |
+| **合计** | **117** | **113** | **3** | **1** | — |
+
+**总体判定：P0 五项全部通过，P1 视觉总体符合「水墨丹青」，发现 3 处非阻断偏差（均为局部元素，不涉及布局/逻辑/文案）。**
+
+三处偏差：
+
+| # | 位置 | 现象 | 严重程度 |
+|---|---|---|---|
+| D1 | 移动端 · 删除确认对话框（笔记本/分组/笔记三处） | 「删除」按钮文字 `#F44336`（Material 纯红），文档要求 `danger` | P1 |
+| D2 | 移动端 · 搜索结果 | 笔记结果图标渲染为 `muted`，文档要求 `primary` | P1 |
+| D3 | 桌面端 · 错误 toast | 圆角 `12px`，文档要求 `8px`；移动端 SnackBar 为 `8px`，两端不一致 | P1 |
 
 ---
 
-## 2. 测试环境
+## 1. 测试对象与环境
 
 | 项 | 值 |
 |---|---|
-| 系统 | Windows，Git Bash / PowerShell 5.1 |
-| Flutter（正确版本） | `D:\LandC\sdk\flutter3501\flutter`，3.50.1 / Dart 3.14.0 |
-| Flutter（PATH 默认，不可用） | `D:\LandC\sdk\flutter`，3.41.4 / Dart 3.11.1 —— 会用旧依赖集解析，导致 AGP 9 构建失败 |
-| Rust | 1.94.0，MSVC target `x86_64-pc-windows-msvc` |
-| Android SDK | `D:\java\android\sdk`，adb 35.0.2，emulator 35.5.10 |
-| 模拟器 | AVD `Pixel_7_2`，x86_64 / API 33 / 1080×2400，`emulator-5554`，已启动并 boot_completed=1 |
-| 桌面端 | `desktop/target/x86_64-pc-windows-msvc/debug/landc-note-desktop.exe`，用 CDP 端口 9444 驱动真实 WebView2 |
+| 代码 | `feat/ui-refresh`，HEAD `ce8aeb8`（含 `9889d2c` 的 `onSurfaceVariant` 修复） |
+| 本轮 diff | 相对上一轮测试点 `8ce6cb5` 只差 2 个文件：`app_tokens.dart`（+2 行 `onSurfaceVariant`）、测试文档 |
+| 移动包 | `build/app/outputs/flutter-apk/app-debug.apk`，12-03 14:39，135 MB，sha1 `7e315bc7…`，含 `arm64-v8a` + `x86_64` |
+| 桌面包 | `desktop/target/x86_64-pc-windows-msvc/debug/landc-note-desktop.exe` |
+| 模拟器 | AVD `Pixel_7_2`，x86_64 / API 33 / 1080×2400 |
+| 系统缩放 | Windows 桌面 150%（影响 CSS px → 布局 px，见 §6 说明） |
 
-> 说明：`tooling/verify.sh --fast` 的 Rust 测试阶段在本机出现一次 rustc 挂起（0 CPU、10 分钟无输出），
-> 终止后逐项重跑成功；脚本整体未完成，故本报告用逐项运行结果替代，不把脚本退出码当作结论。
+### 1.1 方法（与上一轮的区别）
+
+上一轮只做结构/文案断言；本轮按 v2 文档补齐**元素级色值**，并改用可复现的判定手段：
+
+- **桌面**：CDP `Runtime.evaluate` 读 `getComputedStyle`，直接拿到 token 与元素计算值（不靠肉眼）。
+- **移动**：`adb exec-out screencap` 取 **raw RGBA** 直读像素（不经 PNG 解码、无压缩失真），同一帧内既落 PNG 证据又取色；结构/文案用 `uiautomator dump`。
+- **两端一致性**：静态解析 `index.html` 的 `:root` 与 `app_tokens.dart` 的 `static const`，逐项比对（不依赖运行时）。
+- **对比度**：按 WCAG 公式独立复算，核对文档 §4.1 的 11 组数值。
+
+数据不靠手点：用 core 自己的 CLI 生成 `seed.json`（优先级 4 档 + 逾期 + 3 层任务 + 2 篇笔记），经 `run-as` 注入 debug 包，保证两端读的是**同一份 core 数据**。
 
 ---
 
-## 3. 自动化验收结果
+## 2. P0 · 逐条结论（全部通过）
 
-| 项目 | 结果 | 证据 |
+### 2.1 错误文案原样上屏 —— 通过
+
+| 端 | 触发 | 实测原文 | 证据 |
+|---|---|---|---|
+| 桌面 | 第 3 层任务行尾 ＋ 建第 4 层 | `参数错误：已达到最大层级限制（4层）` | `desktop-06-error-toast.png` |
+| 移动 | 同上，保存后 | `参数错误：已达到最大层级限制（4层）` | `mobile-05-error-snackbar.png` |
+| 移动（附加） | 退出被拒的新建页 | 对话框正文同为上述原文 | 测试过程记录 |
+
+- 桌面 toast：`class="show err"`，底 `#B04A4A`、字 `#FFFFFF`、带圆形感叹号图标。
+- 移动 SnackBar：朱砂色像素 **13 082 个**、bbox `(42,1365)–(1041,1488)`、文字 `#FFFFFF`。
+- 两端逐字一致，含全角括号与阿拉伯数字 `4`；未发现改写、翻译、省略数字或包成友好提示。
+
+> **先决条件已验证**：错误确实被 core 抛出（非空），不是「没触发所以没改写」。
+
+### 2.2 层级数字原文 —— 通过
+
+- 桌面待办底部状态栏逐字：`点任务看详情；行尾 ＋ 加子任务（core 限制 3 层）`。
+- 实测 core 行为：可建 **3 层**，第 4 层被拒、文案报「（4层）」。
+- 这与简报 §2.1 的说明一致 —— `MAX_FOLDER_DEPTH` 与 `MAX_TASK_DEPTH + 1` 本来就是两个值，**文案报 4 层是设计，不是缺陷**（初测曾按文档字面理解为「可建 4 层」，已核对简报纠正）。
+
+### 2.3 新建入口不预判 —— 通过（两端）
+
+- 桌面：最深一行（第 3 层）的 ＋ 按钮 `存在=true / 隐藏=false / 禁用=false`，点击后由 core 拒绝。
+- 移动：第 3 层任务的「显示菜单 → 添加子任务」仍可见、可点，保存时才被 core 拒绝。
+- 未发现 UI 侧置灰、隐藏或本地拦截。
+
+### 2.4 数据读写无回归 —— 通过（两端）
+
+- 桌面：界面写入后 CLI 立即读到；杀进程重启后界面仍显示。
+- 移动：force-stop 重启后任务数据仍在。
+- 本轮未测完成勾选/收藏/搜索的交互一致性（见 §7 未覆盖项）。
+
+### 2.5 两端 token 同名同值 —— 通过 22/22
+
+11 个 token × 浅/深两套，两端逐字节相同（`token-parity.json`）：
+
+```
+bg #FAFAF7/#17191B   panel #FFFFFF/#202326   line #E4E4DE/#34383C
+text #24262A/#E8E8E3 muted #73756F/#94968F   accent #3F4548/#AEB6B8
+accent-soft #E8E8E3/#2A2F31   danger #B04A4A/#D97A7A
+favorite #B8933A/#D4B25A      success #4A7C66/#7FB39A   warn #B07D3A/#D4A25A
+```
+
+> 附录 C 的 `onSurfaceVariant` 修复已生效：移动端空状态/辅助文字实测解析为 `#73756F`/`#94968F`，不再回退成正文色。
+
+---
+
+## 3. P1 · 视觉实测（除 §4 三处外全部命中）
+
+### 3.1 桌面端（CDP 计算样式，非目测）
+
+| 元素 | 期望 | 实测 |
 |---|---|---|
-| `cargo test --workspace --locked` | **PASS**：159 passed / 0 failed（core-note 73 + 8 + 8 + 3 + 33，CLI 9，MCP 17，FFI 7，doc-test 1） | `.workbuddy/cargo-test.log` |
-| `dart analyze lib/app lib/features` | **PASS**：0 error / 0 warning，7 info（均为既有 `prefer_const` / `use_build_context_synchronously`） | `.workbuddy/dart-analyze.log` |
-| `tooling/mcp-contract.sh --no-build` | **PASS**：69 通过 / 0 失败 | 终端输出 |
-| `tooling/cli-contract.sh --no-build` | **部分**：第 1–12 组全绿，脚本在第 12 组后挂起（等待子进程、无输出），第 13 组起未完成。非产品断言失败 | `.workbuddy/cli-contract.log` |
-| APK ABI 校验 | **NOT_RUN**：未产出新 APK | — |
+| 页面底 / 列面板 / 边框 | `#FAFAF7` / `#FFFFFF` / `#E4E4DE` | 一致 |
+| 列面板圆角 / 三栏间距 | 12 / 12px | 12px / 12px |
+| 品牌方块 | 16×16、r4、`accent` | 16×16、r4、`#3F4548` |
+| 选中 tab | `accent` w600 + 2px 下划线 | `#3F4548` w600 + 2px `#3F4548` |
+| 连接状态点 | 6px、`success` | 6×6、`#4A7C66` |
+| 列头 / 分割线 | w600 / 1px `line` | 600 / 1px（DPI 折算 0.667） |
+| 列表辅助文字 | `muted` 12px | `#73756F` 12px |
+| 笔记项选中 | `accent-soft` 底 + 3px `accent` 竖条 + 标题 `accent` w600 | 全部一致 |
+| 任务行选中 | `accent-soft` 底 + 3px `accent` 竖条 | 一致 |
+| 优先级标签 紧急/高/低 | `danger` / `warn` / `muted` | `#B04A4A` / `#B07D3A` / `#73756F` |
+| 逾期时间 | `danger` | `#B04A4A` |
+| 主按钮 | `accent` 底、`bg` 字、r8 | `#3F4548` / `#FAFAF7` / 8px |
+| 任务树引导线 | 仅子层、1px `line` | 子层有、顶层无、`#E4E4DE` |
 
----
+### 3.2 移动端（raw 像素取色）
 
-## 4. 桌面端实测（28 PASS / 0 FAIL）
-
-方法：启动真实 Tauri 窗口，通过 WebView2 DevTools 协议读取 `getComputedStyle` / DOM 文本，
-用 UI 点击 + 打桩 `window.prompt` 走真实 core 调用，截图存证。
-详细逐条结果：`ui-refresh-test/evidence/desktop-results.json`，日志 `desktop-run.log`。
-
-### P0 · 阻断项
-
-| 判据 | 结果 | 实测 |
+| 元素 | 期望（浅/深） | 实测（浅/深） |
 |---|---|---|
-| 2.1 错误文案原样上屏 | **PASS** | 在第 3 层任务行点击「＋」再建子层，底部 toast 逐字为 `参数错误：已达到最大层级限制（4层）`，class=`show err`；截图 `desktop-04-error-toast.png` |
-| 2.2 层级数字原文 | **PASS** | 待办底部状态栏原文 `点任务看详情；行尾 ＋ 加子任务（core 限制 3 层）` |
-| 2.3 新建入口不预判 | **PASS** | 被拒层级上 `＋` 仍存在、未隐藏、未 disabled；点击后由 core 拒绝 |
-| 2.4 数据读写无回归 | **PASS** | 界面创建清单/任务后 CLI 读到同一份数据；重启 App 后界面仍显示 `UI刷新-根任务` |
-| 2.5 两端 token 同名同值 | **PASS（桌面侧）** | 桌面 `:root` 浅/深 11 个色值与 `app_tokens.dart` 同名同值；移动端侧未能运行时验证 |
+| 页面底 | `#FAFAF7` / `#17191B` | 一致 |
+| 顶栏、底栏 | `#FFFFFF` / `#202326` | 一致 |
+| 「最近文档」标题 | `accent` | `#3F4548`（浅） |
+| 文档副标题 | `muted` | `#73756F`（浅） |
+| 优先级旗标 高/中/低/无 | `danger`/`tertiary`/`accent`/不显示 | `#B04A4A`/`#B8933A`/`#3F4548`/无（浅）<br>`#D97A7A`/`#D4B25A`/`#AEB6B8`/无（深） |
+| 逾期文字 | `danger` | `#B04A4A` / `#D97A7A` |
+| 任务树子层引导线 | 1px `outlineVariant` | `#E4E4DE`（贴屏幕左缘 x=1–3） |
+| 父任务信息条底 | `primaryContainer` | `#E8E8E3`（92.9% 像素占比） |
+| 设置分区标题 | `accent` | `#3F4548` / `#AEB6B8` |
+| 「清除所有数据」图标 | `danger` | `#B04A4A` / `#D97A7A` |
 
-### P1 · 视觉
+### 3.3 落空的旧配色
 
-| 判据 | 结果 | 实测 |
-|---|---|---|
-| 3.1 浅色主题 | **PASS** | 页面底色 `#FAFAF7`、面板 `#FFFFFF`、主色 `#3F4548`、危险 `#B04A4A`、星标 `#B8933A`（计算样式逐项读取） |
-| 3.1 深色主题 | **PASS** | 通过 `prefers-color-scheme: dark` 模拟切换，底色 `#17191B`、面板 `#202326`、文字 `#E8E8E3`、主色 `#AEB6B8`、危险 `#D97A7A`、星标 `#D4B25A` |
-| D1 桌面笔记视图 | **PASS** | tab 选中态为 2px 下划线（`::after`），品牌前 4px 圆角墨色小方块，卡片圆角 12px，三栏 gap 12px，列表选中态左侧强调条 |
-| D2 桌面待办视图 | **PASS** | 子层引导线存在（`border-left: 1px`，WebView2 当前 DPI 折算计算值 0.667px，颜色 `#E4E4DE`），连接状态点为墨绿 `rgb(74,124,102)` |
-| 3.3 组件一致性 | **PASS** | toast 为圆角 12px + 朱砂错误底；未发现旧 `#2196f3` 蓝 |
-
-### 截图
-
-- `desktop-01-light-notes.png` — 浅色笔记视图
-- `desktop-02-dark-notes.png` — 深色笔记视图
-- `desktop-03-light-tasks.png` — 浅色待办树
-- `desktop-04-error-toast.png` — 超层被拒，原文 toast
-- `desktop-05-restart.png` — 重启后数据仍在
-
-> 一处观察（非缺陷）：桌面任务树引导线的 CSS 声明是 `1px`，在本机 WebView2 的 DPI 折算下 `getComputedStyle` 返回 `0.666667px`。
-> 视觉上引导线可见且连续，按「存在 1px 层级引导线」判据通过。
+全项目扫描 `Colors.{red,blue,green,amber,…}`，仅 4 处命中，其中 3 处即缺陷 D1，第 4 处是 `_parseColor` 解析用户数据失败时的兜底色（`Colors.blue`），不属于 UI token，不计违规。
 
 ---
 
-## 5. 移动端实测（NOT_RUN）
+## 4. 缺陷清单
 
-模拟器环境已就绪：`Pixel_7_2`（x86_64 / API 33）已启动，`adb devices` 显示 `emulator-5554 device`。
-但**未产出可用于本分支的 APK**，因此没有执行任何移动端 UI 断言，也没有形成移动端通过/失败结论。
+### D1 · 删除确认按钮仍是 Material 纯红（P1）
 
-### 出包失败链（均为环境问题，非 UI 代码缺陷）
+- **位置**：`lib/features/notes/presentation/pages/`
+  - `notebook_detail_page.dart:454`（删除分组）
+  - `notebook_detail_page.dart:487`（删除笔记）
+  - `notes_page.dart:282`（删除笔记本）
+- **现象**：对话框「删除」按钮文字硬编码 `TextStyle(color: Colors.red)`，实测 `#F44336`；深色模式下同样不变。
+- **期望**：文档 §3.3「删除按钮 `danger` `#B04A4A`/`#D97A7A`」；§3.1 明确「出现纯红 `#F44336` 即未生效」。
+- **证据**：`mobile-07-delete-dialog-light.png`（实测 `#F44336`，同帧「取消」为正常 `primary`）。
+- **建议**：改用 `Theme.of(context).colorScheme.error`，一行改动 ×3 处。
 
-1. PATH 默认 Flutter 为 3.41.4，与仓库 `pubspec.lock`（要求 Flutter ≥3.44，实际 3.50.1）不符；
-   `flutter pub get` 把 93 个依赖降级，Gradle 报 AGP 9 与 `quill_native_bridge_android 0.0.1+2` 的 `kotlin-android` 插件冲突。
-2. 改用 `D:\LandC\sdk\flutter3501\flutter`（3.50.1）后，`flutter pub get` 正常恢复依赖集；
-   但 Gradle 构建多次在 `Building note_ffi for x86_64-linux-android` 后长时间无输出（最长 18 分钟），未产出 APK。
-3. 期间为排除 cargo 网络索引问题，显式设置代理并拉取桌面端全部缺失 crate；桌面端构建最终成功，
-   但 Android 侧仍停在 Gradle 阶段。日志：`.workbuddy/build-android.log`、`.workbuddy/build-apk-x64.log`、`.workbuddy/build-apk-direct.log`。
-4. 仓库里现有的 `build/app/outputs/flutter-apk/app-debug.apk` 是 2026-11-28 的旧包，早于本次 UI 改动，**不能用于本次验收**。
+### D2 · 搜索结果笔记图标用了 muted（P1）
 
-### 已准备但未执行的移动端脚本
+- **位置**：`lib/features/search/presentation/pages/search_page.dart:126-131`
+- **现象**：源码写的是 `result.type == 'note' ? colorScheme.primary : colorScheme.tertiary`，但实测渲染为 `#73756F`（浅）/ `#94968F`（深），恰为 `onSurfaceVariant`。
+- **期望**：文档 §3.3「结果图标·笔记 `primary` `#3F4548`/`#AEB6B8`；改前亮蓝 `#2196F3`」。
+- **证据**：`mobile-08-search-light.png`。已排除「旧色残留」——既非 `#2196F3` 也非金色，而是 muted 本身。
+- **初判**：`ListTile` 对 `leading` 合并 `IconTheme`（`ListTileThemeData.iconColor` 默认取 `onSurfaceVariant`）导致显式 `color` 未生效。建议改为 `IconTheme.merge` 包裹或直接给 `ListTile.iconColor` 赋值后复验。
 
-- `ui-refresh-test/adb_ui.py` —— adb UI 树/dump/截图工具
-- `ui-refresh-test/mobile-ui-check.py` —— 计划覆盖：7 页视觉与深浅主题、4 层任务创建与超层原文、
-  添加子任务入口不预判、重启持久化。脚本只接受 `emulator-5554`，不会触碰真机。
+### D3 · 桌面错误 toast 圆角 12px（P1）
 
-### 补测前置条件
-
-1. 用 Flutter 3.50.1 成功产出含 x86_64 的 debug APK；
-2. `bash tooling/check-apk-abis.sh <apk>` 通过；
-3. `python ui-refresh-test/mobile-ui-check.py`（保持模拟器在线）即可自动跑完并写 `mobile-results.json`。
-
----
-
-## 6. P2 观察项（不阻断）
-
-- 测试计划 4.1 已列出的两项对比度问题（浅色辅助 4.46:1、浅色星标 2.89:1）本次未做新的源码改动，仍需甲方裁决。
-- 桌面端 toast 的 `!` 图标由 CSS `::before` 生成，不参与 `textContent`，因此逐字文案断言只比对正文，符合「原样上屏」口径。
-- 本机构建链（cargo 代理、Gradle 交叉编译）不稳定，建议在 CI 或干净工作副本上重跑移动端出包。
+- **位置**：`desktop/ui/index.html` `#toast { border-radius: var(--radius-lg) }`（=12px）
+- **现象**：实测 `12px`。
+- **期望**：文档 §3.4「错误 toast … 圆角 8」；移动端 SnackBar 同类容器为 `8`（`app_tokens.dart` `SnackBarThemeData` r8）。
+- **影响**：同一语义的提示容器两端不一致，视觉上桌面偏圆。
+- **建议**：`#toast` 改 `var(--radius)`；若有意做成「卡片级」圆角，则需同步改移动端与文档。
 
 ---
 
-## 7. 交付判定
+## 5. 待裁决 / 需知会
 
-按 `UI-REFRESH-TEST-PLAN.md` 第 5 节：
+1. **层级语义**（非缺陷）：core 允许 3 层、第 4 层被拒、文案报「（4层）」，与简报 §2.1 的 `MAX_TASK_DEPTH + 1` 设计一致。文档 §2.1 的「任务侧 4 层」按字面易被读成「可建 4 层」，建议文档补一句「任务侧最多 3 层，第 4 层触发拒绝」以免误解。
+2. **对比度**：文档 §4.1 的 11 组数值经独立复算全部一致。仅建议值 `#A9822E` 实测 **3.55:1**（文档写 3.39:1），仍 ≥3:1，结论不变。
+3. **浅色 `muted` 4.46:1 与星标 2.89:1** 两项仍待甲方裁决（属 P2，不阻断）。
+4. **笔记本图标色**：来自用户数据（`#2196F3`），按文档 §3.7 不作 token 判定。
 
-- **桌面端**：P0 全过、P1 无阻断问题 → **通过**。
-- **移动端**：未运行 → **不作判定**，不能计入通过。
-- **整体**：**有条件通过**；补齐移动端 APK 并跑完 `mobile-ui-check.py` 后，才能给出「两端全过」的最终结论。
+---
+
+## 6. 一处测量口径说明
+
+桌面 WebView2 在 150% 系统缩放下会把 CSS px 折算成布局 px：`1px → 0.667`、`3px → 2.667`。
+本轮判据为「非零且不超过声明值」，并在 detail 里保留实测值 —— 源码声明仍是 1px/3px，视觉为一条细线，非缺陷。若后续要求像素级严格相等，需在 100% 缩放下复测。
+
+---
+
+## 7. 未覆盖项（如实标注，不计入通过）
+
+| 项 | 原因 |
+|---|---|
+| 移动端完成态任务「muted + 删除线」 | 本轮未构造完成态 |
+| 移动端滑动删除背景 `danger` | 需要滑动手势脚本，未做 |
+| 移动端笔记本详情「文件夹图标 `tertiary`」与文件夹层级引导线 | seed 数据未含文件夹 |
+| 移动端笔记编辑页「删除」按钮色 | 只覆盖了列表页删除对话框 |
+| 移动端 200% 系统字体缩放 | 未测 |
+| 桌面深色下的选中态 | 只测了深色 token，未在深色下点选 |
+| 真机（非模拟器）行为 | 本轮限定模拟器 |
+| APK 与 HEAD 的二进制一致性 | 包由甲方提供，按「内含 arm64+x86_64、行为与 HEAD 预期一致」采信 |
+
+---
+
+## 8. 复跑方式
+
+```bash
+# 桌面端（需要已构建的 exe）；自动备份/恢复 core 数据
+node ui-refresh-test/desktop-ui-check.mjs
+
+# 移动端（需要模拟器在线）；自动装包、注入 seed、逐页取色
+export PATH="/d/java/android/sdk/platform-tools:$PATH"
+python ui-refresh-test/mobile-ui-check.py
+
+# 两端 token 静态比对
+python ui-refresh-test/token-parity.py
+```
+
+三份脚本都会输出 `[PASS]/[FAIL]/[INFO]` 明细并写 `evidence/*-results.json`；退出码 0 = 无 FAIL。
+
+---
+
+## 9. 附录 · 证据清单
+
+`ui-refresh-test/evidence/`
+
+```
+desktop-01-light-notes.png        浅色 token + 布局
+desktop-02-dark-notes.png         深色 token
+desktop-03-light-tasks.png        待办：优先级标签 / 逾期
+desktop-04-light-selected.png     选中态 + 主按钮
+desktop-05-light-tree.png         三层树 + 引导线
+desktop-06-error-toast.png        越界 toast 原文（D3 证据）
+desktop-07-restart.png            重启持久化
+mobile-01-notes-light.png         笔记首页（bg/panel/标题/副标题）
+mobile-02-todos-light.png         待办 4 档旗标 + 逾期
+mobile-03-tree-light.png          三层展开 + 引导线
+mobile-04-task-detail-light.png   父任务信息条
+mobile-05-error-snackbar.png      SnackBar 原文 + 朱砂底
+mobile-06-settings-light.png      设置页分区标题 / 危险项
+mobile-07-delete-dialog-light.png 删除对话框（D1 证据，实测 #F44336）
+mobile-08-search-light.png        搜索结果图标（D2 证据，实测 muted）
+mobile-09-settings-dark.png       深色设置页
+mobile-10-todos-dark.png          深色 4 档旗标
+mobile-11-restart.png             重启持久化
+desktop-results.json / mobile-results.json / token-parity.json   逐项结果
+desktop-run.log / mobile-run.log                                 运行日志
+```

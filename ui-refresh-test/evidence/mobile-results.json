@@ -1,0 +1,191 @@
+{
+  "apk": "D:\\LandC\\projects\\LandcNote\\build\\app\\outputs\\flutter-apk\\app-debug.apk",
+  "results": [
+    {
+      "id": "M-INSTALL",
+      "status": "PASS",
+      "detail": "Performing Streamed Install\r\nSuccess",
+      "evidence": ""
+    },
+    {
+      "id": "M-SEED",
+      "status": "PASS",
+      "detail": "-rw------- 1 u0_a179 u0_a179 4546 2026-12-03 12:59 files/landc_note.json",
+      "evidence": ""
+    },
+    {
+      "id": "M-BOOT",
+      "status": "PASS",
+      "detail": "启动并看到底部导航",
+      "evidence": ""
+    },
+    {
+      "id": "M-LIGHT-PAGE-BG",
+      "status": "PASS",
+      "detail": "页面底 #FAFAF7",
+      "evidence": ""
+    },
+    {
+      "id": "M-LIGHT-APPBAR-PANEL",
+      "status": "PASS",
+      "detail": "顶栏 #FFFFFF",
+      "evidence": ""
+    },
+    {
+      "id": "M-LIGHT-NAVBAR-PANEL",
+      "status": "PASS",
+      "detail": "底栏 #FFFFFF",
+      "evidence": ""
+    },
+    {
+      "id": "M-RECENT-TITLE",
+      "status": "PASS",
+      "detail": "「最近文档」标题 #3F4548",
+      "evidence": ""
+    },
+    {
+      "id": "M-DOC-SUBTITLE",
+      "status": "PASS",
+      "detail": "文档副标题 #73756F",
+      "evidence": ""
+    },
+    {
+      "id": "M-NOTEBOOK-ICON-USERDATA",
+      "status": "INFO",
+      "detail": "笔记本图标 #2196F3（来自用户数据 core notebook.color，不作 token 判定）",
+      "evidence": ""
+    },
+    {
+      "id": "M-PRIO-HIGH",
+      "status": "PASS",
+      "detail": "高旗标 #B04A4A（期望朱砂 #B04A4A）",
+      "evidence": ""
+    },
+    {
+      "id": "M-PRIO-MEDIUM",
+      "status": "PASS",
+      "detail": "中旗标 #B8933A（期望暗金 #B8933A）",
+      "evidence": ""
+    },
+    {
+      "id": "M-PRIO-LOW",
+      "status": "PASS",
+      "detail": "低旗标 #3F4548（期望墨色 #3F4548）",
+      "evidence": ""
+    },
+    {
+      "id": "M-PRIO-NONE",
+      "status": "PASS",
+      "detail": "无优先级不显示旗标：None",
+      "evidence": ""
+    },
+    {
+      "id": "M-OVERDUE",
+      "status": "PASS",
+      "detail": "逾期文字 #B04A4A",
+      "evidence": ""
+    },
+    {
+      "id": "M-TREE-EXPAND",
+      "status": "PASS",
+      "detail": "三层任务全部展开可见",
+      "evidence": ""
+    },
+    {
+      "id": "M-TREE-GUIDE",
+      "status": "PASS",
+      "detail": "子层引导线 #E4E4DE（期望 #E4E4DE）",
+      "evidence": ""
+    },
+    {
+      "id": "M-PARENT-BAR",
+      "status": "PASS",
+      "detail": "父任务信息条底 #E8E8E3（期望 primaryContainer #E8E8E3）",
+      "evidence": ""
+    },
+    {
+      "id": "M-ERROR-SNACKBAR-BG",
+      "status": "PASS",
+      "detail": "SnackBar 朱砂色像素 13082 个，bbox=(42, 1365, 1041, 1488)",
+      "evidence": ""
+    },
+    {
+      "id": "M-ERROR-SNACKBAR-TEXT",
+      "status": "PASS",
+      "detail": "SnackBar 文字色 #FFFFFF",
+      "evidence": ""
+    },
+    {
+      "id": "M-SETTINGS-SECTION",
+      "status": "PASS",
+      "detail": "分区标题 #3F4548",
+      "evidence": ""
+    },
+    {
+      "id": "M-SETTINGS-DANGER",
+      "status": "PASS",
+      "detail": "清除数据图标 #B04A4A",
+      "evidence": ""
+    },
+    {
+      "id": "M-DELETE-BTN-DANGER",
+      "status": "FAIL",
+      "detail": "删除确认按钮文字 #F44336（期望 danger #B04A4A；实测命中即文档 §3.1「纯红不通过」）",
+      "evidence": ""
+    },
+    {
+      "id": "M-SEARCH-NOTE-ICON",
+      "status": "FAIL",
+      "detail": "笔记结果图标 #73756F（文档要求 primary #3F4548）",
+      "evidence": ""
+    },
+    {
+      "id": "M-DARK-PAGE-BG",
+      "status": "PASS",
+      "detail": "深色页面底 #17191B",
+      "evidence": ""
+    },
+    {
+      "id": "M-DARK-PANEL",
+      "status": "PASS",
+      "detail": "深色顶栏 #202326",
+      "evidence": ""
+    },
+    {
+      "id": "M-DARK-ACCENT",
+      "status": "PASS",
+      "detail": "深色分区标题 #AEB6B8",
+      "evidence": ""
+    },
+    {
+      "id": "M-DARK-DANGER",
+      "status": "PASS",
+      "detail": "深色清除图标 #D97A7A",
+      "evidence": ""
+    },
+    {
+      "id": "M-DARK-PRIO-HIGH",
+      "status": "PASS",
+      "detail": "深色高旗标 #D97A7A",
+      "evidence": ""
+    },
+    {
+      "id": "M-DARK-PRIO-MEDIUM",
+      "status": "PASS",
+      "detail": "深色中旗标 #D4B25A",
+      "evidence": ""
+    },
+    {
+      "id": "M-DARK-PRIO-LOW",
+      "status": "PASS",
+      "detail": "深色低旗标 #AEB6B8",
+      "evidence": ""
+    },
+    {
+      "id": "M-RESTART-PERSIST",
+      "status": "PASS",
+      "detail": "重启后任务数据仍在",
+      "evidence": ""
+    }
+  ]
+}

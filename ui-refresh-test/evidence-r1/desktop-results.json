@@ -1,0 +1,177 @@
+{
+  "exitInfo": {
+    "code": null,
+    "signal": "SIGTERM",
+    "stderr": ""
+  },
+  "results": [
+    {
+      "id": "D-TOKEN-BG",
+      "status": "PASS",
+      "detail": "期望 #FAFAF7，实测 #FAFAF7",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-PANEL",
+      "status": "PASS",
+      "detail": "期望 #FFFFFF，实测 #FFFFFF",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-ACCENT",
+      "status": "PASS",
+      "detail": "期望 #3F4548，实测 #3F4548",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-DANGER",
+      "status": "PASS",
+      "detail": "期望 #B04A4A，实测 #B04A4A",
+      "evidence": ""
+    },
+    {
+      "id": "D-TOKEN-FAVORITE",
+      "status": "PASS",
+      "detail": "期望 #B8933A，实测 #B8933A",
+      "evidence": ""
+    },
+    {
+      "id": "D-RADIUS-COL",
+      "status": "PASS",
+      "detail": "期望 12px，实测 12px",
+      "evidence": ""
+    },
+    {
+      "id": "D-GAP",
+      "status": "PASS",
+      "detail": "期望 12px，实测 12px",
+      "evidence": ""
+    },
+    {
+      "id": "D-TAB-UNDERLINE",
+      "status": "PASS",
+      "detail": "期望 2px，实测 2px",
+      "evidence": ""
+    },
+    {
+      "id": "D-BRAND-SQUARE",
+      "status": "PASS",
+      "detail": "期望 4px，实测 4px",
+      "evidence": ""
+    },
+    {
+      "id": "D-TASK-HINT",
+      "status": "PASS",
+      "detail": "\"点任务看详情；行尾 ＋ 加子任务（core 限制 3 层）\"",
+      "evidence": ""
+    },
+    {
+      "id": "D-TAB-STATE",
+      "status": "PASS",
+      "detail": "tab-notes.className=on",
+      "evidence": ""
+    },
+    {
+      "id": "D-CONN-DOT",
+      "status": "PASS",
+      "detail": "连接状态点 rgb(74, 124, 102)",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-BG",
+      "status": "PASS",
+      "detail": "期望 #17191B，实测 #17191B",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-PANEL",
+      "status": "PASS",
+      "detail": "期望 #202326，实测 #202326",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-ACCENT",
+      "status": "PASS",
+      "detail": "期望 #AEB6B8，实测 #AEB6B8",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-DANGER",
+      "status": "PASS",
+      "detail": "期望 #D97A7A，实测 #D97A7A",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-FAVORITE",
+      "status": "PASS",
+      "detail": "期望 #D4B25A，实测 #D4B25A",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-TEXT",
+      "status": "PASS",
+      "detail": "期望 #E8E8E3，实测 #E8E8E3",
+      "evidence": ""
+    },
+    {
+      "id": "D-LIST-CREATED",
+      "status": "PASS",
+      "detail": "清单「UI刷新验收清单」已创建并选中",
+      "evidence": ""
+    },
+    {
+      "id": "D-CREATE-DEPTH-2",
+      "status": "PASS",
+      "detail": "点击第 1 层行尾 ＋：clicked",
+      "evidence": ""
+    },
+    {
+      "id": "D-CREATE-DEPTH-3",
+      "status": "PASS",
+      "detail": "点击第 2 层行尾 ＋：clicked",
+      "evidence": ""
+    },
+    {
+      "id": "D-CREATE-DEPTH-4",
+      "status": "PASS",
+      "detail": "点击第 3 层行尾 ＋：clicked",
+      "evidence": ""
+    },
+    {
+      "id": "D-TREE-GUIDE",
+      "status": "PASS",
+      "detail": "子层引导线 0.666667px / rgb(228, 228, 222)（CSS 1px，WebView2 当前 DPI 折算为 0.666667px）",
+      "evidence": ""
+    },
+    {
+      "id": "D-ENTRY-NOT-PREJUDGED",
+      "status": "PASS",
+      "detail": "{\"count\":3,\"titles\":[\"UI刷新-根任务\",\"UI刷新-第2层\",\"UI刷新-第3层\"],\"guideWidth\":\"0.666667px\",\"guideColor\":\"rgb(228, 228, 222)\",\"subBtnExists\":true,\"subBtnHidden\":false,\"subBtnDisabled\":false}",
+      "evidence": ""
+    },
+    {
+      "id": "D-ERROR-RAW",
+      "status": "PASS",
+      "detail": "toast=\"参数错误：已达到最大层级限制（4层）\" cls=show err",
+      "evidence": ""
+    },
+    {
+      "id": "D-ERROR-STYLE",
+      "status": "PASS",
+      "detail": "toast.className=show err",
+      "evidence": ""
+    },
+    {
+      "id": "D-DATA-PERSIST",
+      "status": "PASS",
+      "detail": "CLI 读取到写入的任务：true",
+      "evidence": ""
+    },
+    {
+      "id": "D-RESTART-PERSIST",
+      "status": "PASS",
+      "detail": "重启后界面仍显示根任务：true",
+      "evidence": ""
+    }
+  ]
+}
