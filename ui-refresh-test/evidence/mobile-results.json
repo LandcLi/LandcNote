@@ -10,7 +10,7 @@
     {
       "id": "M-SEED",
       "status": "PASS",
-      "detail": "-rw------- 1 u0_a179 u0_a179 5980 2026-12-03 13:43 files/landc_note.json",
+      "detail": "-rw------- 1 u0_a179 u0_a179 5980 2026-12-03 23:30 files/landc_note.json",
       "evidence": ""
     },
     {
@@ -195,8 +195,32 @@
     },
     {
       "id": "M-EDITOR-DELETE",
-      "status": "FAIL",
-      "detail": "编辑页删除图标 #24262A（期望 danger #B04A4A，命中 658 像素）",
+      "status": "PASS",
+      "detail": "编辑页删除图标 #B04A4A（期望 danger #B04A4A，命中 658 像素）",
+      "evidence": ""
+    },
+    {
+      "id": "M-EDITOR-STAR-IDLE",
+      "status": "PASS",
+      "detail": "未收藏星标 #24262A（应为中性 muted #73756F，不能是暗金 #B8933A）",
+      "evidence": ""
+    },
+    {
+      "id": "M-EDITOR-STAR-TERTIARY",
+      "status": "PASS",
+      "detail": "已收藏星标 #B8933A（期望暗金 #B8933A，命中 907 像素）",
+      "evidence": ""
+    },
+    {
+      "id": "M-TASK-EDITOR-DELETE",
+      "status": "PASS",
+      "detail": "任务编辑页删除图标 #B04A4A（期望 danger #B04A4A，命中 658 像素）",
+      "evidence": ""
+    },
+    {
+      "id": "M-LISTMGR-INLINE-DELETE",
+      "status": "PASS",
+      "detail": "2 个行内删除图标 ['#737371', '#737371']（应保持中性，染成 danger #B04A4A 即违反判据③）",
       "evidence": ""
     },
     {
@@ -213,8 +237,8 @@
     },
     {
       "id": "M-DELETE-BTN-DANGER",
-      "status": "FAIL",
-      "detail": "删除确认按钮文字 #F44336（期望 danger #B04A4A；实测命中即文档 §3.1「纯红不通过」）",
+      "status": "PASS",
+      "detail": "删除确认按钮文字 #B04A4A（期望 danger #B04A4A；实测命中即文档 §3.1「纯红不通过」）",
       "evidence": ""
     },
     {

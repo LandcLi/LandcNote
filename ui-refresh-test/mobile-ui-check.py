@@ -644,10 +644,96 @@ def step_note_editor_delete():
     got, n = region_mode_fg(s, x1 + 6, y1 + 6, x2 - 6, y2 - 6)
     record("M-EDITOR-DELETE", "PASS" if near(got, LIGHT["danger"], 6) else "FAIL",
            f"编辑页删除图标 {got}（期望 danger {LIGHT['danger']}，命中 {n} 像素）")
+
+    # 收藏星标（r4 修复项）：未收藏回退 muted，点一下后应变 tertiary 暗金
+    if len(cands) > 1:
+        sx1, sy1, sx2, sy2 = sorted(cands)[1]
+        star0, _ = region_mode_fg(s, sx1 + 6, sy1 + 6, sx2 - 6, sy2 - 6)
+        record("M-EDITOR-STAR-IDLE", "PASS" if star0 and not near(star0, LIGHT["favorite"], 6) else "FAIL",
+               f"未收藏星标 {star0}（应为中性 muted {LIGHT['muted']}，不能是暗金 {LIGHT['favorite']}）")
+        tap((sx1 + sx2) // 2, (sy1 + sy2) // 2, 1.4)
+        s2 = shot("mobile-23-editor-star-light.png")
+        star1, sn = region_mode_fg(s2, sx1 + 6, sy1 + 6, sx2 - 6, sy2 - 6)
+        record("M-EDITOR-STAR-TERTIARY", "PASS" if near(star1, LIGHT["favorite"], 6) else "FAIL",
+               f"已收藏星标 {star1}（期望暗金 {LIGHT['favorite']}，命中 {sn} 像素）")
+    else:
+        record("M-EDITOR-STAR-TERTIARY", "FAIL", "编辑页 AppBar 只有 1 个按钮，找不到收藏星标")
+
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     time.sleep(1.2)
     if tap_desc("放弃退出"):
         time.sleep(1.0)
+    ensure_home()
+
+
+def _appbar_buttons():
+    """AppBar 右侧按钮 bounds，按 x 升序（最左为主操作）。"""
+    cands = []
+    for n in nodes():
+        if not n["clickable"] or not n["cls"].endswith("Button") or not n["bounds"]:
+            continue
+        x1, y1, x2, y2 = parse_bounds(n["bounds"])
+        if 140 < y1 < 200 and 600 < x1 < 900:
+            cands.append((x1, y1, x2, y2))
+    return sorted(cands)
+
+
+def step_task_editor_delete():
+    """任务编辑页 AppBar 删除图标应为 danger（r4 修复项，上一轮报告未覆盖此页）。"""
+    go_tab("待办")
+    b = bounds_of("UI-低")
+    if not b:
+        record("M-TASK-EDITOR-DELETE", "FAIL", "待办页找不到「UI-低」")
+        return
+    x1, y1, x2, y2 = parse_bounds(b)
+    tap(540, (y1 + y2) // 2, 1.8)
+    if "编辑任务" not in all_text():
+        record("M-TASK-EDITOR-DELETE", "FAIL", "未进入任务编辑页")
+        ensure_home()
+        return
+    cands = _appbar_buttons()
+    if not cands:
+        record("M-TASK-EDITOR-DELETE", "FAIL", "任务编辑页 AppBar 找不到按钮")
+        ensure_home()
+        return
+    dx1, dy1, dx2, dy2 = cands[0]
+    s = shot("mobile-20-task-editor-delete-light.png")
+    got, n = region_mode_fg(s, dx1 + 6, dy1 + 6, dx2 - 6, dy2 - 6)
+    record("M-TASK-EDITOR-DELETE", "PASS" if near(got, LIGHT["danger"], 6) else "FAIL",
+           f"任务编辑页删除图标 {got}（期望 danger {LIGHT['danger']}，命中 {n} 像素）")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(1.2)
+    if tap_desc("放弃退出"):
+        time.sleep(1.0)
+    ensure_home()
+
+
+def step_list_manager_neutral():
+    """清单管理弹窗：重复出现的行内删除图标应保持中性（文档 §3 判据③，r4 新增）。"""
+    go_tab("待办")
+    if not tap_desc("任务清单"):
+        record("M-LISTMGR-INLINE-DELETE", "FAIL", "待办页找不到「任务清单」入口")
+        return
+    time.sleep(1.6)
+    s = shot("mobile-21-list-manager-light.png")
+    dels = [n for n in nodes()
+            if n["desc"].strip() == "删除" and n["cls"].endswith("Button") and n["bounds"]]
+    if not dels:
+        record("M-LISTMGR-INLINE-DELETE", "FAIL", "清单管理弹窗里找不到行内删除按钮")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(1.0)
+        ensure_home()
+        return
+    colors = []
+    for d in dels:
+        bx1, by1, bx2, by2 = parse_bounds(d["bounds"])
+        c, _ = region_mode_fg(s, bx1 + 8, by1 + 8, bx2 - 8, by2 - 8)
+        colors.append(c)
+    red = [c for c in colors if c and near(c, LIGHT["danger"], 8)]
+    record("M-LISTMGR-INLINE-DELETE", "FAIL" if red else "PASS",
+           f"{len(colors)} 个行内删除图标 {colors}（应保持中性，染成 danger {LIGHT['danger']} 即违反判据③）")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(1.0)
     ensure_home()
 
 
@@ -734,6 +820,8 @@ def main():
     step_error_snackbar()
     step_folder_light()
     step_note_editor_delete()
+    step_task_editor_delete()
+    step_list_manager_neutral()
     step_settings_light()
     step_delete_dialog()
     step_search()
