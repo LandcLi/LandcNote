@@ -133,6 +133,8 @@ class _TodosPageState extends State<TodosPage> {
                               if (mounted) setState(() {});
                             },
                           ),
+                          // 行内删除保持中性色：这是重复出现的次要入口，
+                          // 危险色留到确认对话框一次出现，避免整列红点。
                           IconButton(
                             icon: const Icon(Icons.delete_outline),
                             tooltip: '删除',

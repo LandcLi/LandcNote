@@ -72,7 +72,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           actions: [
             if (_isEditing)
               IconButton(
-                icon: const Icon(Icons.delete_outline),
+                icon: Icon(
+                  Icons.delete_outline,
+                  color: Theme.of(context).colorScheme.error,
+                ),
                 onPressed: _deleteTask,
               ),
             IconButton(

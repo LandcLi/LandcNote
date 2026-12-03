@@ -83,6 +83,12 @@ UI 一旦把 core 的原文改写成"最多三层"之类，就等于 UI 侧长�
 > 朱砂（暗红）**只用于删除/错误等危险语义**，暗金**只用于收藏星标**，其余一律墨灰层次。
 > 色值以本节为准；两端同名同值（已脚本校验），只有优先级档位映射不同（见 3.5）。
 
+> **危险色的出现位置（判据，勿误判）**：沿用「危险色只在最后一步出现」的原则——
+> ① 页面级删除入口（编辑页 AppBar 的删除图标）用 `danger`；
+> ② 确认对话框里的「删除」按钮用 `danger`；
+> ③ **重复出现的行内删除图标保持中性**（如清单管理里每行一个的删除图标）——若把行内图标也染朱砂，
+> 五个清单就是五个红点，视觉噪音大于提示价值。**这类中性行内图标不算缺陷**，不要按「删除未上色」判 FAIL。
+
 ### 3.1 全局色板（11 个 token，两端完全相同）
 
 **测试方法**：用取色器（如 PowerToys ColorPicker / 截图取色）点页面相应区域，对比下表 hex。
@@ -136,7 +142,9 @@ Flutter 侧页面代码通过 `colorScheme.<角色>` 取色，实际解析到上
 | | 高亮文档标题 | `accent` `#3F4548`/`#AEB6B8` | w600（改前 bold 黑） |
 | | 子层引导线 | `outlineVariant` `#E4E4DE`/`#34383C` | **仅子层有**，1px 左侧竖线；顶层无 |
 | | 空状态 | `muted` | — |
-| **笔记编辑** `note_detail` | "删除"按钮文字 | `danger` `#B04A4A`/`#D97A7A` | — |
+| **笔记编辑** `note_detail` | AppBar 删除图标 | `danger` `#B04A4A`/`#D97A7A` | 未上色会渲染成正文色 `#24262A`（会判 FAIL） |
+| | "删除"按钮文字（确认框） | `danger` `#B04A4A`/`#D97A7A` | 纯红 `#F44336` 即未生效 |
+| | AppBar 收藏星标 | 已收藏 `tertiary` `#B8933A`/`#D4B25A`；未收藏回退 `muted` | — |
 | | SnackBar（错误提示） | 背景 `danger`、白字 `#FFFFFF` | floating + 圆角 8；**文案不变**（见 2.1） |
 | **待办首页** `todos_page` | 优先级旗标·高 | `danger` `#B04A4A`/`#D97A7A` | — |
 | | 优先级旗标·中 | `tertiary` `#B8933A`/`#D4B25A` | — |
@@ -152,6 +160,7 @@ Flutter 侧页面代码通过 `colorScheme.<角色>` 取色，实际解析到上
 | | 父任务信息条图标 | `primary` `#3F4548`/`#AEB6B8` | — |
 | | 父任务信息条文字 | `onPrimaryContainer` `#3F4548`/`#E8E8E3` | — |
 | | 优先级旗标 | 同待办首页 4 档映射 | — |
+| | AppBar 删除图标 | `danger` `#B04A4A`/`#D97A7A` | 未上色会渲染成正文色（会判 FAIL） |
 | | "放弃退出"/"删除"按钮 | `danger` `#B04A4A`/`#D97A7A` | **文案不变**（见 2.1） |
 | **设置** `settings_page` | 分区标题 | `accent` `#3F4548`/`#AEB6B8` | w600（改前 primaryColor+bold） |
 | | "清除所有数据"图标+文字 | `danger` `#B04A4A`/`#D97A7A` | — |
@@ -307,6 +316,19 @@ dart analyze lib/app lib/features
 
 > 若测试拿到的是 `c2e4cdf` 单独构建的包（不含此修复），3.3 表中的"辅助灰"项会失败——请以包含本修复的最新分支构建为准。
 
+## 附录 D · 测试报告 D1–D4 的处理（v3 补记）
+
+针对 `UI-REFRESH-TEST-REPORT.md` v3 的 4 处 P1 偏差：
+
+| # | 处理 | 说明 |
+|---|---|---|
+| D1 删除确认按钮 `#F44336` | **已修** | `notes_page`(1) / `notebook_detail`(2) 三处 `Colors.red` → `colorScheme.error` |
+| D3 桌面 toast 圆角 12 | **已修** | `#toast` 改 `var(--radius)`=8，与移动 SnackBar 一致 |
+| D4 编辑页删除图标未上色 | **已修** | 笔记编辑页 + **任务编辑页**（同款问题，报告未覆盖）AppBar 删除图标 → `danger` |
+| D2 搜索结果图标渲染 muted | **未改代码** | 源码写的是显式 `colorScheme.primary`；widget 实测证明显式色不会被 `ListTile` 覆盖（渲染确为 `#3F4548`），只有不给颜色才回落 muted。判定为**被测包与分支源码不一致**，需用本分支重出包复验；按报告建议包 `IconTheme.merge` 属无效改动。 |
+
+附带修正：笔记编辑页 AppBar 的收藏星标原先也没上色（已收藏仍显示墨色），一并改为已收藏用 `tertiary`。
+
 ---
 
-_文档版本：v2 · 2026-12-03 · 依据 commit `c2e4cdf` 的实际 diff + 附带 onSurfaceVariant 修复 编写_
+_文档版本：v3 · 2026-12-03 · 依据 `c2e4cdf` 的实际 diff + `onSurfaceVariant` 修复 + D1/D3/D4 修复 编写_

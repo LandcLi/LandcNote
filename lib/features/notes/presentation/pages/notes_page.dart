@@ -279,7 +279,10 @@ class _NotesPageState extends State<NotesPage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除', style: TextStyle(color: Colors.red)),
+              child: Text(
+                '删除',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             ),
           ],
         ),

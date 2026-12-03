@@ -128,12 +128,19 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
           actions: [
             if (_isEditing)
               IconButton(
-                icon: const Icon(Icons.delete_outline),
+                icon: Icon(
+                  Icons.delete_outline,
+                  color: Theme.of(context).colorScheme.error,
+                ),
                 onPressed: _deleteDocument,
               ),
             IconButton(
               icon: Icon(
                 _document?.isFavorite == true ? Icons.star : Icons.star_border,
+                // 已收藏用 tertiary（暗金），未收藏回落到默认图标色（muted），与列表页一致
+                color: _document?.isFavorite == true
+                    ? Theme.of(context).colorScheme.tertiary
+                    : null,
               ),
               onPressed: _toggleFavorite,
             ),
