@@ -10,7 +10,7 @@
     {
       "id": "M-SEED",
       "status": "PASS",
-      "detail": "-rw------- 1 u0_a179 u0_a179 4546 2026-12-03 12:59 files/landc_note.json",
+      "detail": "-rw------- 1 u0_a179 u0_a179 5980 2026-12-03 13:43 files/landc_note.json",
       "evidence": ""
     },
     {
@@ -52,7 +52,7 @@
     {
       "id": "M-NOTEBOOK-ICON-USERDATA",
       "status": "INFO",
-      "detail": "笔记本图标 #2196F3（来自用户数据 core notebook.color，不作 token 判定）",
+      "detail": "笔记本图标 #FAFAF7（来自用户数据 core notebook.color，不作 token 判定）",
       "evidence": ""
     },
     {
@@ -86,6 +86,42 @@
       "evidence": ""
     },
     {
+      "id": "M-DONE-MUTED",
+      "status": "PASS",
+      "detail": "完成态标题主色 #73756F（期望 muted #73756F，命中 1094 像素）",
+      "evidence": ""
+    },
+    {
+      "id": "M-DONE-STRIKE",
+      "status": "PASS",
+      "detail": "删除线：最长横段 110px / 次长 44px（比值 2.50，阈值 ≥1.7 且 ≥55px）",
+      "evidence": ""
+    },
+    {
+      "id": "M-DONE-STRIKE-CONTROL",
+      "status": "PASS",
+      "detail": "对照：未完成「UI-无」最长横段 0px / 次长 0px，应无删除线",
+      "evidence": ""
+    },
+    {
+      "id": "M-SWIPE-BG",
+      "status": "PASS",
+      "detail": "滑动删除底色 #B04A4A，danger 像素 45085（期望朱砂 #B04A4A）",
+      "evidence": ""
+    },
+    {
+      "id": "M-SWIPE-ICON",
+      "status": "PASS",
+      "detail": "删除图标白色列 31 列（x=992~1022）",
+      "evidence": ""
+    },
+    {
+      "id": "M-SWIPE-NO-DATA-LOSS",
+      "status": "PASS",
+      "detail": "回弹后「UI-低」仍在（未误删）",
+      "evidence": ""
+    },
+    {
       "id": "M-TREE-EXPAND",
       "status": "PASS",
       "detail": "三层任务全部展开可见",
@@ -113,6 +149,54 @@
       "id": "M-ERROR-SNACKBAR-TEXT",
       "status": "PASS",
       "detail": "SnackBar 文字色 #FFFFFF",
+      "evidence": ""
+    },
+    {
+      "id": "M-FOLDER-ICON",
+      "status": "PASS",
+      "detail": "文件夹图标 #B8933A（期望 tertiary #B8933A，命中 665 像素）",
+      "evidence": ""
+    },
+    {
+      "id": "M-FOLDER-TOP-NO-GUIDE",
+      "status": "PASS",
+      "detail": "顶层文件夹左缘无引导线（x<12 命中 0 像素）",
+      "evidence": ""
+    },
+    {
+      "id": "M-FOLDER-GUIDE",
+      "status": "PASS",
+      "detail": "子文件夹引导线 x=[1, 2, 3]（期望 outlineVariant #E4E4DE 贴左缘）",
+      "evidence": ""
+    },
+    {
+      "id": "M-FOLDER-ICON-CHILD",
+      "status": "PASS",
+      "detail": "子文件夹图标 #B8933A",
+      "evidence": ""
+    },
+    {
+      "id": "M-FOLDER-DOC",
+      "status": "PASS",
+      "detail": "二级展开后可见「UI文件夹笔记」",
+      "evidence": ""
+    },
+    {
+      "id": "M-FOLDER-GUIDE-D2",
+      "status": "PASS",
+      "detail": "第三层（笔记）引导线 x=[1, 2, 3]",
+      "evidence": ""
+    },
+    {
+      "id": "M-FOLDER-DOC-ICON",
+      "status": "INFO",
+      "detail": "文件夹内笔记图标 #73756F（文档未规定该处图标色，仅记录）",
+      "evidence": ""
+    },
+    {
+      "id": "M-EDITOR-DELETE",
+      "status": "FAIL",
+      "detail": "编辑页删除图标 #24262A（期望 danger #B04A4A，命中 658 像素）",
       "evidence": ""
     },
     {
@@ -185,6 +269,36 @@
       "id": "M-RESTART-PERSIST",
       "status": "PASS",
       "detail": "重启后任务数据仍在",
+      "evidence": ""
+    },
+    {
+      "id": "M-FONT200-BOOT",
+      "status": "PASS",
+      "detail": "200% 字体下启动并显示底部导航",
+      "evidence": ""
+    },
+    {
+      "id": "M-FONT200-NO-OVERFLOW",
+      "status": "PASS",
+      "detail": "溢出警戒：黄色像素 0（阈值 <300），logcat overflow 0 条",
+      "evidence": ""
+    },
+    {
+      "id": "M-FONT200-TASK-READABLE",
+      "status": "PASS",
+      "detail": "200% 字体下任务标题仍可见（UI-高）",
+      "evidence": ""
+    },
+    {
+      "id": "M-FONT200-FILTER",
+      "status": "PASS",
+      "detail": "筛选「已完成」200% 字体下被裁到只剩首字（文字右留白 0px），横滑后留白 45px、完整可读（文字仍可达，属可用性提示）",
+      "evidence": ""
+    },
+    {
+      "id": "M-FONT-RESTORE",
+      "status": "PASS",
+      "detail": "字体恢复 100% 后应用正常",
       "evidence": ""
     }
   ]

@@ -285,6 +285,31 @@ async function main() {
       record(`D-DARK-${k.toUpperCase()}`, norm(want) === norm(dt[k]) ? 'PASS' : 'FAIL', `期望 ${want}，实测 ${dt[k]}`);
     }
     await cdp.shot('desktop-02-dark-notes.png');
+
+    // ---------- 3b. 深色下的笔记选中态（浅色已在第 2 段验过，深色单列避免只测 token） ----------
+    const dDocClick = await cdp.eval(`(() => {
+      const it = document.querySelector('#documents .item');
+      if (!it) return false; it.click(); return true;
+    })()`);
+    await sleep(500);
+    const dDocSel = await cdp.eval(`(() => {
+      const el = document.querySelector('#documents .item.active');
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const t = el.querySelector('.t');
+      return { bg: cs.backgroundColor, bl: cs.borderLeftWidth, blc: cs.borderLeftColor,
+        tColor: t ? getComputedStyle(t).color : null, tWeight: t ? getComputedStyle(t).fontWeight : null };
+    })()`);
+    record('D-DARK-DOC-SELECT', dDocClick && dDocSel ? 'PASS' : 'FAIL', `深色点选笔记=${dDocClick}，active=${Boolean(dDocSel)}`);
+    if (dDocSel) {
+      record('D-DARK-DOC-SEL-BG', norm(dDocSel.bg).includes('42,47,49') ? 'PASS' : 'FAIL',
+        `深色选中底 ${dDocSel.bg}（期望 accent-soft #2A2F31）`);
+      record('D-DARK-DOC-SEL-BAR', cssThicknessOk(dDocSel.bl, 3) && norm(dDocSel.blc).includes('174,182,184') ? 'PASS' : 'FAIL',
+        `深色选中竖条 ${dDocSel.bl} ${dDocSel.blc}（期望 accent #AEB6B8，CSS 3px）`);
+      record('D-DARK-DOC-SEL-TITLE', norm(dDocSel.tColor).includes('174,182,184') && norm(dDocSel.tWeight) === '600' ? 'PASS' : 'FAIL',
+        `深色选中标题 ${dDocSel.tColor} w=${dDocSel.tWeight}`);
+    }
+    await cdp.shot('desktop-02b-dark-selected.png');
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     await sleep(250);
 
@@ -346,6 +371,37 @@ async function main() {
         `主按钮 底 ${rowSel.btnBg} 字 ${rowSel.btnColor} r=${rowSel.btnRadius}`);
     }
     await cdp.shot('desktop-04-light-selected.png');
+
+    // ---------- 4b. 深色下的任务行选中态 ----------
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await sleep(350);
+    const dRowClick = await cdp.eval(`(() => {
+      const rows = [...document.querySelectorAll('#task-tree .task-row')];
+      const row = rows.find(r => (r.querySelector('.t')?.textContent || '') === 'UI-高') || rows[0];
+      if (!row) return false;
+      row.querySelector('.t').click(); return true;
+    })()`);
+    await sleep(600);
+    const dRowSel = await cdp.eval(`(() => {
+      const el = document.querySelector('#task-tree .task-row.sel');
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const btn = document.getElementById('d-save');
+      const bcs = btn ? getComputedStyle(btn) : null;
+      return { bg: cs.backgroundColor, bl: cs.borderLeftWidth, blc: cs.borderLeftColor,
+        btnBg: bcs?.backgroundColor, btnColor: bcs?.color };
+    })()`);
+    record('D-DARK-TASK-SELECT', dRowClick && dRowSel ? 'PASS' : 'FAIL', `深色点选任务行=${dRowClick}`);
+    if (dRowSel) {
+      record('D-DARK-TASK-SEL-BG', norm(dRowSel.bg).includes('42,47,49') ? 'PASS' : 'FAIL', `深色任务行选中底 ${dRowSel.bg}`);
+      record('D-DARK-TASK-SEL-BAR', cssThicknessOk(dRowSel.bl, 3) && norm(dRowSel.blc).includes('174,182,184') ? 'PASS' : 'FAIL',
+        `深色任务行竖条 ${dRowSel.bl} ${dRowSel.blc}`);
+      record('D-DARK-BTN-PRIMARY', hex(dRowSel.btnBg) === '#AEB6B8' && hex(dRowSel.btnColor) === '#17191B' ? 'PASS' : 'FAIL',
+        `深色主按钮 底 ${dRowSel.btnBg} 字 ${dRowSel.btnColor}`);
+    }
+    await cdp.shot('desktop-04b-dark-selected.png');
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    await sleep(300);
 
     // ---------- 5. 建 4 层任务：引导线 / 入口不预判 / 越界文案 ----------
     const addRoot = async (title) => {

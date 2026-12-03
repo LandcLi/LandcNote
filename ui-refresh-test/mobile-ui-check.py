@@ -432,6 +432,289 @@ def step_restart():
     shot("mobile-11-restart.png")
 
 
+# ---------- 以下为报告 §7 原「未覆盖」项的补测 ----------
+
+def _is_bg(px):
+    return (abs(px[0] - 250) < 12 and abs(px[1] - 250) < 12 and abs(px[2] - 247) < 12) or (
+        px[0] > 243 and px[1] > 243 and px[2] > 243)
+
+
+def strike_runs(s, x1, x2, y1, y2):
+    """返回每行「非背景连续像素」的最长段长度，降序。删除线是一条横跨标题的直线，
+    其长度显著大于任何笔画横画，因此 (最长, 次长) 的比值可判是否存在删除线。"""
+    runs = []
+    for y in range(y1, y2):
+        run = mx = 0
+        for x in range(x1, x2):
+            if _is_bg(s.rgb(x, y)):
+                run = 0
+            else:
+                run += 1
+                mx = max(mx, run)
+        runs.append(mx)
+    runs.sort(reverse=True)
+    return runs
+
+
+def region_mode_fg(s, x1, y1, x2, y2):
+    """取区域内出现最多的非背景色（文字/图标主色）。"""
+    from collections import Counter
+    c = Counter()
+    for y in range(y1, y2):
+        for x in range(x1, x2):
+            px = s.rgb(x, y)
+            if not _is_bg(px):
+                c[px] += 1
+    if not c:
+        return None, 0
+    px, n = c.most_common(1)[0]
+    return "#%02X%02X%02X" % px, n
+
+
+def tap_chip(label, timeout=6):
+    """点待办页顶部筛选 chip；desc 精确匹配，避免误点同名任务行（如「UI-已完成」）。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for n in nodes():
+            if n["clickable"] and n["desc"].strip() == label:
+                x, y = center(n["bounds"])
+                tap(x, y, 1.5)
+                return True
+        time.sleep(0.3)
+    return False
+
+
+def step_completed_light():
+    """完成态任务：文字 muted + 删除线；并用未完成任务做反向对照，证明判定有区分力。"""
+    go_tab("待办")
+    if not tap_chip("已完成"):
+        record("M-DONE-MUTED", "FAIL", "找不到「已完成」筛选")
+        return
+    time.sleep(1.6)
+    b = bounds_of("UI-已完成")
+    if not b:
+        record("M-DONE-MUTED", "FAIL", "已完成筛选下没有「UI-已完成」")
+        return
+    s = shot("mobile-14-done-light.png")
+    x1, y1, x2, y2 = parse_bounds(b)
+    color, cn = region_mode_fg(s, x1 + 290, y1 + 15, x2 - 250, y2 - 15)
+    record("M-DONE-MUTED", "PASS" if near(color, LIGHT["muted"], 5) else "FAIL",
+           f"完成态标题主色 {color}（期望 muted {LIGHT['muted']}，命中 {cn} 像素）")
+    runs = strike_runs(s, x1 + 290, x2 - 250, y1 + 15, y2 - 15)
+    top, second = runs[0], runs[1] if len(runs) > 1 else 0
+    has_strike = top >= 55 and second > 0 and top / second >= 1.7
+    record("M-DONE-STRIKE", "PASS" if has_strike else "FAIL",
+           f"删除线：最长横段 {top}px / 次长 {second}px（比值 {top / max(second, 1):.2f}，阈值 ≥1.7 且 ≥55px）")
+
+    # 反向对照：未完成的 UI-无 不应有删除线
+    if tap_chip("全部"):
+        time.sleep(1.4)
+        b2 = bounds_of("UI-无")
+        if b2:
+            s2 = snap()
+            x1, y1, x2, y2 = parse_bounds(b2)
+            r2 = strike_runs(s2, x1 + 290, x2 - 250, y1 + 15, y2 - 15)
+            t2, s2nd = r2[0], r2[1] if len(r2) > 1 else 0
+            ok = not (t2 >= 55 and s2nd > 0 and t2 / s2nd >= 1.7)
+            record("M-DONE-STRIKE-CONTROL", "PASS" if ok else "FAIL",
+                   f"对照：未完成「UI-无」最长横段 {t2}px / 次长 {s2nd}px，应无删除线")
+
+
+def step_swipe_delete():
+    """滑动删除：左滑到中途截图，验背景 danger + 删除图标白（不松手，避免真删数据）。"""
+    go_tab("待办")
+    b = bounds_of("UI-低")
+    if not b:
+        record("M-SWIPE-BG", "FAIL", "找不到用于滑动的「UI-低」")
+        return
+    x1, y1, x2, y2 = parse_bounds(b)
+    yc = (y1 + y2) // 2
+    adb("shell", "input", "motionevent", "DOWN", "1000", str(yc))
+    time.sleep(0.2)
+    for x in (900, 800, 700, 620, 560):
+        adb("shell", "input", "motionevent", "MOVE", str(x), str(yc))
+        time.sleep(0.08)
+    time.sleep(0.5)
+    s = snap()
+    save(s, OUT / "mobile-15-swipe-delete-light.png")
+
+    def is_danger(px):
+        return abs(px[0] - 176) <= 8 and abs(px[1] - 74) <= 8 and abs(px[2] - 74) <= 8
+
+    red = [(x, y) for y in range(y1 + 5, y2 - 5) for x in range(0, s.w) if is_danger(s.rgb(x, y))]
+    area = len(red)
+    record("M-SWIPE-BG", "PASS" if area > 5000 else "FAIL",
+           f"滑动删除底色 {LIGHT['danger'] if area else '未出现'}，danger 像素 {area}（期望朱砂 #B04A4A）")
+    if red:
+        rx0 = min(x for x, _ in red)
+        rx1 = max(x for x, _ in red)
+        lo, hi = max(rx0 + 20, 450), min(rx1 + 1, 1040)
+        icon_cols = []
+        for x in range(lo, hi):
+            col = [s.rgb(x, y) for y in range(y1 + 8, y2 - 8)]
+            nwhite = sum(1 for p in col if p[0] > 245 and p[1] > 245 and p[2] > 245)
+            nred = sum(1 for p in col if is_danger(p))
+            # 图标列：既有白笔画、又被红底夹住（整列红占比 20%~85%）；
+            # 纯红列 nwhite=0，前景卡片列 nred=0，两者都被排除
+            if nwhite > 15 and 0.2 < nred / len(col) < 0.85:
+                icon_cols.append(x)
+        record("M-SWIPE-ICON", "PASS" if len(icon_cols) > 8 else "FAIL",
+               f"删除图标白色列 {len(icon_cols)} 列"
+               + (f"（x={min(icon_cols)}~{max(icon_cols)}）" if icon_cols else "（红底内未找到被夹住的白笔画）"))
+    # 回弹，不触发删除
+    adb("shell", "input", "motionevent", "MOVE", "1000", str(yc))
+    time.sleep(0.2)
+    adb("shell", "input", "motionevent", "UP", "1000", str(yc))
+    time.sleep(1.0)
+    record("M-SWIPE-NO-DATA-LOSS", "PASS" if bounds_of("UI-低") else "FAIL", "回弹后「UI-低」仍在（未误删）")
+
+
+def step_folder_light():
+    """笔记本内的分组树：文件夹图标 tertiary、子层引导线 outlineVariant、顶层无引导线。"""
+    go_tab("笔记")
+    if not tap_desc("默认笔记本"):
+        record("M-FOLDER-ICON", "FAIL", "笔记首页找不到「默认笔记本」")
+        return
+    time.sleep(1.8)
+    if not bounds_of("UI分组A"):
+        record("M-FOLDER-ICON", "FAIL", "笔记本内没有「UI分组A」（seed 未生效？）")
+        return
+    # 顶层文件夹
+    x1, y1, x2, y2 = parse_bounds(bounds_of("UI分组A"))
+    s = snap()
+    icon, n = region_mode_fg(s, x1, y1 + 8, 260, y2 - 8)
+    record("M-FOLDER-ICON", "PASS" if near(icon, LIGHT["favorite"], 6) else "FAIL",
+           f"文件夹图标 {icon}（期望 tertiary {LIGHT['favorite']}，命中 {n} 像素）")
+    top_line = [x for x in range(0, 12) for y in range(y1 + 10, y2 - 10) if near(s.pixel(x, y), LIGHT["line"], 14)]
+    record("M-FOLDER-TOP-NO-GUIDE", "PASS" if not top_line else "FAIL",
+           f"顶层文件夹左缘无引导线（x<12 命中 {len(top_line)} 像素）")
+    # 展开父分组 → 子分组
+    tap(540, (y1 + y2) // 2, 1.4)
+    if not bounds_of("UI子分组"):
+        record("M-FOLDER-GUIDE", "FAIL", "展开后没有「UI子分组」")
+        return
+    x1, y1, x2, y2 = parse_bounds(bounds_of("UI子分组"))
+    s = snap()
+    save(s, OUT / "mobile-12-folder-light.png")
+    line = [x for x in range(0, 12) for y in range(y1 + 10, y2 - 10) if near(s.pixel(x, y), LIGHT["line"], 14)]
+    record("M-FOLDER-GUIDE", "PASS" if line else "FAIL",
+           f"子文件夹引导线 x={sorted(set(line))}（期望 outlineVariant {LIGHT['line']} 贴左缘）")
+    icon2, _ = region_mode_fg(s, x1, y1 + 8, 260, y2 - 8)
+    record("M-FOLDER-ICON-CHILD", "PASS" if near(icon2, LIGHT["favorite"], 6) else "FAIL", f"子文件夹图标 {icon2}")
+    # 再展开 → 文件夹内笔记
+    tap(540, (y1 + y2) // 2, 1.4)
+    record("M-FOLDER-DOC", "PASS" if bounds_of("UI文件夹笔记") else "FAIL",
+           "二级展开后可见「UI文件夹笔记」" if bounds_of("UI文件夹笔记") else "二级展开后看不到文件夹内笔记")
+    s2 = shot("mobile-13-folder-tree-light.png")
+    b = bounds_of("UI文件夹笔记")
+    if b:
+        x1, y1, x2, y2 = parse_bounds(b)
+        dline = [x for x in range(0, 12) for y in range(y1 + 10, y2 - 10) if near(s2.pixel(x, y), LIGHT["line"], 14)]
+        record("M-FOLDER-GUIDE-D2", "PASS" if dline else "FAIL", f"第三层（笔记）引导线 x={sorted(set(dline))}")
+        dicon, _ = region_mode_fg(s2, x1, y1 + 8, 260, y2 - 8)
+        record("M-FOLDER-DOC-ICON", "INFO", f"文件夹内笔记图标 {dicon}（文档未规定该处图标色，仅记录）")
+    ensure_home()
+
+
+def step_note_editor_delete():
+    """笔记编辑页 AppBar 的删除按钮应为 danger（文档 §3.1「删除按钮」）。"""
+    go_tab("笔记")
+    if not tap_desc("UI笔记A"):
+        record("M-EDITOR-DELETE", "FAIL", "笔记首页找不到「UI笔记A」")
+        return
+    time.sleep(2.0)
+    if "编辑笔记" not in all_text():
+        record("M-EDITOR-DELETE", "FAIL", "未进入笔记编辑页")
+        ensure_home()
+        return
+    # AppBar 内 y∈[147,273] 且 x<850 的最左 Button 即删除
+    cands = []
+    for n in nodes():
+        if not n["clickable"] or not n["cls"].endswith("Button") or not n["bounds"]:
+            continue
+        x1, y1, x2, y2 = parse_bounds(n["bounds"])
+        if 140 < y1 < 200 and 600 < x1 < 860:
+            cands.append((x1, y1, x2, y2))
+    if not cands:
+        record("M-EDITOR-DELETE", "FAIL", "编辑页 AppBar 找不到删除按钮")
+        ensure_home()
+        return
+    x1, y1, x2, y2 = sorted(cands)[0]
+    s = shot("mobile-16-editor-delete-light.png")
+    got, n = region_mode_fg(s, x1 + 6, y1 + 6, x2 - 6, y2 - 6)
+    record("M-EDITOR-DELETE", "PASS" if near(got, LIGHT["danger"], 6) else "FAIL",
+           f"编辑页删除图标 {got}（期望 danger {LIGHT['danger']}，命中 {n} 像素）")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(1.2)
+    if tap_desc("放弃退出"):
+        time.sleep(1.0)
+    ensure_home()
+
+
+def step_font_scale():
+    """200% 系统字体：不崩、不溢出、文案仍可读；筛选栏靠横滑可达。"""
+    adb("logcat", "-c")
+    adb("shell", "settings", "put", "system", "font_scale", "2.0")
+    time.sleep(1)
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(1)
+    adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
+    time.sleep(7)
+    ok_nav = "标签，共 3 个" in all_text()
+    record("M-FONT200-BOOT", "PASS" if ok_nav else "FAIL", "200% 字体下启动并显示底部导航" if ok_nav else "启动异常")
+    s = shot("mobile-17-fontscale200-notes.png")
+    from collections import Counter
+    yellow = 0
+    for y in range(0, s.h, 4):
+        for x in range(0, s.w, 4):
+            px = s.rgb(x, y)
+            if px[0] > 230 and px[1] > 210 and px[2] < 80:
+                yellow += 1
+    log = adb("logcat", "-d", check=False).decode("utf-8", "replace")
+    overflow_log = log.lower().count("overflow")
+    record("M-FONT200-NO-OVERFLOW", "PASS" if yellow < 300 and overflow_log == 0 else "FAIL",
+           f"溢出警戒：黄色像素 {yellow}（阈值 <300），logcat overflow {overflow_log} 条")
+    go_tab("待办")
+    s2 = shot("mobile-18-fontscale200-todos.png")
+    b = bounds_of("UI-高")
+    record("M-FONT200-TASK-READABLE", "PASS" if b else "FAIL", "200% 字体下任务标题仍可见（UI-高）")
+    # 筛选栏：200% 字体下第四个 chip 会被裁（文字贴到 chip 右缘、无正常留白），横滑后恢复
+    exact = lambda: next((n["bounds"] for n in nodes() if n["clickable"] and n["desc"].strip() == "已完成"), None)
+    b = exact()
+    if b:
+        def chip_margin(pic, bb):
+            cx1, cy1, cx2, cy2 = parse_bounds(bb)
+            xs = [x for x in range(cx1, min(cx2 + 1, 1080))
+                  for y in range(cy1 + 8, cy2 - 8) if not _is_bg(pic.rgb(x, y))]
+            return (cx2 - max(xs)) if xs else None
+
+        m1 = chip_margin(s2, b)
+        cut = m1 is not None and m1 < 10  # 正常 chip 文字右留白 ~45px；贴边即被裁
+        if cut:
+            cx1, cy1, cx2, cy2 = parse_bounds(b)
+            yc = (cy1 + cy2) // 2
+            adb("shell", "input", "swipe", "800", str(yc), "300", str(yc), "400")
+            time.sleep(1.3)
+            s3 = shot("mobile-19-fontscale200-filter-scrolled.png")
+            b3 = exact()
+            m2 = chip_margin(s3, b3) if b3 else None
+            ok = m2 is not None and m2 >= 10
+            record("M-FONT200-FILTER", "PASS" if ok else "FAIL",
+                   f"筛选「已完成」200% 字体下被裁到只剩首字（文字右留白 {m1}px），"
+                   f"横滑后留白 {m2}px、完整可读（文字仍可达，属可用性提示）")
+        else:
+            record("M-FONT200-FILTER", "PASS", f"筛选「已完成」200% 字体下完整显示（右留白 {m1}px）")
+    else:
+        record("M-FONT200-FILTER", "FAIL", "200% 字体下找不到「已完成」筛选")
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    time.sleep(1)
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(1)
+    adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
+    time.sleep(6)
+    record("M-FONT-RESTORE", "PASS" if "标签，共 3 个" in all_text() else "FAIL", "字体恢复 100% 后应用正常")
+
+
 def main():
     if not ensure_device():
         return 2
@@ -445,13 +728,18 @@ def main():
         return 1
     step_notes_light()
     step_todos_light()
+    step_completed_light()
+    step_swipe_delete()
     step_tree_and_detail()
     step_error_snackbar()
+    step_folder_light()
+    step_note_editor_delete()
     step_settings_light()
     step_delete_dialog()
     step_search()
     step_dark()
     step_restart()
+    step_font_scale()
 
     OUT.joinpath("mobile-results.json").write_text(
         json.dumps({"apk": APK, "results": RESULTS}, ensure_ascii=False, indent=2), encoding="utf-8")

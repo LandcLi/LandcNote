@@ -8,33 +8,65 @@
       "parent_id": null,
       "sort_order": 0,
       "is_expanded": true,
-      "created_at": 1796300014557,
-      "updated_at": 1796300014557
+      "created_at": 1796303867460,
+      "updated_at": 1796303867460
     }
   ],
-  "folders": [],
+  "folders": [
+    {
+      "id": "fold_ui_a",
+      "notebook_id": "default",
+      "name": "UI分组A",
+      "parent_id": null,
+      "created_at": 1796400000000,
+      "updated_at": 1796400000000,
+      "sort_order": 0,
+      "is_expanded": true
+    },
+    {
+      "id": "fold_ui_a1",
+      "notebook_id": "default",
+      "name": "UI子分组",
+      "parent_id": "fold_ui_a",
+      "created_at": 1796400000001,
+      "updated_at": 1796400000001,
+      "sort_order": 0,
+      "is_expanded": true
+    }
+  ],
   "documents": [
     {
-      "id": "doc_1796300017545_35704_1",
+      "id": "doc_1796303868233_35120_1",
       "notebook_id": "default",
       "folder_id": null,
       "title": "UI笔记A",
       "content": "水墨丹青 正文A",
       "is_favorite": false,
       "sort_order": 0,
-      "created_at": 1796300017545,
-      "updated_at": 1796300017545
+      "created_at": 1796303868233,
+      "updated_at": 1796303868233
     },
     {
-      "id": "doc_1796300017664_31640_1",
+      "id": "doc_1796303868289_32856_1",
       "notebook_id": "default",
       "folder_id": null,
       "title": "UI笔记B",
       "content": "水墨丹青 正文B",
       "is_favorite": false,
       "sort_order": 0,
-      "created_at": 1796300017664,
-      "updated_at": 1796300017664
+      "created_at": 1796303868289,
+      "updated_at": 1796303868289
+    },
+    {
+      "id": "doc_ui_folder_1",
+      "notebook_id": "default",
+      "folder_id": "fold_ui_a1",
+      "title": "UI文件夹笔记",
+      "content": "水墨丹青 文件夹内正文",
+      "is_favorite": false,
+      "sort_order": 0,
+      "created_at": 1796400000002,
+      "updated_at": 1796400000002
     }
   ],
   "task_lists": [
@@ -44,23 +76,23 @@
       "color": "#4CAF50",
       "sort_order": 0,
       "is_default": true,
-      "created_at": 1796300014557,
-      "updated_at": 1796300014557
+      "created_at": 1796303867460,
+      "updated_at": 1796303867460
     },
     {
-      "id": "tl_1796300014567_31820_1",
+      "id": "tl_1796303867469_32964_1",
       "name": "UI刷新清单",
       "color": "#4CAF50",
       "sort_order": 1,
       "is_default": false,
-      "created_at": 1796300014567,
-      "updated_at": 1796300014567
+      "created_at": 1796303867469,
+      "updated_at": 1796303867469
     }
   ],
   "tasks": [
     {
-      "id": "tk_1796300015427_26140_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303867559_25532_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-高",
       "note": "",
       "done": false,
@@ -70,12 +102,12 @@
       "due_at": null,
       "parent_id": null,
       "sort_order": 0,
-      "created_at": 1796300015427,
-      "updated_at": 1796300015427
+      "created_at": 1796303867559,
+      "updated_at": 1796303867559
     },
     {
-      "id": "tk_1796300015555_34684_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303867614_30336_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-中",
       "note": "",
       "done": false,
@@ -85,12 +117,12 @@
       "due_at": null,
       "parent_id": null,
       "sort_order": 0,
-      "created_at": 1796300015555,
-      "updated_at": 1796300015555
+      "created_at": 1796303867614,
+      "updated_at": 1796303867614
     },
     {
-      "id": "tk_1796300015683_35368_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303867669_15384_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-低",
       "note": "",
       "done": false,
@@ -100,12 +132,12 @@
       "due_at": null,
       "parent_id": null,
       "sort_order": 0,
-      "created_at": 1796300015683,
-      "updated_at": 1796300015683
+      "created_at": 1796303867669,
+      "updated_at": 1796303867669
     },
     {
-      "id": "tk_1796300015814_33936_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303867723_35180_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-无",
       "note": "",
       "done": false,
@@ -115,12 +147,12 @@
       "due_at": null,
       "parent_id": null,
       "sort_order": 0,
-      "created_at": 1796300015814,
-      "updated_at": 1796300015814
+      "created_at": 1796303867723,
+      "updated_at": 1796303867723
     },
     {
-      "id": "tk_1796300015940_27764_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303867836_33028_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-逾期",
       "note": "",
       "done": false,
@@ -130,27 +162,42 @@
       "due_at": 1767196800000,
       "parent_id": null,
       "sort_order": 0,
-      "created_at": 1796300015940,
-      "updated_at": 1796300015940
+      "created_at": 1796303867836,
+      "updated_at": 1796303867836
     },
     {
-      "id": "tk_1796300016106_24112_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303867955_28052_1",
+      "list_id": "tl_1796303867469_32964_1",
+      "title": "UI-已完成",
+      "note": "",
+      "done": true,
+      "completed_at": 1796303868010,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1796303867955,
+      "updated_at": 1796303868010
+    },
+    {
+      "id": "tk_1796303868064_23264_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-根任务",
       "note": "",
       "done": false,
       "completed_at": null,
       "reminder_at": null,
-      "priority": "Normal",
+      "priority": "None",
       "due_at": null,
       "parent_id": null,
       "sort_order": 0,
-      "created_at": 1796300016106,
-      "updated_at": 1796300016106
+      "created_at": 1796303868064,
+      "updated_at": 1796303868064
     },
     {
-      "id": "tk_1796300016821_33188_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303868121_28392_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-子任务一",
       "note": "",
       "done": false,
@@ -158,14 +205,14 @@
       "reminder_at": null,
       "priority": "Normal",
       "due_at": null,
-      "parent_id": "tk_1796300016106_24112_1",
+      "parent_id": "tk_1796303868064_23264_1",
       "sort_order": 0,
-      "created_at": 1796300016821,
-      "updated_at": 1796300016821
+      "created_at": 1796303868121,
+      "updated_at": 1796303868121
     },
     {
-      "id": "tk_1796300017430_5612_1",
-      "list_id": "tl_1796300014567_31820_1",
+      "id": "tk_1796303868178_30920_1",
+      "list_id": "tl_1796303867469_32964_1",
       "title": "UI-子任务二",
       "note": "",
       "done": false,
@@ -173,10 +220,10 @@
       "reminder_at": null,
       "priority": "Normal",
       "due_at": null,
-      "parent_id": "tk_1796300016821_33188_1",
+      "parent_id": "tk_1796303868121_28392_1",
       "sort_order": 0,
-      "created_at": 1796300017430,
-      "updated_at": 1796300017430
+      "created_at": 1796303868178,
+      "updated_at": 1796303868178
     }
   ]
 }

@@ -246,6 +246,30 @@
       "evidence": ""
     },
     {
+      "id": "D-DARK-DOC-SELECT",
+      "status": "PASS",
+      "detail": "深色点选笔记=true，active=true",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-DOC-SEL-BG",
+      "status": "PASS",
+      "detail": "深色选中底 rgb(42, 47, 49)（期望 accent-soft #2A2F31）",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-DOC-SEL-BAR",
+      "status": "PASS",
+      "detail": "深色选中竖条 2.66667px rgb(174, 182, 184)（期望 accent #AEB6B8，CSS 3px）",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-DOC-SEL-TITLE",
+      "status": "PASS",
+      "detail": "深色选中标题 rgb(174, 182, 184) w=600",
+      "evidence": ""
+    },
+    {
       "id": "D-LIST-SELECT",
       "status": "PASS",
       "detail": "清单「UI刷新色板清单」已选中",
@@ -303,6 +327,30 @@
       "id": "D-BTN-PRIMARY",
       "status": "PASS",
       "detail": "主按钮 底 rgb(63, 69, 72) 字 rgb(250, 250, 247) r=8px",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-TASK-SELECT",
+      "status": "PASS",
+      "detail": "深色点选任务行=true",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-TASK-SEL-BG",
+      "status": "PASS",
+      "detail": "深色任务行选中底 rgb(42, 47, 49)",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-TASK-SEL-BAR",
+      "status": "PASS",
+      "detail": "深色任务行竖条 2.66667px rgb(174, 182, 184)",
+      "evidence": ""
+    },
+    {
+      "id": "D-DARK-BTN-PRIMARY",
+      "status": "PASS",
+      "detail": "深色主按钮 底 rgb(174, 182, 184) 字 rgb(23, 25, 27)",
       "evidence": ""
     },
     {
