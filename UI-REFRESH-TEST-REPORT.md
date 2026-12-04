@@ -5,6 +5,8 @@
 >
 > v3 → v4 的变化：被测代码前进到 `b83bf68`（修 D1/D3/D4），桌面端 exe 按新 `ui/index.html` 重出、移动端用新 APK 重装，逐项复验上一轮的 4 处偏差。
 > 结论：**D1/D3/D4 已修复并复验通过；D2 未修复，且经本轮定位，v3 报告的「位置」与开发侧的「已证伪」都指向了错误文件 —— 真正生效的代码在 `notes_page.dart`。**
+>
+> **v5 补验（2026-12-04）：** `b9aab37` 修了 D2，但没有重跑本报告的实测，`evidence/mobile-results.json` 里的 `M-SEARCH-NOTE-ICON FAIL` 仍是 `b83bf68` 的旧记录。已补一轮 **widget 级**复验并做变异验证，见 **§0.3**；**像素级未重跑**，原因与待补条件也写在那一节。下面 §0–§9 的 v4 数据保持原样，不做改写。
 
 ---
 
@@ -38,6 +40,36 @@
 | 清单管理 · 行内删除图标（判据③「保持中性」） | 非 `danger` | `#737371` ×2 | PASS |
 
 > 最后一项是本轮特意加的「反向断言」：开发侧把危险色铺到编辑页时，最容易顺手把清单管理里每行一个的删除图标也染红（五个清单五个红点）。实测两个行内图标仍为中性灰，符合文档新增的判据③。
+
+### 0.3 v5 补验 · D2（2026-12-04 13:40 前后，widget 级）
+
+**为什么有这一节**：v4 报告的被测点是 `b83bf68`，此后 `b9aab37` 修了 D2，但**没有再跑本报告的双端实测**。于是 `ui-refresh-test/evidence/mobile-results.json` 里那条 `M-SEARCH-NOTE-ICON FAIL` 至今仍是 `b83bf68` 的旧记录 —— 它既不能证明修复无效，也不能证明修复有效。这个空档必须补，否则合并进主干的是一份自相矛盾的证据。
+
+**复验方式改为 widget 级，而不是重跑像素**：本机重出 APK 受阻于两个环境问题（与代码无关）——
+
+1. `flutter pub get` 报 `Building with plugins requires symlink support. Please enable Developer Mode`，本机开发者模式未开，改注册表需要管理员权限；
+2. 改走本地盘 `--no-pub` 增量构建时，C 盘仅剩 2.2 GB，装不下构建产物；在 Z 盘构建则踩 Gradle 9 的路径塌陷（`implicit dependency on ':app:compileFlutterBuildDebug'`），即 `tooling/build-apk.sh` 注释里记的那条老坑。
+
+**新增护栏** `test/ui_refresh_search_icon_test.dart`（3 条，跑法 `flutter test --no-pub test/ui_refresh_search_icon_test.dart`）：
+
+| 用例 | 覆盖的代码副本 | 期望 | 结果 |
+|---|---|---|---|
+| 浅色 · 搜索结果图标 | `notes_page._buildSearchResults` | `primary` = `#3F4548` | PASS |
+| 深色 · 搜索结果图标 | 同上 | `primary` = `#AEB6B8` | PASS |
+| 笔记本内搜索图标 | `notebook_detail_page._buildSearchResults` | `primary` = `#3F4548` | PASS |
+
+这三条测的是**运行路径**而非机制：pump 的是真实路由页 `NotesPage` / `NotebookDetailPage`，经真实的点搜索图标 → `enterText` → 结果渲染，直接读 `Icon.color`。上一轮 D2 误判的教训正是「在零引用死代码里看到显式 primary 就当已修好」，所以这里刻意不复用 `search_page.dart`。
+
+**变异验证**（绿不算证据，必须证明断言会红）：
+
+| 变异 | 期望变红的用例 | 实测 |
+|---|---|---|
+| `notes_page` 搜索图标 `primary` → `onSurfaceVariant` | 浅色 / 深色两条 | 两条均红：实际 `#73756F` / `#94968F`（即 muted），正是 D2 症状 |
+| `notebook_detail_page` 同处改 `onSurfaceVariant` | 仅笔记本那条 | 仅第三条红，另两条仍绿 |
+
+第二个变异同时证明三条断言**彼此独立**，不是一条过了就带着其他过。
+
+**未覆盖的部分（如实标注）**：像素级（`adb exec-out screencap` 取 raw RGBA 比对）**没有重跑**。widget 级能确定 `Icon.color` 的取值与代码路径，但证明不了「渲染出来的像素确实落在那 4 个码点上」（例如被父级 `IconTheme` 覆盖、或抗锯齿混色）。上一轮 D1/D4 是用像素证过的，D2 这一条目前只有 widget 级证据。待开发者模式开启、C 盘腾出空间后，按 `ui-refresh-test/mobile-ui-check.py` 重跑一轮并把 `mobile-results.json` 更新为 `b9aab37` 之后的真实记录，这条空档才算闭合。
 
 ---
 
@@ -302,7 +334,7 @@ mobile-04-task-detail-light.png   父任务信息条
 mobile-05-error-snackbar.png      SnackBar 原文 + 朱砂底
 mobile-06-settings-light.png      设置页分区标题 / 危险项
 mobile-07-delete-dialog-light.png 删除对话框（D1 复验：现为 #B04A4A）
-mobile-08-search-light.png        搜索结果图标（D2：仍为 muted，且可见「笔记本 · 正文」副标题＝notes_page 实现）
+mobile-08-search-light.png        搜索结果图标（**该帧属 `b83bf68`，D2 未修状态**；修复后见 §0.3，像素图未重出）
 mobile-09-settings-dark.png       深色设置页
 mobile-10-todos-dark.png          深色 4 档旗标
 mobile-11-restart.png             重启持久化
@@ -321,3 +353,5 @@ desktop-results.json / mobile-results.json / token-parity.json   逐项结果
 desktop-run.log / mobile-run.log                                 运行日志
 seed.json                                                        本轮同构数据
 ```
+
+`ui-refresh-test/evidence-r1/` 是 v2 轮的桌面证据（5 张 PNG + `desktop-results.json`），已被本轮 `evidence/` 取代，**判定一律看 `evidence/`，不看 `evidence-r1/`**；保留它只为 git 历史可回溯，删掉会让 `adb57c5` 这一轮的记录失去落点。
