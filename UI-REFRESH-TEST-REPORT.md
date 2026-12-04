@@ -217,7 +217,7 @@ favorite #B8933A/#D4B25A      success #4A7C66/#7FB39A   warn #B07D3A/#D4A25A
 
 | 文件 | 状态 | 图标写法 | 实际渲染 |
 |---|---|---|---|
-| `lib/features/search/presentation/pages/search_page.dart:126-131` | **死代码**：`class SearchPage` 在 `lib/`、`test/` 中零引用（`grep -rn "SearchPage" lib test` 只命中自身 4 行；`grep -rn "features/search"` 无任何 import） | `color: result.type == 'note' ? primary : tertiary` | 永远不会被渲染 |
+| `lib/features/search/presentation/pages/search_page.dart:126-131`（**2026-12-04 已删除**） | **死代码**：`class SearchPage` 在 `lib/`、`test/` 中零引用（`grep -rn "SearchPage" lib test` 只命中自身 4 行；`grep -rn "features/search"` 无任何 import） | `color: result.type == 'note' ? primary : tertiary` | 永远不会被渲染 |
 | `lib/features/notes/presentation/pages/notes_page.dart:104` | **实际在跑**：笔记页 AppBar 的放大镜 `_toggleSearch()` → `_isSearching` 时 body 换成 `_buildSearchResults()` | `leading: const Icon(Icons.description_outlined)` —— **没有 color** | `ListTile` 的默认 `IconTheme`（`onSurfaceVariant`）= `#73756F` |
 
 **证据链（三条独立、互相印证）**：
@@ -230,6 +230,7 @@ favorite #B8933A/#D4B25A      success #4A7C66/#7FB39A   warn #B07D3A/#D4A25A
 
 - **最小改动**：`notes_page.dart:104` → `leading: Icon(Icons.description_outlined, color: Theme.of(context).colorScheme.primary)`。
 - **结构选项**：`features/search/` 整个模块目前不可达。要么把笔记页搜索接到 `SearchPage`（附带获得「任务结果也能搜」的能力，但会改变现有交互），要么直接删除该模块。**在决定之前，任何对 `search_page.dart` 的改色都验证不到。**
+  **2026-12-04 处置：选「删除」** —— 页面与它的 `SearchService` 一并移除，`injection.dart` 的注册同步清掉（理由见 §5 第 2 条）。
 
 **顺带**：同一处 `ListTile` 也让「笔记本内的笔记行图标」是 muted（§7.3），文档 §3.3 未规定该处，故只记 INFO；若确认「所有笔记行图标统一 `primary`」，可一并处理。
 
@@ -251,7 +252,7 @@ favorite #B8933A/#D4B25A      success #4A7C66/#7FB39A   warn #B07D3A/#D4A25A
 ## 5. 待裁决 / 需知会
 
 1. **D2 的归属**：本轮结论是「`notes_page.dart` 的搜索实现没上色」，与开发侧「源码是对的、包不对」的判断冲突。建议以本报告 §4 的三条证据链为准复核；若坚持原判断，需要给出「该 APK 不含 b83bf68」的反证 —— 但 D1/D4 同包生效已构成反证。
-2. **`features/search/` 是死代码**（P2，非本报告判定范围）：建议明确去留。一个不可达的模块留在仓库里，会让后续所有「改搜索样式」的验证都落在空处。
+2. **`features/search/` 是死代码**（P2，非本报告判定范围）：建议明确去留。一个不可达的模块留在仓库里，会让后续所有「改搜索样式」的验证都落在空处。**2026-12-04 已删除**（`search_page.dart` + `search_service.dart` + `injection.dart` 里的注册），`flutter test` 12 条仍全绿。删掉的是不可达代码，「笔记页内联搜索」与「任务页内联搜索」两处实际实现未动；将来要恢复统一搜索，从 git 历史取回即可。
 3. **层级语义**（非缺陷）：core 允许 3 层、第 4 层被拒、文案报「（4层）」。文档 §2.1「任务侧 4 层」按字面易读成「可建 4 层」，建议补一句「任务侧最多 3 层，第 4 层触发拒绝」。
 4. **对比度**：文档 §4.1 的 11 组数值独立复算一致；仅建议值 `#A9822E` 实测 3.55:1（文档 3.39:1），仍 ≥3:1。浅色 `muted` 4.46:1 与星标 2.89:1 两项仍待裁决（P2，不阻断）。
 5. **笔记本图标色**来自用户数据（`#2196F3`），按文档 §3.7 不作 token 判定（INFO）。

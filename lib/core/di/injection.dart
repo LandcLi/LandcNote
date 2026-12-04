@@ -4,7 +4,6 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:landc_note/core/data/services/note_service.dart';
 import 'package:landc_note/core/data/services/todo_service.dart';
-import 'package:landc_note/core/data/services/search_service.dart';
 import 'package:landc_note/core/data/services/sync_service.dart';
 import 'package:landc_note/core/data/services/reminder_service.dart';
 
@@ -15,7 +14,6 @@ class ServiceLocator {
 
   NoteService? _noteService;
   TodoService? _todoService;
-  SearchService? _searchService;
   SyncService? _syncService;
   ReminderService? _reminderService;
 
@@ -27,11 +25,6 @@ class ServiceLocator {
   TodoService get todoService {
     _ensureInitialized();
     return _todoService!;
-  }
-
-  SearchService get searchService {
-    _ensureInitialized();
-    return _searchService!;
   }
 
   SyncService get syncService {
@@ -49,7 +42,6 @@ class ServiceLocator {
     // TodoService 必须复用 NoteService 的 NoteApp 句柄：
     // 各开一个 NoteApp 会得到两份独立内存副本，交叉写入互相覆盖。
     _todoService ??= TodoService(_noteService!);
-    _searchService ??= SearchService()..init(_noteService!, _todoService!);
     _syncService ??= SyncService();
     _reminderService ??= ReminderService();
   }

@@ -171,6 +171,8 @@ Flutter 侧页面代码通过 `colorScheme.<角色>` 取色，实际解析到上
 | **笔记本页·内联搜索** `notebook_detail._buildSearchResults` | 结果图标·笔记 | `primary` `#3F4548`/`#AEB6B8` | 同上，同一语义、同一判据 |
 
 > ⚠️ **不要拿 `lib/features/search/presentation/pages/search_page.dart` 判定搜索视觉**：该类在 `lib/`、`test/` 中**零引用**（`grep -rn "SearchPage" lib test` 只命中自身），`features/search` 也无任何 import，属不可达死代码。实际运行的是上面两处 `notes_page` / `notebook_detail` 的内联搜索。此前把死代码里的显式 `primary` 当成"源码已正确"正是 D2 误判的根源。
+>
+> **2026-12-04：该模块已删除**（页面 + `SearchService` + DI 注册）。本节保留是因为它记录了 D2 误判的根因；上面的「两处内联搜索」仍是唯一判定对象。
 
 ### 3.4 桌面端逐视图 · 元素级色值（2 视图）
 
@@ -288,7 +290,6 @@ lib/features/notes/.../note_detail_page.dart       笔记编辑
 lib/features/todos/.../todos_page.dart             待办首页
 lib/features/todos/.../task_detail_page.dart       任务编辑
 lib/features/settings/.../settings_page.dart       设置
-lib/features/search/.../search_page.dart           搜索（⚠️ 死代码，零引用；实际搜索在 notes_page / notebook_detail 的内联实现里）
 ```
 
 ## 附录 B · 已跑过的自动化验收（测试同学可复跑确认）

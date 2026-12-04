@@ -1,8 +1,8 @@
 // D2 复验：内联搜索结果的笔记图标必须是 primary，不能回落 muted。
 //
 // 为什么不用像素取色：D2 上一轮的误判根源是「验了机制、没验运行路径」——
-// 在零引用的死代码 search_page.dart 里看到显式 primary 就当成已修好，
-// 真正在跑的 notes_page 内联实现里 leading 是无 color 的 const Icon。
+// 在零引用的死代码页面（`features/search/`，2026-12-04 已删除）里看到显式 primary
+// 就当成已修好，真正在跑的 notes_page 内联实现里 leading 是无 color 的 const Icon。
 // 这里 pump 的是真实路由页 NotesPage，走真实点击 → 输入 → 结果渲染，
 // 断言直接读 Icon.color，把运行路径和取值一起钉住。
 //
