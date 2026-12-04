@@ -9,7 +9,33 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ADB = r"D:\java\android\sdk\platform-tools\adb.exe"
+def _find_adb() -> str:
+    """按 环境变量 -> PATH -> ANDROID_HOME/ANDROID_SDK_ROOT 的顺序找 adb。
+
+    不写死盘符：这份脚本要跟着仓库走，写死某台机器的 SDK 路径在别处必然跑不了。
+    """
+    env = os.environ.get("ADB")
+    if env and Path(env).is_file():
+        return env
+    from shutil import which
+
+    hit = which("adb")
+    if hit:
+        return hit
+    for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        root = os.environ.get(key)
+        if root:
+            cand = Path(root) / "platform-tools"
+            exe = cand / ("adb.exe" if os.name == "nt" else "adb")
+            if exe.is_file():
+                return str(exe)
+    raise SystemExit(
+        "找不到 adb：设 ADB=<adb 完整路径>，或把 platform-tools 加进 PATH，"
+        "或设 ANDROID_HOME 指向 SDK 根目录。"
+    )
+
+
+ADB = _find_adb()
 PKG = "forever.landc.landcnote"
 OUT = Path(__file__).resolve().parent / "evidence"
 OUT.mkdir(parents=True, exist_ok=True)

@@ -54,6 +54,20 @@ if [ -f "/z/software/conding/project/.workbuddy/skills/local-toolchain/scripts/t
   set -u
 fi
 
+# ---------- pub 源覆盖 ----------
+# toolchain-env.sh 把 PUB_HOSTED_URL 钉在 pub.flutter-io.cn。该镜像不可达时，
+# Cargokit 对 build_tool 调的是 `dart pub get`（**不带** --offline），会以
+# "Proxy failed to establish tunnel (502)" 失败，然后：
+#   Error: Couldn't resolve the package 'build_tool'
+#   Bad state: Generating kernel failed!
+# 后果很隐蔽 —— rust 库根本没编译，Gradle 却照常打印 "Built app-debug.apk"，
+# 直到出包后的 ABI 校验才暴露 libnote_ffi.so 缺失（2026-12-04 实测）。
+# 这里不写死备选源，只允许外部显式指定，免得在正常环境里悄悄换了源。
+if [ -n "${PUB_HOSTED_URL_OVERRIDE:-}" ]; then
+  export PUB_HOSTED_URL="$PUB_HOSTED_URL_OVERRIDE"
+  echo "==> pub 源覆盖为 $PUB_HOSTED_URL（PUB_HOSTED_URL_OVERRIDE）"
+fi
+
 # ---------- 网络盘闸门 ----------
 WIN_PWD="$(pwd -W 2>/dev/null || pwd)"
 DRIVE="$(printf '%s' "$WIN_PWD" | cut -c1-3)"   # 形如 "Z:/"
