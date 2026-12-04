@@ -101,7 +101,10 @@ class _NotesPageState extends State<NotesPage> {
         final doc = results[index];
         final notebook = locator.noteService.getNotebook(doc.notebookId);
         return ListTile(
-          leading: const Icon(Icons.description_outlined),
+          leading: Icon(
+            Icons.description_outlined,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           title: Text(doc.title),
           subtitle: Text(
             '${notebook?.name ?? ''} · ${doc.getPreview(50)}',

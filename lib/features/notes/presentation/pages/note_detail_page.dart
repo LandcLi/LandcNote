@@ -137,7 +137,8 @@ class _NoteDetailPageState extends State<NoteDetailPage> {
             IconButton(
               icon: Icon(
                 _document?.isFavorite == true ? Icons.star : Icons.star_border,
-                // 已收藏用 tertiary（暗金），未收藏回落到默认图标色（muted），与列表页一致
+                // 已收藏用 tertiary（暗金）；未收藏不给色，走 AppBar 的 IconTheme
+                // （onSurface 正文色），与列表页 ListTile 回退的 onSurfaceVariant 不同
                 color: _document?.isFavorite == true
                     ? Theme.of(context).colorScheme.tertiary
                     : null,

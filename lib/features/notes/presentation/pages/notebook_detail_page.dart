@@ -129,7 +129,10 @@ class _NotebookDetailPageState extends State<NotebookDetailPage> {
           folderPath = _getFolderPath(doc.folderId!);
         }
         return ListTile(
-          leading: const Icon(Icons.description_outlined),
+          leading: Icon(
+            Icons.description_outlined,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           title: Text(doc.title),
           subtitle: folderPath != null
               ? Text(folderPath, maxLines: 1, overflow: TextOverflow.ellipsis)

@@ -36,7 +36,7 @@
 UI 一旦把 core 的原文改写成"最多三层"之类，就等于 UI 侧长出第二份规则，J2 立即失效。
 
 **触发方法**（两端各做一次）：制造一个真实的 core 错误，最可靠的是**超层创建子任务**：
-- 建一个任务，连续加子任务直到超过 core 的层级上限（笔记侧 3 层 / 任务侧 4 层），触发拒绝。
+- 建一个任务，连续加子任务直到超过 core 的层级上限（笔记侧与任务侧均**最多可建 3 层**，第 4 层触发拒绝），触发拒绝。
 - 期望文案形如 `参数错误：已达到最大层级限制（3层）` / `（4层）`（core 原文，全角括号）。
 - 注：真机证据 V05/V09 在另一台机器的 `g1-runs/R07/`（本机无此目录，简报要求不要动它）；本机以本节描述的 core 原文为对照口径即可。
 
@@ -52,6 +52,7 @@ UI 一旦把 core 的原文改写成"最多三层"之类，就等于 UI 侧长�
 
 - 界面上所有提到层级上限的地方仍显示中文原文数字：笔记 `3 层`、任务 `4 层`。
 - 桌面待办底部状态栏仍为：`点任务看详情；行尾 ＋ 加子任务（core 限制 3 层）`。
+- 语义澄清：core 允许**建 3 层**，第 4 层被拒、错误文案报「（4层）」。`MAX_FOLDER_DEPTH` 与 `MAX_TASK_DEPTH + 1` 本就是两个值，报 4 层是设计不是缺陷；不要把「任务侧 4 层」读成「可建 4 层」。
 - ❌ 不通过：数字被改（如 3→4）、被删、括号样式变化导致文案不一致。
 
 ### 2.3 新建入口不预判（UI 不替 core 拦层级）
@@ -118,7 +119,7 @@ Flutter 侧页面代码通过 `colorScheme.<角色>` 取色，实际解析到上
 | 代码里的角色 | 实际色（浅 / 深） | 出现在 |
 |---|---|---|
 | `primary` | `#3F4548` / `#AEB6B8` | 高亮文档标题、"最近文档"标题、搜索·笔记图标、优先级"低" |
-| `tertiary` | `#B8933A` / `#D4B25A` | 文件夹图标、收藏星标、优先级"中"、搜索·任务图标 |
+| `tertiary` | `#B8933A` / `#D4B25A` | 文件夹图标、收藏星标、优先级"中"、编辑页已收藏星标 |
 | `error` | `#B04A4A` / `#D97A7A` | 删除按钮、清除数据、优先级"高"、逾期、滑动删除底 |
 | `onSurfaceVariant` | `#73756F` / `#94968F` | 空状态文字、完成态文字、优先级"无" |
 | `onSurface` | `#24262A` / `#E8E8E3` | 正文、列表标题 |
@@ -144,7 +145,7 @@ Flutter 侧页面代码通过 `colorScheme.<角色>` 取色，实际解析到上
 | | 空状态 | `muted` | — |
 | **笔记编辑** `note_detail` | AppBar 删除图标 | `danger` `#B04A4A`/`#D97A7A` | 未上色会渲染成正文色 `#24262A`（会判 FAIL） |
 | | "删除"按钮文字（确认框） | `danger` `#B04A4A`/`#D97A7A` | 纯红 `#F44336` 即未生效 |
-| | AppBar 收藏星标 | 已收藏 `tertiary` `#B8933A`/`#D4B25A`；未收藏回退 `muted` | — |
+| | AppBar 收藏星标 | 已收藏 `tertiary` `#B8933A`/`#D4B25A`；未收藏**不给色，走 AppBar IconTheme = `onSurface` `#24262A`/`#E8E8E3`**（非 muted） | 与列表页 `ListTile` 回退 `muted` 不同，实测确认 |
 | | SnackBar（错误提示） | 背景 `danger`、白字 `#FFFFFF` | floating + 圆角 8；**文案不变**（见 2.1） |
 | **待办首页** `todos_page` | 优先级旗标·高 | `danger` `#B04A4A`/`#D97A7A` | — |
 | | 优先级旗标·中 | `tertiary` `#B8933A`/`#D4B25A` | — |
@@ -165,9 +166,11 @@ Flutter 侧页面代码通过 `colorScheme.<角色>` 取色，实际解析到上
 | **设置** `settings_page` | 分区标题 | `accent` `#3F4548`/`#AEB6B8` | w600（改前 primaryColor+bold） |
 | | "清除所有数据"图标+文字 | `danger` `#B04A4A`/`#D97A7A` | — |
 | | 清除确认按钮 | `danger` | — |
-| **搜索** `search_page` | 空状态图标/文字 | `muted`（图标 50% 透明） | — |
-| | 结果图标·笔记 | `primary` `#3F4548`/`#AEB6B8` | 改前亮蓝 `#2196F3` |
-| | 结果图标·任务 | `tertiary` `#B8933A`/`#D4B25A` | 改前亮绿 `#4CAF50` |
+| **笔记页·内联搜索** `notes_page._buildSearchResults` | 空状态文字 | `muted` | 入口是笔记页 AppBar 的放大镜，非独立路由 |
+| | 结果图标·笔记 | `primary` `#3F4548`/`#AEB6B8` | 未上色会渲染成 `muted` `#73756F`（判 FAIL） |
+| **笔记本页·内联搜索** `notebook_detail._buildSearchResults` | 结果图标·笔记 | `primary` `#3F4548`/`#AEB6B8` | 同上，同一语义、同一判据 |
+
+> ⚠️ **不要拿 `lib/features/search/presentation/pages/search_page.dart` 判定搜索视觉**：该类在 `lib/`、`test/` 中**零引用**（`grep -rn "SearchPage" lib test` 只命中自身），`features/search` 也无任何 import，属不可达死代码。实际运行的是上面两处 `notes_page` / `notebook_detail` 的内联搜索。此前把死代码里的显式 `primary` 当成"源码已正确"正是 D2 误判的根源。
 
 ### 3.4 桌面端逐视图 · 元素级色值（2 视图）
 
@@ -285,7 +288,7 @@ lib/features/notes/.../note_detail_page.dart       笔记编辑
 lib/features/todos/.../todos_page.dart             待办首页
 lib/features/todos/.../task_detail_page.dart       任务编辑
 lib/features/settings/.../settings_page.dart       设置
-lib/features/search/.../search_page.dart           搜索
+lib/features/search/.../search_page.dart           搜索（⚠️ 死代码，零引用；实际搜索在 notes_page / notebook_detail 的内联实现里）
 ```
 
 ## 附录 B · 已跑过的自动化验收（测试同学可复跑确认）
@@ -316,7 +319,7 @@ dart analyze lib/app lib/features
 
 > 若测试拿到的是 `c2e4cdf` 单独构建的包（不含此修复），3.3 表中的"辅助灰"项会失败——请以包含本修复的最新分支构建为准。
 
-## 附录 D · 测试报告 D1–D4 的处理（v3 补记）
+## 附录 D · 测试报告 D1–D4 的处理（v4 · 含 D2 误判更正）
 
 针对 `UI-REFRESH-TEST-REPORT.md` v3 的 4 处 P1 偏差：
 
@@ -325,10 +328,11 @@ dart analyze lib/app lib/features
 | D1 删除确认按钮 `#F44336` | **已修** | `notes_page`(1) / `notebook_detail`(2) 三处 `Colors.red` → `colorScheme.error` |
 | D3 桌面 toast 圆角 12 | **已修** | `#toast` 改 `var(--radius)`=8，与移动 SnackBar 一致 |
 | D4 编辑页删除图标未上色 | **已修** | 笔记编辑页 + **任务编辑页**（同款问题，报告未覆盖）AppBar 删除图标 → `danger` |
-| D2 搜索结果图标渲染 muted | **未改代码** | 源码写的是显式 `colorScheme.primary`；widget 实测证明显式色不会被 `ListTile` 覆盖（渲染确为 `#3F4548`），只有不给颜色才回落 muted。判定为**被测包与分支源码不一致**，需用本分支重出包复验；按报告建议包 `IconTheme.merge` 属无效改动。 |
+| D2 搜索结果图标渲染 muted | **已修（v4 更正）** | ⚠️ **我上一轮判断错了**：当时看到 `search_page.dart` 写了显式 `primary`，widget 探针也证明显式色不会被 `ListTile` 覆盖——但我只验证了**机制**，没验证**运行路径**。那份 `SearchPage` 在 `lib/`、`test/` 中零引用，是死代码；真正跑的是 `notes_page.dart` / `notebook_detail_page.dart` 的内联搜索，两处 `leading` 都是 `const Icon(...)` **没有 color**，回落到 `muted`。v4 报告用「同包 D1/D4 已生效」反证了包不含该提交的说法不成立。已给两处结果图标补 `colorScheme.primary`。 |
 
-附带修正：笔记编辑页 AppBar 的收藏星标原先也没上色（已收藏仍显示墨色），一并改为已收藏用 `tertiary`。
+附带修正：笔记编辑页 AppBar 的收藏星标原先也没上色（已收藏仍显示墨色），一并改为已收藏用 `tertiary`；未收藏仍不给色，走 AppBar IconTheme 的 `onSurface`（实测 `#24262A`，**不是**早前文档写的 `muted`），该行注释与文档均已更正。
+附带判据：清单管理里每行一个的行内删除图标**刻意保持中性**，危险色只在确认框出现一次（v4 已反向验证为 `#737371`）。
 
 ---
 
-_文档版本：v3 · 2026-12-03 · 依据 `c2e4cdf` 的实际 diff + `onSurfaceVariant` 修复 + D1/D3/D4 修复 编写_
+_文档版本：v4 · 2026-12-04 · 依据 `c2e4cdf` 实际 diff + `onSurfaceVariant` 修复 + D1/D3/D4 修复 + D2 运行路径更正 编写_
