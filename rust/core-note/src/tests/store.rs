@@ -412,6 +412,55 @@ fn failed_write_keeps_existing_data_intact() {
     std::fs::remove_dir_all(&tmp).unwrap();
 }
 
+#[test]
+fn failed_backup_rotation_keeps_the_old_backup() {
+    // 防的是「删得掉、建不出来」这个组合：旧备份被删掉，新备份没建成，
+    // 于是那次保存之后 `.bak` 直接消失 —— 正好是磁盘满的时候最需要它。
+    //
+    // 真 ENOSPC 本机造不了（要管理员挂小 VHD），但「新备份建不出来」这个
+    // **后果**造得很干净：把轮换中转位 `<文件名>.bak.tmp` 占成一个目录，
+    // 硬链接与复制都会失败。造出来的失败与磁盘满同后果。
+    //
+    // 旧写法（先 remove 再建）在这条测试下会红：它删得掉旧备份，然后把
+    // 新主文件硬链接成 `.bak`，于是 `.bak` 从「第 1 版」变成「第 2 版」。
+    //
+    // **每一版的内容必须不同**，否则 `.bak` 变了也看不出来 —— 这条是变异
+    // 验证逼出来的：第一版测试三次保存的都是同一个 store 对象，内容一样，
+    // 把实现换回旧语义照样绿。
+    let path = temp_path("bak_rotation_fail");
+    let mut store = store_with_extra("工作");
+    persist::save(&path, &store).unwrap(); // 主文件 = 第 1 版
+
+    store.create_notebook("第二版".into(), None).unwrap();
+    persist::save(&path, &store).unwrap(); // 主文件 = 第 2 版，`.bak` = 第 1 版
+
+    let bak = backup_of(&path);
+    let bak_before = std::fs::read(&bak).unwrap();
+
+    let mut staging_name = bak.file_name().unwrap_or_default().to_os_string();
+    staging_name.push(".tmp");
+    let staging = bak.with_file_name(staging_name);
+    std::fs::create_dir_all(&staging).unwrap();
+
+    // 备份是尽力而为：建不出来也不能连累这次写入
+    store.create_notebook("第三版".into(), None).unwrap();
+    persist::save(&path, &store).unwrap();
+    let main_after = persist::load_or_bootstrap(&path).unwrap();
+    assert_eq!(
+        main_after.notebooks.len(),
+        4,
+        "备份失败不该影响主文件写入（底层 1 + 工作 + 第二版 + 第三版）"
+    );
+
+    assert_eq!(
+        std::fs::read(&bak).unwrap(),
+        bak_before,
+        "新备份建不出来时旧 .bak 必须原样留着；这里变了说明是先删旧的再建新的"
+    );
+
+    std::fs::remove_dir_all(&staging).unwrap();
+}
+
 // ---------- v2：任务清单 ----------
 
 #[test]

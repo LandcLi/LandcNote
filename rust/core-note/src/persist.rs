@@ -248,18 +248,15 @@ pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
     //   都是**原子替换**：任何读者只会看到「旧版」或「新版」，看不到缺失。
     //
     // 备份本身仍是尽力而为：它只是恢复用的第二条命，失败不能连累这次写入 ——
-    // 主文件这一份是完整的新数据，用户的数据不靠 .bak 兜底。
+    // 主文件这一份是完整的新数据，用户的数据不靠 .bak 兜底。但**失败时不许把
+    // 旧备份弄没**（2026-12-05 修），具体见 [`rotate_backup`]。
     if path.exists() {
         let backup = backup_path(path);
         // 空的主文件说明它本身已损坏，不能拿它顶掉可能还有效的旧备份；
         // 删掉它也不会丢数据（内容本来就是空的）。
         let healthy = fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
         if healthy {
-            let _ = fs::remove_file(&backup);
-            if fs::hard_link(path, &backup).is_err() {
-                // 不支持硬链接的文件系统（exFAT、部分网络盘）退回复制。
-                let _ = fs::copy(path, &backup);
-            }
+            rotate_backup(path, &backup);
         } else {
             fs::remove_file(path)?;
         }
@@ -396,4 +393,46 @@ fn backup_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".bak");
     path.with_file_name(name)
+}
+
+/// 备份轮换用的中转名（`<文件名>.bak.tmp`）。
+///
+/// 它与 `write_atomic` 的 `.json.tmp` 是**两个不同的文件**：一个是「新主文件写一半」，
+/// 一个是「新备份建一半」，混用会让「清理上一次的残留」互相踩。
+fn backup_staging_path(path: &Path) -> PathBuf {
+    let mut name = backup_path(path).into_os_string();
+    name.push(".tmp");
+    PathBuf::from(name)
+}
+
+/// 把当前主文件轮换成 `.bak`，**旧备份在新备份建成之前不许删**。
+///
+/// 曾经的写法是 `remove_file(.bak)` → `hard_link` → 失败则 `copy`，两处失败都用
+/// `let _` 忽略。它在「删得掉、建不出来」的组合下会走到一个很难受的状态：
+/// 旧备份已经没了，新备份也没建成 —— 恰好是磁盘满的时候最可能发生，也正是
+/// 最需要那份备份的时候。NTFS 上 `hard_link` 是 O(1) 不会因空间不足失败，
+/// 所以这条路径平时不显形；**不支持硬链接的文件系统（exFAT、SMB 网络盘）
+/// 会退到 `copy`，而 `copy` 需要空间**，于是磁盘满 = 备份凭空消失。
+///
+/// 现在改成「先建到中转名，再原子改名换上去」：
+/// - 建成之前不动 `.bak`，失败就直接返回，旧备份原样留着（它是上一版，总比没有强）；
+/// - `rename` 覆盖旧 `.bak` 在 POSIX 与 Windows 都是原子替换，读者看不到缺失。
+///
+/// 备份仍是尽力而为：失败只影响「第二条命」，主文件那份已是最新完整数据。
+fn rotate_backup(path: &Path, backup: &Path) {
+    let staging = backup_staging_path(path);
+    // 上一次轮换如果被强杀，可能留下半截的中转文件。
+    let _ = fs::remove_file(&staging);
+
+    if fs::hard_link(path, &staging).is_err() {
+        // 不支持硬链接的文件系统（exFAT、部分网络盘）退回复制。
+        if fs::copy(path, &staging).is_err() {
+            let _ = fs::remove_file(&staging);
+            return;
+        }
+    }
+
+    if fs::rename(&staging, backup).is_err() {
+        let _ = fs::remove_file(&staging);
+    }
 }
