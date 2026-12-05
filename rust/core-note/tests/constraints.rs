@@ -42,7 +42,10 @@ fn ctx_with(caps: Vec<Capability>) -> AuthContext {
         subject: Subject {
             kind: SubjectKind::Agent,
             id: "agent-1".into(),
-            on_behalf_of: None,
+            // 代表 `u-1` 操作：种子数据的 owner 就是 `u-1`（D054）。
+            // 不写这一行，下面的读全是空集 —— 那不是约束在起作用，是归属隔离把
+            // agent-1 自己的数据（零条）读出来了。
+            on_behalf_of: Some("u-1".into()),
         },
         capabilities: caps,
         issued_at: now_secs(),

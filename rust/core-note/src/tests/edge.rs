@@ -306,6 +306,7 @@ fn no_due_sorts_last_even_when_timestamps_collide() {
         sort_order: 0,
         created_at: now,
         updated_at: now,
+        owner_id: "u-1".into(),
     };
     store.tasks.push(mk("t1", "无截止", None));
     store.tasks.push(mk("t2", "最早", Some(i64::MIN)));
@@ -347,6 +348,7 @@ fn cyclic_parent_chain_does_not_hang() {
         is_default: true,
         created_at: now,
         updated_at: now,
+        owner_id: "u-1".into(),
     });
     for (id, parent) in [("a", "b"), ("b", "a")] {
         store.tasks.push(Task {
@@ -363,6 +365,7 @@ fn cyclic_parent_chain_does_not_hang() {
             sort_order: 0,
             created_at: now,
             updated_at: now,
+            owner_id: "u-1".into(),
         });
     }
 

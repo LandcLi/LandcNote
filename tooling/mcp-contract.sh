@@ -338,8 +338,11 @@ echo "5b) 身份声明（LANDCNOTE_ACT_AS = 05 要素二 on_behalf_of 的 MCP �
 export LANDCNOTE_PUBKEY="$PUB"
 export LANDC_REVOCATIONS="$W/rev.txt"
 # 票：agent-a 代 user-b 操作（签发器早就能签，数据平面入口是 2026-11-29 才通的）
+# 代谁：本脚本的数据都是无票（本地身份）建的，归属 `u-1`（D054）。
+# 所以票必须代表 `u-1`，否则读不到 —— 那读不到不是「代操坏了」，是归属隔离在按设计工作。
+# 「as 的身份 ≠ agent 自己的 id」这个用例意图不变：票的主体仍是 agent-a。
 TB="$("$ISSUE" issue --key "$W/k.key" --subject agent-a --kind agent \
-       --on-behalf-of user-b --cap "note:read" --nonce n-as 2>/dev/null)"
+       --on-behalf-of u-1 --cap "note:read" --nonce n-as 2>/dev/null)"
 export LANDCNOTE_TICKET="$TB"
 
 export LANDCNOTE_ACT_AS=user-c
@@ -349,9 +352,9 @@ cmp_tool "配错身份（--as user-c）被拒，且两端逐字节相同" \
 check "配错身份 → subject_mismatch" "subject_mismatch" \
   "$(jget "d['error']['denied']['reason']" <"$W/a.txt")"
 
-export LANDCNOTE_ACT_AS=user-b
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TB" --as user-b)
-cmp_tool "代操身份（--as user-b）读得到，且两端逐字节相同" \
+export LANDCNOTE_ACT_AS=u-1
+CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TB" --as u-1)
+cmp_tool "代操身份（--as u-1）读得到，且两端逐字节相同" \
   "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
 check "代操身份下 ok=true" "True" "$(jget "d['ok']" <"$W/a.txt")"
 

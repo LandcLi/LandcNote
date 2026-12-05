@@ -116,6 +116,7 @@ impl NoteStore {
             is_expanded: true,
             created_at: now,
             updated_at: now,
+            owner_id: DEFAULT_LOCAL_OWNER.to_string(),
         });
         store.task_lists.push(TaskList {
             id: DEFAULT_TASK_LIST_ID.to_string(),
@@ -125,6 +126,7 @@ impl NoteStore {
             is_default: true,
             created_at: now,
             updated_at: now,
+            owner_id: DEFAULT_LOCAL_OWNER.to_string(),
         });
         store
     }
@@ -146,6 +148,7 @@ impl NoteStore {
                 is_default: true,
                 created_at: now,
                 updated_at: now,
+                owner_id: DEFAULT_LOCAL_OWNER.to_string(),
             });
         }
         // 保证恰好有一个默认清单，且 id 指向真实存在的清单。
@@ -160,6 +163,22 @@ impl NoteStore {
                 task.list_id = DEFAULT_TASK_LIST_ID.to_string();
             }
         }
+        // --- v3：归属主体（D054） ---
+        //
+        // 旧文件没有 `owner_id`，反序列化时 `serde(default)` 已经填成 `u-1`；
+        // 这里再兜一次空串，是因为数据文件可能被外部工具改成 `"owner_id": ""` ——
+        // 那样的记录**不属于任何人**，带票读永远看不见，看起来就是「数据丢了」。
+        let fix = |o: &mut String| {
+            if o.trim().is_empty() {
+                *o = DEFAULT_LOCAL_OWNER.to_string();
+            }
+        };
+        for n in &mut self.notebooks { fix(&mut n.owner_id); }
+        for f in &mut self.folders { fix(&mut f.owner_id); }
+        for d in &mut self.documents { fix(&mut d.owner_id); }
+        for l in &mut self.task_lists { fix(&mut l.owner_id); }
+        for t in &mut self.tasks { fix(&mut t.owner_id); }
+
         if self.schema_version < SCHEMA_VERSION {
             self.schema_version = SCHEMA_VERSION;
         }
@@ -196,7 +215,17 @@ impl NoteStore {
 
     // ---------- 笔记本 ----------
 
+    /// 归属默认本地主体 —— 带票写入走 `WriteView`，它调 `_owned` 变体传票的主体（D054）。
     pub fn create_notebook(&mut self, name: String, color: Option<String>) -> CoreResult<Notebook> {
+        self.create_notebook_owned(name, color, DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_notebook_owned(
+        &mut self,
+        name: String,
+        color: Option<String>,
+        owner: &str,
+    ) -> CoreResult<Notebook> {
         let name = name.trim().to_string();
         if name.is_empty() {
             return Err(CoreError::Invalid("笔记本名称不能为空".into()));
@@ -212,6 +241,7 @@ impl NoteStore {
             is_expanded: true,
             created_at: now,
             updated_at: now,
+            owner_id: owner.to_string(),
         };
         self.notebooks.push(notebook.clone());
         Ok(notebook)
@@ -272,11 +302,22 @@ impl NoteStore {
         depth
     }
 
+    /// 归属默认本地主体 —— 带票写入走 `WriteView`，它调 `_owned` 变体传票的主体（D054）。
     pub fn create_folder(
         &mut self,
         notebook_id: &str,
         name: String,
         parent_id: Option<String>,
+    ) -> CoreResult<Folder> {
+        self.create_folder_owned(notebook_id, name, parent_id, DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_folder_owned(
+        &mut self,
+        notebook_id: &str,
+        name: String,
+        parent_id: Option<String>,
+        owner: &str,
     ) -> CoreResult<Folder> {
         let name = name.trim().to_string();
         if name.is_empty() {
@@ -319,6 +360,7 @@ impl NoteStore {
             is_expanded: true,
             created_at: now,
             updated_at: now,
+            owner_id: owner.to_string(),
         };
         self.folders.push(folder.clone());
         Ok(folder)
@@ -386,12 +428,24 @@ impl NoteStore {
 
     // ---------- 文档 ----------
 
+    /// 归属默认本地主体 —— 带票写入走 `WriteView`，它调 `_owned` 变体传票的主体（D054）。
     pub fn create_document(
         &mut self,
         notebook_id: &str,
         title: String,
         content: String,
         folder_id: Option<String>,
+    ) -> CoreResult<Document> {
+        self.create_document_owned(notebook_id, title, content, folder_id, DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_document_owned(
+        &mut self,
+        notebook_id: &str,
+        title: String,
+        content: String,
+        folder_id: Option<String>,
+        owner: &str,
     ) -> CoreResult<Document> {
         if !self.notebooks.iter().any(|n| n.id == notebook_id) {
             return Err(CoreError::not_found("笔记本", notebook_id));
@@ -429,6 +483,7 @@ impl NoteStore {
             sort_order: 0,
             created_at: now,
             updated_at: now,
+            owner_id: owner.to_string(),
         };
         self.documents.push(doc.clone());
         Ok(doc)
@@ -543,7 +598,17 @@ impl NoteStore {
 
     // ---------- 任务清单 ----------
 
+    /// 归属默认本地主体 —— 带票写入走 `WriteView`，它调 `_owned` 变体传票的主体（D054）。
     pub fn create_task_list(&mut self, name: String, color: Option<String>) -> CoreResult<TaskList> {
+        self.create_task_list_owned(name, color, DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_task_list_owned(
+        &mut self,
+        name: String,
+        color: Option<String>,
+        owner: &str,
+    ) -> CoreResult<TaskList> {
         let name = name.trim().to_string();
         if name.is_empty() {
             return Err(CoreError::Invalid("清单名称不能为空".into()));
@@ -567,6 +632,7 @@ impl NoteStore {
             is_default: self.task_lists.is_empty(),
             created_at: now,
             updated_at: now,
+            owner_id: owner.to_string(),
         };
         self.task_lists.push(list.clone());
         Ok(list)
@@ -667,6 +733,7 @@ impl NoteStore {
     // ---------- 待办 ----------
 
     #[allow(clippy::too_many_arguments)]
+    /// 归属默认本地主体 —— 带票写入走 `WriteView`，它调 `_owned` 变体传票的主体（D054）。
     pub fn create_task(
         &mut self,
         list_id: Option<String>,
@@ -676,6 +743,20 @@ impl NoteStore {
         due_at: Option<i64>,
         reminder_at: Option<i64>,
         parent_id: Option<String>,
+    ) -> CoreResult<Task> {
+        self.create_task_owned(list_id, title, note, priority, due_at, reminder_at, parent_id, DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_task_owned(
+        &mut self,
+        list_id: Option<String>,
+        title: String,
+        note: String,
+        priority: TaskPriority,
+        due_at: Option<i64>,
+        reminder_at: Option<i64>,
+        parent_id: Option<String>,
+        owner: &str,
     ) -> CoreResult<Task> {
         let title = title.trim().to_string();
         if title.is_empty() {
@@ -717,6 +798,7 @@ impl NoteStore {
             sort_order: 0,
             created_at: now,
             updated_at: now,
+            owner_id: owner.to_string(),
         };
         self.tasks.push(task.clone());
         Ok(task)
@@ -879,7 +961,7 @@ impl NoteStore {
     // ---------- 搜索 ----------
 
     pub fn search(&self, query: &str, notebook_id: Option<&str>) -> Vec<SearchHit> {
-        self.search_from(query, notebook_id, ReadScope::All, ReadScope::All)
+        self.search_from(query, notebook_id, ReadScope::All, ReadScope::All, None)
     }
 
     /// 带读范围的搜索。范围是 [`ReadScope`]，不是 `Option<i64>` ——
@@ -895,6 +977,7 @@ impl NoteStore {
         notebook_id: Option<&str>,
         doc_scope: ReadScope,
         task_scope: ReadScope,
+        owner: Option<&str>,
     ) -> Vec<SearchHit> {
         let q = query.trim().to_lowercase();
         if q.is_empty() {
@@ -903,6 +986,10 @@ impl NoteStore {
         let mut hits = Vec::new();
         for doc in &self.documents {
             if !doc_scope.permits(doc.created_at) {
+                continue;
+            }
+            // 归属过滤必须在这里做，不能取回后再筛 —— 与 created_after 同理（D021 / D054）。
+            if owner.is_some_and(|o| doc.owner_id != o) {
                 continue;
             }
             if let Some(nid) = notebook_id {
@@ -927,6 +1014,9 @@ impl NoteStore {
             if !task_scope.permits(task.created_at) {
                 continue;
             }
+            if owner.is_some_and(|o| task.owner_id != o) {
+                continue;
+            }
             if notebook_id.is_some() {
                 // 待办不归属笔记本，按笔记本搜索时不计入
                 continue;
@@ -948,25 +1038,28 @@ impl NoteStore {
     }
 
     pub fn stats(&self, storage_path: &str) -> CoreStats {
-        self.stats_from(storage_path, &ReadBounds::default())
+        self.stats_from(storage_path, &ReadBounds::default(), None)
     }
 
     /// 统计按可见集合算。`storage_path` 原样透出（它不含记录内容）。
-    pub fn stats_from(&self, storage_path: &str, b: &ReadBounds) -> CoreStats {
+    pub fn stats_from(&self, storage_path: &str, b: &ReadBounds, owner: Option<&str>) -> CoreStats {
         let keep = |created_at: i64, scope: ReadScope| scope.permits(created_at);
+        // 归属过滤与 `search_from` 同口径：system 身份（None）不过滤。
+        // 少了这条，「列表被限住但 stats 报总数」—— 隔离等于空话。
+        let mine = |o: &str| owner.is_none_or(|want| o == want);
         let docs: Vec<&Document> = self
             .documents
             .iter()
-            .filter(|d| keep(d.created_at, b.documents))
+            .filter(|d| keep(d.created_at, b.documents) && mine(&d.owner_id))
             .collect();
         let tasks: Vec<&Task> = self
             .tasks
             .iter()
-            .filter(|t| keep(t.created_at, b.tasks))
+            .filter(|t| keep(t.created_at, b.tasks) && mine(&t.owner_id))
             .collect();
         CoreStats {
-            notebooks: self.notebooks.iter().filter(|n| keep(n.created_at, b.notebooks)).count() as u32,
-            folders: self.folders.iter().filter(|f| keep(f.created_at, b.folders)).count() as u32,
+            notebooks: self.notebooks.iter().filter(|n| keep(n.created_at, b.notebooks) && mine(&n.owner_id)).count() as u32,
+            folders: self.folders.iter().filter(|f| keep(f.created_at, b.folders) && mine(&f.owner_id)).count() as u32,
             documents: docs.len() as u32,
             tasks: tasks.len() as u32,
             open_tasks: tasks.iter().filter(|t| !t.done).count() as u32,

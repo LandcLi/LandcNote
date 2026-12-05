@@ -84,7 +84,7 @@ fn write_on_v1_file_succeeds_and_persists_v2() {
     core.save().expect("落盘不能失败");
 
     let disk = read_json(&path);
-    assert_eq!(disk["schema_version"], 2, "落盘后应升到 v2");
+    assert_eq!(disk["schema_version"], crate::model::SCHEMA_VERSION, "落盘后应升到当前版本");
     assert!(
         disk["task_lists"].is_array(),
         "task_lists 必须是数组，不能是 null"
@@ -130,6 +130,6 @@ fn migrated_file_reopens_and_writes_again() {
     core.save().expect("二次落盘");
 
     let disk = read_json(&path);
-    assert_eq!(disk["schema_version"], 2);
+    assert_eq!(disk["schema_version"], crate::model::SCHEMA_VERSION);
     assert_eq!(disk["documents"].as_array().unwrap().len(), 3);
 }

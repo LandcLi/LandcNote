@@ -207,7 +207,16 @@ impl NoteCore {
 
     // ---------- 笔记本 ----------
     pub(crate) fn create_notebook(&mut self, name: String, color: Option<String>) -> CoreResult<Notebook> {
-        self.mutate(|s| s.create_notebook(name, color))
+        self.create_notebook_owned(name, color, crate::model::DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_notebook_owned(
+        &mut self,
+        name: String,
+        color: Option<String>,
+        owner: &str,
+    ) -> CoreResult<Notebook> {
+        self.mutate(|s| s.create_notebook_owned(name, color, owner))
     }
 
     pub(crate) fn rename_notebook(&mut self, id: &str, name: String) -> CoreResult<Notebook> {
@@ -233,7 +242,17 @@ impl NoteCore {
         name: String,
         parent_id: Option<String>,
     ) -> CoreResult<Folder> {
-        self.mutate(|s| s.create_folder(notebook_id, name, parent_id))
+        self.create_folder_owned(notebook_id, name, parent_id, crate::model::DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_folder_owned(
+        &mut self,
+        notebook_id: &str,
+        name: String,
+        parent_id: Option<String>,
+        owner: &str,
+    ) -> CoreResult<Folder> {
+        self.mutate(|s| s.create_folder_owned(notebook_id, name, parent_id, owner))
     }
 
     pub(crate) fn rename_folder(&mut self, id: &str, name: String) -> CoreResult<Folder> {
@@ -260,7 +279,18 @@ impl NoteCore {
         content: String,
         folder_id: Option<String>,
     ) -> CoreResult<Document> {
-        self.mutate(|s| s.create_document(notebook_id, title, content, folder_id))
+        self.create_document_owned(notebook_id, title, content, folder_id, crate::model::DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_document_owned(
+        &mut self,
+        notebook_id: &str,
+        title: String,
+        content: String,
+        folder_id: Option<String>,
+        owner: &str,
+    ) -> CoreResult<Document> {
+        self.mutate(|s| s.create_document_owned(notebook_id, title, content, folder_id, owner))
     }
 
     pub(crate) fn update_document_content(&mut self, id: &str, content: String) -> CoreResult<Document> {
@@ -305,7 +335,16 @@ impl NoteCore {
 
     // ---------- 任务清单 ----------
     pub(crate) fn create_task_list(&mut self, name: String, color: Option<String>) -> CoreResult<TaskList> {
-        self.mutate(|s| s.create_task_list(name, color))
+        self.create_task_list_owned(name, color, crate::model::DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_task_list_owned(
+        &mut self,
+        name: String,
+        color: Option<String>,
+        owner: &str,
+    ) -> CoreResult<TaskList> {
+        self.mutate(|s| s.create_task_list_owned(name, color, owner))
     }
 
     pub(crate) fn rename_task_list(&mut self, id: &str, name: String) -> CoreResult<TaskList> {
@@ -336,7 +375,21 @@ impl NoteCore {
         reminder_at: Option<i64>,
         parent_id: Option<String>,
     ) -> CoreResult<Task> {
-        self.mutate(|s| s.create_task(list_id, title, note, priority, due_at, reminder_at, parent_id))
+        self.create_task_owned(list_id, title, note, priority, due_at, reminder_at, parent_id, crate::model::DEFAULT_LOCAL_OWNER)
+    }
+
+    pub(crate) fn create_task_owned(
+        &mut self,
+        list_id: Option<String>,
+        title: String,
+        note: String,
+        priority: TaskPriority,
+        due_at: Option<i64>,
+        reminder_at: Option<i64>,
+        parent_id: Option<String>,
+        owner: &str,
+    ) -> CoreResult<Task> {
+        self.mutate(|s| s.create_task_owned(list_id, title, note, priority, due_at, reminder_at, parent_id, owner))
     }
 
     pub(crate) fn set_task_done(&mut self, id: &str, done: bool) -> CoreResult<Task> {
@@ -398,8 +451,9 @@ impl NoteCore {
         query: String,
         notebook_id: Option<String>,
         b: &ReadBounds,
+        owner: Option<&str>,
     ) -> Vec<SearchHit> {
-        self.store.search_from(&query, notebook_id.as_deref(), b.documents, b.tasks)
+        self.store.search_from(&query, notebook_id.as_deref(), b.documents, b.tasks, owner)
     }
 
     /// 无边界版本，同上：只给测试。
@@ -409,8 +463,8 @@ impl NoteCore {
     }
 
     /// 统计与可见集合同口径。
-    pub(crate) fn stats_within(&self, b: &ReadBounds) -> CoreStats {
-        self.store.stats_from(&self.path.display().to_string(), b)
+    pub(crate) fn stats_within(&self, b: &ReadBounds, owner: Option<&str>) -> CoreStats {
+        self.store.stats_from(&self.path.display().to_string(), b, owner)
     }
 }
 

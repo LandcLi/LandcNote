@@ -121,6 +121,7 @@ fn doc_with(id: &str, title: &str, updated_at: i64, is_favorite: bool) -> Docume
         sort_order: 0,
         created_at: 1,
         updated_at,
+        owner_id: "u-1".into(),
     }
 }
 
@@ -587,7 +588,9 @@ fn legacy_v1_data_is_migrated() {
     assert_eq!(tasks.len(), 1, "旧任务不能丢失");
     assert_eq!(tasks[0].list_id, "default", "旧任务应迁入默认清单");
     assert!(tasks[0].completed_at.is_none());
-    assert_eq!(core.store().schema_version, 2, "版本号应升到 2");
+    // 断言「升到当前版本」而不是写死 2：写死的话每次升版都要改此处，
+    // 而漏改的表现是「升级逻辑坏了」与「断言过期了」分不开。
+    assert_eq!(core.store().schema_version, crate::model::SCHEMA_VERSION, "版本号应升到当前版本");
 }
 
 /// 取消子任务完成态时，祖先链必须一并回到未完成，

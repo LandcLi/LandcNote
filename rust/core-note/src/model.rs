@@ -17,7 +17,20 @@ pub const MAX_TASK_DEPTH: usize = 3;
 /// 当前数据结构版本，用于以后写迁移逻辑。
 ///
 /// v2：新增 `TaskList` 与任务的 `list_id` / `completed_at` / `reminder_at`。
-pub const SCHEMA_VERSION: u32 = 2;
+/// v3：五类记录加 `owner_id`（D054）。旧数据靠 `serde(default)` 迁移，不写一次性脚本。
+pub const SCHEMA_VERSION: u32 = 3;
+
+/// 默认归属主体：单机本地用户。
+///
+/// 两个地方用它：①旧库（v2，没有 `owner_id` 字段）反序列化时的默认值；
+/// ②`system` 身份（本地宿主）写入新记录时的归属。选 `u-1` 而不是 `local`，
+/// 是因为票里的 subject 是 `u-<id>` —— 本地写的记录必须能被「同一个人的票」读到，
+/// 写成 `local` 会让桌面端建的笔记在带票 CLI 里消失。
+pub const DEFAULT_LOCAL_OWNER: &str = "u-1";
+
+fn default_owner() -> String {
+    DEFAULT_LOCAL_OWNER.to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Notebook {
@@ -29,6 +42,9 @@ pub struct Notebook {
     pub is_expanded: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 归属主体（D054）。缺失时按 `u-1` 迁移 —— 见 `DEFAULT_LOCAL_OWNER`。
+    #[serde(default = "default_owner")]
+    pub owner_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -41,6 +57,9 @@ pub struct Folder {
     pub is_expanded: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 归属主体（D054）。缺失时按 `u-1` 迁移 —— 见 `DEFAULT_LOCAL_OWNER`。
+    #[serde(default = "default_owner")]
+    pub owner_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -54,6 +73,9 @@ pub struct Document {
     pub sort_order: i32,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 归属主体（D054）。缺失时按 `u-1` 迁移 —— 见 `DEFAULT_LOCAL_OWNER`。
+    #[serde(default = "default_owner")]
+    pub owner_id: String,
 }
 
 impl Document {
@@ -99,6 +121,9 @@ pub struct TaskList {
     pub is_default: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 归属主体（D054）。缺失时按 `u-1` 迁移 —— 见 `DEFAULT_LOCAL_OWNER`。
+    #[serde(default = "default_owner")]
+    pub owner_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -123,6 +148,9 @@ pub struct Task {
     pub sort_order: i32,
     pub created_at: i64,
     pub updated_at: i64,
+    /// 归属主体（D054）。缺失时按 `u-1` 迁移 —— 见 `DEFAULT_LOCAL_OWNER`。
+    #[serde(default = "default_owner")]
+    pub owner_id: String,
 }
 
 /// 搜索结果统一表示，前端据 kind 决定图标与跳转。
@@ -332,6 +360,7 @@ mod tests {
             sort_order: 0,
             created_at: 0,
             updated_at: 0,
+            owner_id: DEFAULT_LOCAL_OWNER.into(),
         }
     }
 

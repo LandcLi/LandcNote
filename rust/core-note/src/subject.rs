@@ -35,6 +35,7 @@ use crate::ticket::{
     Action, Denied, DenyReason, ReadBounds, ReadScope, Resource, RevocationList, Subject,
     VerifiedTicket,
 };
+use crate::model::DEFAULT_LOCAL_OWNER;
 use crate::{CoreResult, Document, Folder, NoteCore, Notebook, SearchHit, CoreStats, Task, TaskList};
 use crate::TaskPriority;
 
@@ -44,6 +45,12 @@ pub struct AuthContext {
     subject: Subject,
     /// `None` = 本地系统身份（全权）。`Some(_)` = 带票，能力受票约束。
     ticket: Option<VerifiedTicket>,
+    /// system 身份写入新记录时的归属主体（D054）。
+    ///
+    /// 与 `subject.id` 分开：`subject_id()` 回答「谁在调用」（审计用，`local()` 是 `"local"`），
+    /// 这个回答「这条数据归谁」。合成一个字段会让本地写的记录归属成 `local`，
+    /// 而票里的主体是 `u-1` —— 桌面端建的笔记在带票 CLI 里就消失了。
+    local_owner: String,
 }
 
 impl AuthContext {
@@ -52,12 +59,26 @@ impl AuthContext {
     /// 名字刻意不叫 `admin` / `root`：它表达的是「这个进程就是数据平面的宿主」，
     /// 不是「这个人有管理员角色」——后者属于控制平面，数据平面不认识角色。
     pub fn system(id: impl Into<String>) -> Self {
-        Self { subject: Subject::system(id), ticket: None }
+        Self {
+            subject: Subject::system(id),
+            ticket: None,
+            local_owner: DEFAULT_LOCAL_OWNER.to_string(),
+        }
     }
 
     /// `system("local")` 的简写。桌面端与 CLI 用它。
     pub fn local() -> Self {
         Self::system("local")
+    }
+
+    /// 本地宿主，但把写入归属改成本机某个主体（D054）。
+    ///
+    /// 默认已经是 `u-1`；只有「一台机器上要区分多个本地主体」时才需要它 ——
+    /// 而那种情形正是 D017 的推翻条件，届时本地全权也要一起改。
+    pub fn local_as(owner: impl Into<String>) -> Self {
+        let mut ctx = Self::local();
+        ctx.local_owner = owner.into();
+        ctx
     }
 
     /// 兼容旧调用点。语义等同 [`AuthContext::system`]：**不做任何校验**，
@@ -73,7 +94,11 @@ impl AuthContext {
         revocations: &dyn RevocationList,
     ) -> Result<Self, Denied> {
         match revocations.is_revoked(ticket.nonce()) {
-            Ok(false) => Ok(Self { subject: ticket.subject().clone(), ticket: Some(ticket) }),
+            Ok(false) => Ok(Self {
+                subject: ticket.subject().clone(),
+                ticket: Some(ticket),
+                local_owner: DEFAULT_LOCAL_OWNER.to_string(),
+            }),
             Ok(true) => Err(Denied::new(DenyReason::Revoked)),
             // fail-closed：查不到撤销状态就当没票。05 要素三：「默认拒绝，无例外」。
             Err(detail) => Err(Denied::new(DenyReason::Unavailable { detail })),
@@ -82,6 +107,33 @@ impl AuthContext {
 
     pub fn subject_id(&self) -> &str {
         &self.subject.id
+    }
+
+    /// 新记录归属谁（D054）。
+    ///
+    /// `on_behalf_of` 优先 —— 这一条是实测撞出来的：agent 的票 `subject.id` 是 `agent-1`，
+    /// 而它操作的是**那个人**的数据。若按 `subject.id` 归属，代表用户干活的 agent
+    /// 写出来的记录归 agent 自己，用户在所有宿主里都看不到它。
+    ///
+    /// 取 `on_behalf_of.unwrap_or(subject.id)`：代表谁就归谁；不代表别人时归自己
+    /// （agent 独占的数据合法，只是少见）。
+    pub fn owner(&self) -> &str {
+        match &self.ticket {
+            Some(t) => {
+                let s = t.subject();
+                s.on_behalf_of.as_deref().unwrap_or(&s.id)
+            }
+            None => &self.local_owner,
+        }
+    }
+
+    /// 读过滤用的归属。`None` = 不过滤（system 全权，D017 不变）。
+    ///
+    /// 为什么 system 不过滤：D017 的产品语义就是「本地宿主全权」。若把 system 也按归属收窄，
+    /// 桌面端只看得到自己写的那一份，而本地库本来就只有一个人的数据 —— 那是把
+    /// 「隔离」做成了「自我阉割」。带票身份才需要隔离，因为那才是跨进程的别人。
+    pub fn owner_filter(&self) -> Option<&str> {
+        if self.is_system() { None } else { Some(self.owner()) }
     }
 
     pub fn subject(&self) -> &Subject {
@@ -171,18 +223,40 @@ impl ReadView<'_> {
         self.ctx.read_bounds(crate::now_ms())
     }
 
+    /// 归属过滤（D054）。system 身份下原样返回，带票时只留自己的。
+    ///
+    /// 与 `within`（`created_after` 约束）是两道独立的闸，顺序无关：
+    /// 一个答「这条记录什么时候建的」，一个答「这条记录归谁」。
+    fn mine<T>(&self, items: Vec<T>, owner: impl Fn(&T) -> &str) -> Vec<T> {
+        match self.ctx.owner_filter() {
+            None => items,
+            Some(me) => items.into_iter().filter(|x| owner(x) == me).collect(),
+        }
+    }
+
+    fn mine_one<T>(&self, item: Option<T>, owner: impl Fn(&T) -> &str) -> Option<T> {
+        match self.ctx.owner_filter() {
+            None => item,
+            // 别人的单条读返回 `None`，与「不存在」同形 —— 不告诉调用方「有，但不是你的」。
+            Some(me) => item.filter(|x| owner(x) == me),
+        }
+    }
+
     // ---- 以下为转发 + 可见范围过滤（系统身份下过滤恒不触发） ----
 
     pub fn notebooks(&self) -> Vec<Notebook> {
-        within(self.core.notebooks(), self.bounds().notebooks, |n| n.created_at)
+        let items = self.mine(self.core.notebooks(), |n| &n.owner_id);
+        within(items, self.bounds().notebooks, |n| n.created_at)
     }
 
     pub fn notebook(&self, id: &str) -> Option<Notebook> {
-        within_one(self.core.notebook(id), self.bounds().notebooks, |n| n.created_at)
+        let item = self.mine_one(self.core.notebook(id), |n| &n.owner_id);
+        within_one(item, self.bounds().notebooks, |n| n.created_at)
     }
 
     pub fn child_folders(&self, notebook_id: &str, parent_id: Option<String>) -> Vec<Folder> {
-        within(self.core.child_folders(notebook_id, parent_id), self.bounds().folders, |f| f.created_at)
+        let items = self.mine(self.core.child_folders(notebook_id, parent_id), |f| &f.owner_id);
+        within(items, self.bounds().folders, |f| f.created_at)
     }
 
     /// **不参与约束求值**：返回值只是个层数，不含任何记录内容。
@@ -192,15 +266,13 @@ impl ReadView<'_> {
     }
 
     pub fn document(&self, id: &str) -> Option<Document> {
-        within_one(self.core.document(id), self.bounds().documents, |d| d.created_at)
+        let item = self.mine_one(self.core.document(id), |d| &d.owner_id);
+        within_one(item, self.bounds().documents, |d| d.created_at)
     }
 
     pub fn documents_in_folder(&self, notebook_id: &str, folder_id: Option<String>) -> Vec<Document> {
-        within(
-            self.core.documents_in_folder(notebook_id, folder_id),
-            self.bounds().documents,
-            |d| d.created_at,
-        )
+        let items = self.mine(self.core.documents_in_folder(notebook_id, folder_id), |d| &d.owner_id);
+        within(items, self.bounds().documents, |d| d.created_at)
     }
 
     /// 一本笔记本里的全部文档，不分文件夹层级。导出用。
@@ -209,31 +281,33 @@ impl ReadView<'_> {
     /// 遇到 `folder:read` 被限住的文件夹就取不到里面的文档，而文档本身是可读的。
     /// 过滤口径与其它读方法一致 —— 只按 `documents` 的 `created_at` 判。
     pub fn documents_in_notebook(&self, notebook_id: &str) -> Vec<Document> {
-        within(
-            self.core.documents_in_notebook(notebook_id),
-            self.bounds().documents,
-            |d| d.created_at,
-        )
+        let items = self.mine(self.core.documents_in_notebook(notebook_id), |d| &d.owner_id);
+        within(items, self.bounds().documents, |d| d.created_at)
     }
 
     pub fn favorites(&self) -> Vec<Document> {
-        within(self.core.favorites(), self.bounds().documents, |d| d.created_at)
+        let items = self.mine(self.core.favorites(), |d| &d.owner_id);
+        within(items, self.bounds().documents, |d| d.created_at)
     }
 
     pub fn recent_documents(&self, limit: u32) -> Vec<Document> {
-        within(self.core.recent_documents(limit), self.bounds().documents, |d| d.created_at)
+        let items = self.mine(self.core.recent_documents(limit), |d| &d.owner_id);
+        within(items, self.bounds().documents, |d| d.created_at)
     }
 
     pub fn task_lists(&self) -> Vec<TaskList> {
-        within(self.core.task_lists(), self.bounds().task_lists, |l| l.created_at)
+        let items = self.mine(self.core.task_lists(), |l| &l.owner_id);
+        within(items, self.bounds().task_lists, |l| l.created_at)
     }
 
     pub fn task_list(&self, id: &str) -> Option<TaskList> {
-        within_one(self.core.task_list(id), self.bounds().task_lists, |l| l.created_at)
+        let item = self.mine_one(self.core.task_list(id), |l| &l.owner_id);
+        within_one(item, self.bounds().task_lists, |l| l.created_at)
     }
 
     pub fn tasks(&self, list_id: Option<String>, parent_id: Option<String>) -> Vec<Task> {
-        within(self.core.tasks(list_id, parent_id), self.bounds().tasks, |t| t.created_at)
+        let items = self.mine(self.core.tasks(list_id, parent_id), |t| &t.owner_id);
+        within(items, self.bounds().tasks, |t| t.created_at)
     }
 
     /// 搜索结果里的 `SearchHit` **不含 `created_at`**，所以在视图层无从判断 ——
@@ -241,14 +315,14 @@ impl ReadView<'_> {
     /// 这不是「取回后再筛」，恰好是唯一可能下推的位置。
     pub fn search(&self, query: String, notebook_id: Option<String>) -> Vec<SearchHit> {
         let b = self.bounds();
-        self.core.search_within(query, notebook_id, &b)
+        self.core.search_within(query, notebook_id, &b, self.ctx.owner_filter())
     }
 
     /// 统计与可见集合同口径 —— 否则「列表被限住了，但 `stats` 报总数」，
     /// 约束就等于空话（agent 能算出边界外还有多少条）。见 05 规则 1 的补充。
     pub fn stats(&self) -> CoreStats {
         let b = self.bounds();
-        self.core.stats_within(&b)
+        self.core.stats_within(&b, self.ctx.owner_filter())
     }
 }
 
@@ -277,7 +351,7 @@ impl WriteView<'_> {
     // ---- 以下为机械转发，签名与 `NoteCore` 上的原方法逐字相同 ----
 
     pub fn create_notebook(&mut self, name: String, color: Option<String>) -> CoreResult<Notebook> {
-        self.core.create_notebook(name, color)
+        self.core.create_notebook_owned(name, color, self.ctx.owner())
     }
 
     pub fn rename_notebook(&mut self, id: &str, name: String) -> CoreResult<Notebook> {
@@ -289,7 +363,7 @@ impl WriteView<'_> {
     }
 
     pub fn create_folder(&mut self, notebook_id: &str, name: String, parent_id: Option<String>) -> CoreResult<Folder> {
-        self.core.create_folder(notebook_id, name, parent_id)
+        self.core.create_folder_owned(notebook_id, name, parent_id, self.ctx.owner())
     }
 
     pub fn rename_folder(&mut self, id: &str, name: String) -> CoreResult<Folder> {
@@ -301,7 +375,7 @@ impl WriteView<'_> {
     }
 
     pub fn create_document(&mut self, notebook_id: &str, title: String, content: String, folder_id: Option<String>) -> CoreResult<Document> {
-        self.core.create_document(notebook_id, title, content, folder_id)
+        self.core.create_document_owned(notebook_id, title, content, folder_id, self.ctx.owner())
     }
 
     pub fn update_document_content(&mut self, id: &str, content: String) -> CoreResult<Document> {
@@ -325,7 +399,7 @@ impl WriteView<'_> {
     }
 
     pub fn create_task_list(&mut self, name: String, color: Option<String>) -> CoreResult<TaskList> {
-        self.core.create_task_list(name, color)
+        self.core.create_task_list_owned(name, color, self.ctx.owner())
     }
 
     pub fn rename_task_list(&mut self, id: &str, name: String) -> CoreResult<TaskList> {
@@ -337,7 +411,7 @@ impl WriteView<'_> {
     }
 
     pub fn create_task(&mut self, list_id: Option<String>, title: String, note: String, priority: TaskPriority, due_at: Option<i64>, reminder_at: Option<i64>, parent_id: Option<String>) -> CoreResult<Task> {
-        self.core.create_task(list_id, title, note, priority, due_at, reminder_at, parent_id)
+        self.core.create_task_owned(list_id, title, note, priority, due_at, reminder_at, parent_id, self.ctx.owner())
     }
 
     pub fn set_task_done(&mut self, id: &str, done: bool) -> CoreResult<Task> {

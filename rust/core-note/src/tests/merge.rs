@@ -31,6 +31,7 @@ fn doc(id: &str, title: &str, content: &str, updated_at: i64) -> Document {
         sort_order: 0,
         created_at: 1,
         updated_at,
+        owner_id: "u-1".into(),
     }
 }
 
