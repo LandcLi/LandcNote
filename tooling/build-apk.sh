@@ -104,6 +104,18 @@ if [ "$ON_NETWORK" -eq 1 ] && [ "$LOCAL_DISK" -eq 1 ]; then
       rm -rf "$WORK_U" 2>/dev/null || true
       [ -d "$WORK_U" ] && sleep 2
     done
+    # rm 删不掉时退到 Windows 自己的删除器。2026-12-05 实跑：三次 rm -rf 之后目录
+    # 仍完整存在（19718 个文件、6.2 GB），而**同一时刻没有任何 java/dart/gradle 进程**
+    # 在跑，紧接着用 PowerShell `Remove-Item -Recurse -Force` 一次就删干净了 ——
+    # 所以不是「被占用」，是 MSYS 的 rm 在长路径/属性上原地失败（它只回一句 exit≠0，
+    # 被 2>/dev/null 吞掉了）。两条腿走路，谁成就记谁。
+    if [ -d "$WORK_U" ]; then
+      echo "[提示] rm -rf 没删掉，改用 Windows 删除器重试：$WORK" >&2
+      powershell -NoProfile -Command \
+        "Remove-Item -LiteralPath '$(printf '%s' "$WORK" | sed "s/'/''/g")' -Recurse -Force -ErrorAction SilentlyContinue" \
+        >/dev/null 2>&1 || true
+      [ -d "$WORK_U" ] && sleep 1
+    fi
     if [ -d "$WORK_U" ]; then
       echo "[警告] 临时构建目录没删干净（有文件被占用？）：$WORK" >&2
       echo "        请手动删除，它占的是本地盘空间。" >&2
