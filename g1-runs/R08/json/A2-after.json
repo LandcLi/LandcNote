@@ -1,0 +1,106 @@
+{
+  "schema_version": 2,
+  "notebooks": [
+    {
+      "id": "default",
+      "name": "默认笔记本",
+      "color": "#2196F3",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796478376346,
+      "updated_at": 1796478376346
+    }
+  ],
+  "folders": [
+    {
+      "id": "fd_1796478407976_13804_1",
+      "notebook_id": "default",
+      "name": "F1",
+      "parent_id": null,
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796478407976,
+      "updated_at": 1796478407976
+    },
+    {
+      "id": "fd_1796478433063_13804_2",
+      "notebook_id": "default",
+      "name": "F2",
+      "parent_id": "fd_1796478407976_13804_1",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796478433063,
+      "updated_at": 1796478433063
+    },
+    {
+      "id": "fd_1796478470542_13804_3",
+      "notebook_id": "default",
+      "name": "F3",
+      "parent_id": "fd_1796478433063_13804_2",
+      "sort_order": 0,
+      "is_expanded": true,
+      "created_at": 1796478470542,
+      "updated_at": 1796478470542
+    }
+  ],
+  "documents": [],
+  "task_lists": [
+    {
+      "id": "default",
+      "name": "默认列表",
+      "color": "#4CAF50",
+      "sort_order": 0,
+      "is_default": true,
+      "created_at": 1796478376346,
+      "updated_at": 1796478376346
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_1796478542527_13804_4",
+      "list_id": "default",
+      "title": "T1",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": null,
+      "sort_order": 0,
+      "created_at": 1796478542527,
+      "updated_at": 1796478542527
+    },
+    {
+      "id": "tk_1796478577554_13804_5",
+      "list_id": "default",
+      "title": "T2",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1796478542527_13804_4",
+      "sort_order": 0,
+      "created_at": 1796478577554,
+      "updated_at": 1796478577554
+    },
+    {
+      "id": "tk_1796478623175_13804_6",
+      "list_id": "default",
+      "title": "T3",
+      "note": "",
+      "done": false,
+      "completed_at": null,
+      "reminder_at": null,
+      "priority": "None",
+      "due_at": null,
+      "parent_id": "tk_1796478577554_13804_5",
+      "sort_order": 0,
+      "created_at": 1796478623175,
+      "updated_at": 1796478623175
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input keyevent 4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input keyevent 4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 780 1426
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 180 2231
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 380
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 1012 199
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 900 233
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 391
+adb -s 192.168.0.101:39425 shell input text AB
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 1012 199
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input keyevent 4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input keyevent 4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input keyevent 4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 180 2231
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 720
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 877 199
+adb -s 192.168.0.101:39425 shell input text AB
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 exec-out screencap -p
+adb -s 192.168.0.101:39425 exec-out screencap
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input keyevent 4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input keyevent 4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 180 2231
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 877 199
+adb -s 192.168.0.101:39425 shell input text AB
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 exec-out screencap -p
+adb -s 192.168.0.101:39425 exec-out screencap

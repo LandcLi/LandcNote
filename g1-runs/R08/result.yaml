@@ -4,11 +4,11 @@ apk_sha256: "0bdb8ff705452f2e55eb9d405267e5b42477e72a35c4779059d76a009808f77b"
 built_at: "2026-12-05T19:40:20+08:00"
 
 device:
-  model: "REDMI K80 Pro"
-  android: "17"
+  model: "24122RKC7C (Redmi miro / REDMI K80 Pro)"
+  android: "17 (API 37)"
   abi: "arm64-v8a"
-  serial: ""
-  fingerprint: ""
+  serial: "192.168.0.101:39425"
+  fingerprint: "Redmi/miro/miro:17/CP2A.260605.016/OS4.0.3.0.XOMCNXM:user/release-keys"
   is_emulator: false
 
 env:
@@ -18,14 +18,23 @@ env:
   ndk: "28.2.13676358"
 
 cases:
-  A1: { status: NOT_RUN, evidence: "", note: "真机未到窗口；离线自测（模拟器，不计入结论）已 PASS：原文 18 码点逐字相等、F4 未入库" }
-  A2: { status: NOT_RUN, evidence: "", note: "同上；模拟器自测已 PASS：原文 18 码点逐字相等、T4 未入库" }
-  A3: { status: NOT_RUN, evidence: "", note: "同上；A3 拆两项，模拟器自测两页均 #3F4548（primary），非 muted" }
+  A1:
+    status: PASS
+    evidence: "evidence/A1-snackbar.xml, evidence/A1-1-three-levels.png, evidence/A1-2-reject.png, evidence/A1-ops.log, json/A1-before-reject.json, json/A1-after.json"
+    note: "content-desc 原文与期望串完全相等（18 码点，第 15 位 0xFF08 全角左括号）；快照里该串只出现 1 次，无对话框干扰；落盘 folders 仍 3 条、F4 未入库"
+  A2:
+    status: PASS
+    evidence: "evidence/A2-snackbar.xml, evidence/A2-1-three-levels.png, evidence/A2-2-reject.png, evidence/A2-ops.log, json/A2-before-reject.json, json/A2-after.json"
+    note: "原文完全相等（18 码点，数字是 4 不是 3）；该帧界面是「新建任务」页 + 「子任务: T3」条，SnackBar 在 y=1306，不是对话框正文；落盘 tasks 仍 3 条、T4 未入库"
+  A3:
+    status: PASS
+    evidence: "evidence/A3-1-notebook-detail-search.png, evidence/A3-2-notes-page-search.png, evidence/A3-ops.log"
+    note: "两页图标主色实测 #404548（notebook_detail 532 px / notes_page 890 px），与 primary #3F4548 差 (1,0,0)，容差 2 内核定；与 muted #73756F、正文色 #24262A 均不相近"
 
 summary:
-  pass: 0
+  pass: 3
   fail: 0
-  not_run: 3
+  not_run: 0
   blocked: 0
 
-self_verdict: NOT_RUN
+self_verdict: G1_PASS

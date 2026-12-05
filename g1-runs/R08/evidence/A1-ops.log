@@ -1,0 +1,110 @@
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 180 2231
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 380
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 1012 199
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 900 368
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 762
+adb -s 192.168.0.101:39425 shell input text F1
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 776 977
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 945 357
+  ^ 行尾菜单落点：UI 树节点 '显示菜单' bounds=[878, 290, 1013, 425]
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 855 514
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 762
+adb -s 192.168.0.101:39425 shell input text F2
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 776 977
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 357
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 945 514
+  ^ 行尾菜单落点：UI 树节点 '显示菜单' bounds=[878, 447, 1013, 582]
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 855 672
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 762
+adb -s 192.168.0.101:39425 shell input text F3
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 776 977
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 515
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 exec-out screencap -p
+adb -s 192.168.0.101:39425 exec-out run-as forever.landc.landcnote cat files/landc_note.json
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 945 672
+  ^ 行尾菜单落点：UI 树节点 '显示菜单' bounds=[878, 605, 1013, 740]
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 855 829
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 540 762
+adb -s 192.168.0.101:39425 shell input text F4
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 shell input tap 776 977
+adb -s 192.168.0.101:39425 shell input tap <创建>
+adb -s 192.168.0.101:39425 shell uiautomator dump
+adb -s 192.168.0.101:39425 exec-out cat /sdcard/window_dump.xml
+adb -s 192.168.0.101:39425 exec-out screencap -p
+adb -s 192.168.0.101:39425 exec-out run-as forever.landc.landcnote cat files/landc_note.json

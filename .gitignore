@@ -209,3 +209,6 @@ tooling/mcp-client/node_modules/
 __pycache__/
 ui-refresh-test/**/__pycache__/
 .workbuddy/
+
+# R08 起：G1 证据里的 *.log 是判据的一部分（操作命令序列），必须入库
+!g1-runs/**/*.log

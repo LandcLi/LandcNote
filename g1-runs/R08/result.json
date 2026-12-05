@@ -1,0 +1,32 @@
+{
+  "serial": "192.168.0.101:39425",
+  "device": "24122RKC7C",
+  "abi": "arm64-v8a",
+  "apk": "D:\\LandC\\projects\\LandcNote\\build\\app\\outputs\\flutter-apk\\app-debug.apk",
+  "results": [
+    {
+      "id": "A1",
+      "status": "PASS",
+      "detail": "UI 树原文 = '参数错误：已达到最大层级限制（3层）'（18 码点，期望 18 码点，逐字相等=True）；落盘 folders=3、F4 入库=False",
+      "evidence": "evidence/A1-1-three-levels.png, evidence/A1-2-reject.png, evidence/A1-snackbar.xml, json/A1-before-reject.json, json/A1-after.json"
+    },
+    {
+      "id": "A2",
+      "status": "PASS",
+      "detail": "UI 树原文 = '参数错误：已达到最大层级限制（4层）'（18 码点，期望 18 码点，逐字相等=True）；落盘 tasks=3、T4 入库=False",
+      "evidence": "evidence/A2-1-three-levels.png, evidence/A2-2-reject.png, evidence/A2-snackbar.xml, json/A2-before-reject.json, json/A2-after.json"
+    },
+    {
+      "id": "A3-1",
+      "status": "PASS",
+      "detail": "窄扫（行 bounds [0, 279, 1080, 436] 的左端 130px）；图标区主色 #404548（532 px）；期望 primary #3F4548 命中=True，muted #73756F 命中=False；该区非背景色 top3=[('#404548', 532), ('#CCCDCC', 52), ('#DEDFDD', 33)]",
+      "evidence": "evidence/A3-1-notebook-detail-search.png"
+    },
+    {
+      "id": "A3-2",
+      "status": "PASS",
+      "detail": "窄扫（行 bounds [0, 279, 1080, 481] 的左端 130px）；图标区主色 #404548（890 px）；期望 primary #3F4548 命中=True，muted #73756F 命中=False；该区非背景色 top3=[('#404548', 890), ('#CCCDCC', 66), ('#7B7E7F', 55)]",
+      "evidence": "evidence/A3-2-notes-page-search.png"
+    }
+  ]
+}

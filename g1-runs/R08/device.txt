@@ -1,9 +1,15 @@
 == R08-A 目标机 ==
-model:       REDMI K80 Pro（派工单指定）/ 上一轮 R07 实测型号串 24122RKC7C
+model:       24122RKC7C（Redmi miro，即 REDMI K80 Pro）
 android:     17 (API 37)
 abi:         arm64-v8a
-serial:      <窗口内由甲方提供；无线调试端口每次重连都会变>
-is_emulator: 窗口内用 tooling/check-real-device.sh <serial> 现场判定，应为 false
+serial:      192.168.0.101:39425（无线调试；配对端口 40755 已用过，连接端口每次重连都会变）
+fingerprint: Redmi/miro/miro:17/CP2A.260605.016/OS4.0.3.0.XOMCNXM:user/release-keys
+screen:      Physical size 1080x2400
+is_emulator: false
+   ro.kernel.qemu = <空>
+   ro.build.characteristics = nosdcard
+   ro.hardware = qcom
+   check-real-device.sh 退出 0 →「合格：arm64 物理设备」
 
 == 本轮只验界面层 A1–A3 ==
 V01–V03 由 R06 覆盖、其余界面层由 R07 覆盖，按派工单不重复跑。
@@ -18,6 +24,7 @@ R08-B（票据真机验证）不在本轮范围，等甲方裁决。
 4. HyperOS 必须打开「USB 安装」，否则 install 报 INSTALL_FAILED_USER_RESTRICTED
    （这条只在用 USB 安装时相关；无线调试走的是 adb install，一般不受影响）。
 
-== 设备当前状态（离线阶段）==
-adb devices 只有 emulator-5554，真机不在线。这是正常状态，不是故障。
-真机部分等窗口，离线部分已全部做完：出包、脚本、证据目录骨架、交付文档。
+== 设备当前状态（2026-12-05 21:53 跑完）==
+三条判据已在本机跑完，4 个断言全 PASS，零重试。设备仍在线，数据是 A1/A2/A3 造出来的那套
+（3 层文件夹 F1/F2/F3、3 层任务 T1/T2/T3、一条笔记 AB），未清理。
+setup 前脚本执行过 svc power stayon true，跑完未还原 —— 手机上「不锁定屏幕」仍是开的。
