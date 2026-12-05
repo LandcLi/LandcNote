@@ -1,0 +1,31 @@
+round: R08-A
+commit: "1f32945"
+apk_sha256: "0bdb8ff705452f2e55eb9d405267e5b42477e72a35c4779059d76a009808f77b"
+built_at: "2026-12-05T19:40:20+08:00"
+
+device:
+  model: "REDMI K80 Pro"
+  android: "17"
+  abi: "arm64-v8a"
+  serial: ""
+  fingerprint: ""
+  is_emulator: false
+
+env:
+  flutter: "3.50.1"
+  dart: "3.14.0"
+  rustc: "1.94.0"
+  ndk: "28.2.13676358"
+
+cases:
+  A1: { status: NOT_RUN, evidence: "", note: "真机未到窗口；离线自测（模拟器，不计入结论）已 PASS：原文 18 码点逐字相等、F4 未入库" }
+  A2: { status: NOT_RUN, evidence: "", note: "同上；模拟器自测已 PASS：原文 18 码点逐字相等、T4 未入库" }
+  A3: { status: NOT_RUN, evidence: "", note: "同上；A3 拆两项，模拟器自测两页均 #3F4548（primary），非 muted" }
+
+summary:
+  pass: 0
+  fail: 0
+  not_run: 3
+  blocked: 0
+
+self_verdict: NOT_RUN

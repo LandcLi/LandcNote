@@ -1,0 +1,35 @@
+== R08-A 被测包 ==
+
+文件：build/app/outputs/flutter-apk/app-debug.apk
+sha256：0bdb8ff705452f2e55eb9d405267e5b42477e72a35c4779059d76a009808f77b
+大小：135,289,783 B
+构建时间：2026-12-05 19:40:20 +0800
+
+构建基线：origin/main @ 1f32945 "fix(core-note): 备份轮换失败时不再删掉旧备份"
+  派工单指定 1f32945 出包、6faf3b1 只动 tooling/build-apk.sh 不影响包内容 —— 已核对：
+  6faf3b1 的改动文件只有 tooling/build-apk.sh，没碰 lib/、rust/、android/。
+
+怎么出的包（全部命令）：
+  git switch -c test/g1-r08a origin/main          # 1f32945
+  export PATH="/d/LandC/sdk/flutter3501/flutter/bin:$PATH"
+  unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+  flutter clean
+  flutter pub get --offline
+  bash tooling/build-apk.sh
+
+ABI 校验（tooling/check-apk-abis.sh 输出）：
+  lib/arm64-v8a/libflutter.so     ok
+  lib/arm64-v8a/libnote_ffi.so    ok
+  lib/x86_64/libflutter.so        ok
+  lib/x86_64/libnote_ffi.so       ok
+  == 通过：arm64-v8a x86_64 两套 .so 齐全，无 armeabi-v7a
+
+与 R06/R07 包的关系：**完全不同的包**。
+  包名相同，但代码基线从 test/g1-device@ff31445 换到了 main@1f32945，
+  core 在这之间改了并发落盘 / fsync / id / 排序 / 残留 .tmp / 票化六处，
+  UI 整个换成水墨丹青。sha256 与 R06（1a9f5ea2…）、R07（96214e3d…）都不同，
+  所以本轮结论只对本包有效，不能盖到 R06/R07 的判据上。
+
+安装方式：真机上先 adb uninstall（清掉上一轮留下的库），再 install -r -t。
+  不卸载的话上一轮的 landc_note.json 会留在私有目录里，A1/A2 的「未入库」判据
+  可能被旧数据污染 —— 脚本默认会 pm clear 一次，等价于清库。

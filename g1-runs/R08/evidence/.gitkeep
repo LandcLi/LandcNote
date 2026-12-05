@@ -1,0 +1,2 @@
+# 真机窗口跑完后，evidence/ 与 json/ 下会是 A*-ops.log、A*-snackbar.xml、A*-*.png、A*-*.json。
+# 现在还没跑真机，占位文件只是为了让 git 记住这两个目录。

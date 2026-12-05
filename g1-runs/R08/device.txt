@@ -1,0 +1,23 @@
+== R08-A 目标机 ==
+model:       REDMI K80 Pro（派工单指定）/ 上一轮 R07 实测型号串 24122RKC7C
+android:     17 (API 37)
+abi:         arm64-v8a
+serial:      <窗口内由甲方提供；无线调试端口每次重连都会变>
+is_emulator: 窗口内用 tooling/check-real-device.sh <serial> 现场判定，应为 false
+
+== 本轮只验界面层 A1–A3 ==
+V01–V03 由 R06 覆盖、其余界面层由 R07 覆盖，按派工单不重复跑。
+R08-B（票据真机验证）不在本轮范围，等甲方裁决。
+
+== 连接手法（R04/R07 已验证，照抄即可）==
+1. 手机「开发者选项 → 无线调试 → 使用配对码配对设备」，拿到 IP:配对端口 + 6 位码；
+   adb pair <ip:配对端口> <码>。**配对端口 ≠ 连接端口**，连接用主界面那个「IP 地址和端口」。
+2. 本机 adb server 会在命令间隙退出；要么每条命令前先 connect，要么写进同一条 shell。
+3. 熄屏与「已连接到无线调试」横幅会吃掉 tap：先 svc power stayon true，
+   再等 5s 让横幅消失（脚本 boot() 里已经做了）。
+4. HyperOS 必须打开「USB 安装」，否则 install 报 INSTALL_FAILED_USER_RESTRICTED
+   （这条只在用 USB 安装时相关；无线调试走的是 adb install，一般不受影响）。
+
+== 设备当前状态（离线阶段）==
+adb devices 只有 emulator-5554，真机不在线。这是正常状态，不是故障。
+真机部分等窗口，离线部分已全部做完：出包、脚本、证据目录骨架、交付文档。
