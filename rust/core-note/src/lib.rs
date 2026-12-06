@@ -72,8 +72,8 @@ impl NoteCore {
     /// `NoteStore` 一定带清单表、且每个任务都归属到合法清单。
     pub fn open(path: impl AsRef<Path>) -> CoreResult<Self> {
         let path = path.as_ref().to_path_buf();
-        let mut store = persist::load_or_bootstrap(&path)?;
-        store.normalize();
+        // `load_or_bootstrap` 已经做过一次 normalize（见 persist 的说明），这里不再重复。
+        let store: NoteStore = persist::load_or_bootstrap(&path)?;
         let base = serde_json::to_value(&store)?;
         let stamp = persist::file_stamp(&path);
         Ok(Self {

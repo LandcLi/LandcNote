@@ -207,7 +207,7 @@ fn save_roundtrip_via_persist_layer() {
     let mut store = NoteStore::bootstrap();
     store.create_notebook("额外".into(), None).unwrap();
     persist::save(&path, &store).unwrap();
-    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    let loaded = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     assert_eq!(loaded.notebooks.len(), 2);
 }
 
@@ -236,7 +236,7 @@ fn empty_main_file_recovers_from_backup() {
     // 模拟写入中断：主文件被截成 0 字节
     std::fs::write(&path, b"").unwrap();
 
-    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    let loaded = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     assert_eq!(
         loaded.notebooks.len(),
         2,
@@ -253,7 +253,7 @@ fn empty_main_file_without_backup_errors_instead_of_wiping() {
     let path = temp_path("empty_nobak");
     std::fs::write(&path, b"").unwrap();
 
-    let err = persist::load_or_bootstrap(&path).expect_err("空文件且无备份时应报错");
+    let err = persist::load_or_bootstrap::<NoteStore>(&path).expect_err("空文件且无备份时应报错");
     assert!(err.to_string().contains("为空"), "实际：{err}");
 
     let corrupt = path.with_extension("corrupt");
@@ -271,7 +271,7 @@ fn missing_main_file_recovers_from_backup() {
     // 模拟「旧文件已改名成 .bak，新文件还没就位」时进程被杀
     std::fs::remove_file(&path).unwrap();
 
-    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    let loaded = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     assert_eq!(loaded.notebooks.len(), 2, "主文件缺失时应从 .bak 恢复");
     assert!(path.exists(), "恢复后主文件应重新出现");
 }
@@ -295,7 +295,7 @@ fn empty_main_file_does_not_poison_backup() {
         after, valid_backup_len,
         "空的主文件不能覆盖掉还有效的备份"
     );
-    assert_eq!(persist::load_or_bootstrap(&backup).unwrap().notebooks.len(), 2);
+    assert_eq!(persist::load_or_bootstrap::<NoteStore>(&backup).unwrap().notebooks.len(), 2);
 }
 
 // ---------- 断电的四种真实形态 ----------
@@ -316,7 +316,7 @@ fn truncated_main_file_recovers_from_backup() {
     assert!(full.len() > 40, "前提：完整文件得长到可以截半");
     std::fs::write(&path, &full[..full.len() / 2]).unwrap();
 
-    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    let loaded = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     assert_eq!(loaded.notebooks.len(), 2, "半截文件应从 .bak 恢复，不能当空库");
 }
 
@@ -330,7 +330,7 @@ fn leftover_tmp_does_not_break_open_nor_next_save() {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, "{\"half\": tru").unwrap();
 
-    let mut loaded = persist::load_or_bootstrap(&path).unwrap();
+    let mut loaded = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     assert_eq!(loaded.notebooks.len(), 2, "残留 .tmp 不参与加载 —— 它是未完成品");
 
     // 下一次写入要能覆盖它，而不是被它挡住（create 会截断同名文件）
@@ -364,7 +364,7 @@ fn backup_holds_the_previous_version_not_an_older_one() {
         persist::save(&path, &store).unwrap();
     }
 
-    let bak = persist::load_or_bootstrap(&backup_of(&path)).unwrap();
+    let bak = persist::load_or_bootstrap::<NoteStore>(&backup_of(&path)).unwrap();
     let bak_names: Vec<&str> = bak.notebooks.iter().map(|n| n.name.as_str()).collect();
     assert!(bak_names.contains(&"第二版"), ".bak 应恰好是上一版，实际：{bak_names:?}");
     assert!(
@@ -373,7 +373,7 @@ fn backup_holds_the_previous_version_not_an_older_one() {
     );
     // 注意不能断言「不含第一版」：store 是累积的，第二次的主文件本来就含第一版。
 
-    let main = persist::load_or_bootstrap(&path).unwrap();
+    let main = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     let main_names: Vec<&str> = main.notebooks.iter().map(|n| n.name.as_str()).collect();
     assert!(main_names.contains(&"第三版"), "主文件应是最新版，实际：{main_names:?}");
 }
@@ -446,7 +446,7 @@ fn failed_backup_rotation_keeps_the_old_backup() {
     // 备份是尽力而为：建不出来也不能连累这次写入
     store.create_notebook("第三版".into(), None).unwrap();
     persist::save(&path, &store).unwrap();
-    let main_after = persist::load_or_bootstrap(&path).unwrap();
+    let main_after = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     assert_eq!(
         main_after.notebooks.len(),
         4,

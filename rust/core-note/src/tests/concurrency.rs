@@ -141,7 +141,7 @@ fn main_file_never_goes_backwards_during_concurrent_load() {
     let load_n = Arc::clone(&loads);
     let loader = std::thread::spawn(move || {
         while !load_done.load(Ordering::Relaxed) {
-            if persist::load_or_bootstrap(&load_path).is_ok() {
+            if persist::load_or_bootstrap::<NoteStore>(&load_path).is_ok() {
                 load_n.fetch_add(1, Ordering::Relaxed);
             }
         }

@@ -19,10 +19,32 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::error::{CoreError, CoreResult};
 use crate::store::NoteStore;
+
+/// 能放进数据平面的存储。
+///
+/// 为什么抽这三个而不是「通用 CRUD」：`persist` 这一层承载的是**与业务无关、
+/// 也最不该被重写一遍**的东西 —— 原子写、fsync、备份轮换、损坏恢复、
+/// 载入时的锁内重判。抽走它们，第二个应用就不用把那 400 行连同它踩过的坑
+/// （残留 `.tmp` 让库永久只读、主文件与备份同时消失的窗口）再踩一次。
+///
+/// 反过来说：**不抽业务**。`store.rs` 里笔记四件套的 CRUD、层级规则、读视图转发
+/// 都不上提 —— 那是蓝图里「抽出一堆谁都不好用的中间层」要防的东西（D056）。
+pub trait PersistStore: Serialize + DeserializeOwned {
+    /// 全新库（含默认笔记本/清单之类的初始记录）。
+    fn bootstrap() -> Self;
+    /// 载入后修复：补默认记录、修悬空引用、升版本号。**必须幂等**。
+    fn normalize(&mut self);
+    /// 诊断追踪里的一行摘要，如 `tasks=3`。默认空串。
+    fn trace_summary(&self) -> String {
+        String::new()
+    }
+}
 
 /// 写锁最长持有时间：持有超过这个时长还没释放，视为进程崩溃后遗留。
 const STALE_LOCK: Duration = Duration::from_secs(10);
@@ -105,10 +127,22 @@ const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 /// 需要判断库是否存在，请自己看 [`file_stamp`] 或 `Path::exists()`；
 /// 需要「不存在就什么都不做」的流程（备份、迁移、安装后自检），必须先判空再调用，
 /// 不能靠本函数返回什么来区分。这条与 sqlite 的 `SQLITE_OPEN_CREATE` 语义一致。
-pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
+pub fn load_or_bootstrap<T: PersistStore>(path: &Path) -> CoreResult<T> {
+    // 「载入后必修复」由这一层保证，不交给调用方记得调。
+    //
+    // 这不是洁癖：`NoteCore::open` 原来自己在 load 之后调 `normalize()`，
+    // 第二个应用照抄时极易漏掉 —— 而漏掉的表现是「旧数据能读出来，但默认记录没补、
+    // 悬空引用没修」，看起来像数据坏了。**每条返回分支都要修复**，所以放在外层一次，
+    // 而不是在下面四个 `return Ok(store)` 前面各写一遍（那种写法漏一条就少一条）。
+    let mut store = load_raw::<T>(path)?;
+    store.normalize();
+    Ok(store)
+}
+
+fn load_raw<T: PersistStore>(path: &Path) -> CoreResult<T> {
     // 快路径：主文件可读就直接返回，不碰锁（绝大多数调用走这里）。
-    if let Ok(store) = read_store(path) {
-        trace(&format!("LOAD branch=main tasks={}", store.tasks.len()));
+    if let Ok(store) = read_store::<T>(path) {
+        trace(&format!("LOAD branch=main {}", store.trace_summary()));
         return Ok(store);
     }
 
@@ -126,9 +160,9 @@ pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
 
     // 拿到锁后重读：刚才很可能只是撞上了别的进程的原子替换（现在替换已不可见，
     // 但保留这次重读，锁外那次失败也可能是因为文件正被写、随后就绪）。
-    let first_err = match read_store(path) {
+    let first_err = match read_store::<T>(path) {
         Ok(store) => {
-            trace(&format!("LOAD branch=main-after-lock tasks={}", store.tasks.len()));
+            trace(&format!("LOAD branch=main-after-lock {}", store.trace_summary()));
             return Ok(store);
         }
         Err(e) => e,
@@ -136,8 +170,8 @@ pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
     let backup = backup_path(path);
 
     // 主文件不在或已损坏：从备份恢复（此时持锁，不会与任何写者交叉）。
-    if let Ok(store) = read_store(&backup) {
-        trace(&format!("LOAD branch=backup-recopy tasks={}", store.tasks.len()));
+    if let Ok(store) = read_store::<T>(&backup) {
+        trace(&format!("LOAD branch=backup-recopy {}", store.trace_summary()));
         fs::copy(&backup, path)?;
         return Ok(store);
     }
@@ -150,8 +184,8 @@ pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
     // 都会把它当成从没初始化过。写失败就往上抛：连初始化都写不了盘，第一次写操作
     // 只会以更难懂的方式失败。
     if !path.exists() {
-        let store = NoteStore::bootstrap();
-        trace("LOAD branch=bootstrap tasks=0");
+        let store = T::bootstrap();
+        trace(&format!("LOAD branch=bootstrap {}", store.trace_summary()));
         // 已持锁，直接 write_atomic；走 save() 会二次抢锁把自己锁死。
         write_atomic(path, &store)?;
         return Ok(store);
@@ -166,7 +200,7 @@ pub fn load_or_bootstrap(path: &Path) -> CoreResult<NoteStore> {
     )))
 }
 
-fn read_store(path: &Path) -> CoreResult<NoteStore> {
+fn read_store<T: DeserializeOwned>(path: &Path) -> CoreResult<T> {
     let raw = fs::read_to_string(path)?;
     if raw.trim().is_empty() {
         // 空文件不等于「新资料库」：新库压根不会有文件（文件不存在才走 bootstrap）。
@@ -174,7 +208,7 @@ fn read_store(path: &Path) -> CoreResult<NoteStore> {
         // 早先这里直接返回空库，用户看到空库后随手新建一条，就会把唯一好备份也覆盖掉。
         return Err(CoreError::Decode("文件内容为空（疑似写入中断）".into()));
     }
-    let store: NoteStore = serde_json::from_str(&raw)?;
+    let store: T = serde_json::from_str(&raw)?;
     Ok(store)
 }
 
@@ -182,7 +216,7 @@ fn read_store(path: &Path) -> CoreResult<NoteStore> {
 ///
 /// 注意：`NoteCore::save` **不能**调这个函数 —— 它自己已经持有同一把锁，
 /// 再进一次会把自己锁死。
-pub fn save(path: &Path, store: &NoteStore) -> CoreResult<()> {
+pub fn save<T: PersistStore>(path: &Path, store: &T) -> CoreResult<()> {
     let _lock = WriteLock::acquire(path)?;
     write_atomic(path, store)
 }
@@ -206,7 +240,7 @@ pub fn save(path: &Path, store: &NoteStore) -> CoreResult<()> {
 /// 代价是每次保存多一到两次同步写。笔记保存是用户可感知的操作，几毫秒到几十毫秒
 /// 完全无感；而丢数据是灾难。这个取舍与 D017（离线单机语义）同向：
 /// 数据在本地，就得对本地断电负责。
-pub fn write_atomic(path: &Path, store: &NoteStore) -> CoreResult<()> {
+pub fn write_atomic<T: PersistStore>(path: &Path, store: &T) -> CoreResult<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;

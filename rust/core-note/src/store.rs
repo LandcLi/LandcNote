@@ -105,6 +105,12 @@ pub const DEFAULT_TASK_LIST_ID: &str = "default";
 impl NoteStore {
     /// 全新资料库：带一个「默认笔记本」和「默认列表」，与旧版 Dart 行为一致。
     pub fn bootstrap() -> Self {
+        Self::initial()
+    }
+
+    /// 真正的初始化。与 `bootstrap()` 拆开是必须的：`PersistStore::bootstrap` 的实现
+    /// 要调它，若在 trait impl 里写 `Self::bootstrap()` 会调到 trait 自己 -> 无限递归。
+    fn initial() -> Self {
         let mut store = Self::default();
         let now = now_ms();
         store.notebooks.push(Notebook {
@@ -1117,4 +1123,19 @@ fn snippet_around(original: &str, lower: &str, q: &str, fallback: String) -> Str
         s.push('…');
     }
     s
+}
+
+impl crate::persist::PersistStore for NoteStore {
+    fn bootstrap() -> Self {
+        Self::initial()
+    }
+
+    fn normalize(&mut self) {
+        // 完全限定到 inherent 方法，避免调到 trait 的 `normalize` 自己。
+        NoteStore::normalize(self)
+    }
+
+    fn trace_summary(&self) -> String {
+        format!("tasks={}", self.tasks.len())
+    }
 }

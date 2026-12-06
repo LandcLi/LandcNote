@@ -375,7 +375,7 @@ fn cyclic_parent_chain_does_not_hang() {
     // 落盘再读回也不能挂
     let path = temp_path("cyclic");
     persist::save(&path, &store).unwrap();
-    let loaded = persist::load_or_bootstrap(&path).unwrap();
+    let loaded = persist::load_or_bootstrap::<NoteStore>(&path).unwrap();
     assert!(loaded.task_depth("a") <= 5);
 }
 
