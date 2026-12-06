@@ -57,10 +57,22 @@ kit 里**没有** `LANDCNOTE_TRACE`。迁完后果：设了 `LANDCNOTE_TRACE` �
 
 处置二选一，必须在迁移时**同时**决定，不能只删文件：
 
-- **A（推荐）**：把 5 处改成 `LANDCKIT_TRACE`，并在 drill 脚本里给一句
+- **A —— 已定（2026-12-07，D074）：把 5 处改成 `LANDCKIT_TRACE`**，并在 drill 脚本里给一句
   `LANDCNOTE_TRACE` 的弃用提示（`echo` 一行即可，不保留兼容分支）。
-- **B**：让 kit 的 persist 再加一个 `or_else(|| var("LANDCNOTE_TRACE"))`。
-  不推荐 —— kit 的注释明说「改名是为了让 kit 不带应用前缀」，再加一个应用前缀是往回走。
+  理由：`LANDCKIT_TRACE` 是**库**的名字，应用要换就自己适配；让 kit 认应用前缀
+  等于把「共享库不认识任何应用」这条（D064）往回退一步。
+- **B（否决）**：让 kit 的 persist 再加一个 `or_else(|| var("LANDCNOTE_TRACE"))`。
+
+迁移完成时的判据（照抄可跑）：
+
+```bash
+grep -rn "LANDCNOTE_TRACE" rust/ tooling/ --include='*.rs' --include='*.sh' --include='*.mjs' \
+  | grep -v '/target/'
+# 期望：只剩弃用提示那一行 echo；`rust/` 下必须为空
+```
+
+**别用「设了 LANDCNOTE_TRACE 还能出 trace」来判** —— 迁移后它本来就该不出，
+真正的判据是「设 `LANDCKIT_TRACE` 出 trace」+「脚本里没有残留的旧名」。
 
 ### 2. `error.rs` → 删，`pub use kit_err::*`
 
