@@ -1,0 +1,149 @@
+# LandcNote 迁到 LandcClientFrame：前置清单（审计，未动代码）
+
+**状态**：审计完成，**一行代码没改**。写于 2026-12-06。
+
+**为什么现在不动**：`LandcNote` 是唯一还在 G1 门禁上的应用（D070 / `02-roadmap` 阶跃 4
+入口条件第 2 条：迁完且门禁关闭）。边验收边换引擎，等于给正在验的产物换数据平面。
+
+**时效**：下面的行数与差异行数是 2026-12-06 的快照。重算命令在最后，
+判断「清单是否过期」只需重跑那一条。
+
+---
+
+## 一、量出来的账（不是估计）
+
+对比 `LandcNote/rust/core-note/src/*` 与 `LandcClientFrame/rust/kit-*/src/*`：
+
+| note 文件 | note 行数 | kit 对应 | kit 行数 | diff 差异行 | 差异性质 |
+|---|---|---|---|---|---|
+| `persist.rs` | 472 | `kit-store/persist.rs` | 472 | 34 | **纯注释 + import 路径**，逻辑逐行相同 |
+| `error.rs` | 43 | `kit-err/lib.rs` | 64 | 21 | kit 是**超集**（多了 `code()`） |
+| `merge.rs` | 378 | `kit-store/merge.rs` | 384 | 762 | **泛型化重写**（`merge_stores<T>`） |
+| `ticket.rs` | 753 | `kit-ticket/ticket.rs` | 867 | 224 | kit 是超集（`Resource` newtype、`code()`、`from_str`、`all()`） |
+| `subject.rs` | 428 | `kit-ticket/auth.rs` | 127 | 361 | **note 的更多**：`AuthContext` 只占约 190 行，其余是 `ReadView` / `WriteView` / 笔记业务 |
+
+`core-note/src/store.rs`（1141 行）**不在清单里** —— 那是笔记的业务（实体 CRUD、
+层级规则、读视图转发），kit 不装业务，这一条 D064 已经定过边界。
+
+净减量级：约 **1800 行**（与 `LandcBookmark` 迁 kit 时的 −1792 行同量级）。
+**这个数只是量级，别当承诺**：`subject.rs` 那 361 行差异要先拆完才知道实际能删多少。
+
+---
+
+## 二、逐文件的动作
+
+### 1. `persist.rs` → 删，改 `pub use kit_store::{persist 的导出}`
+
+逻辑完全相同，差异只有注释与 `use crate::error` → `use kit_err`。
+
+**风险（唯一的，但会静默）**：诊断追踪的**环境变量名不同**。
+
+| | 变量名 |
+|---|---|
+| `core-note/persist.rs` | `LANDCNOTE_TRACE` |
+| `kit-store/persist.rs` | `LANDCKIT_TRACE`，兼容旧名 `LANDCBM_TRACE` |
+
+kit 里**没有** `LANDCNOTE_TRACE`。迁完后果：设了 `LANDCNOTE_TRACE` 的人
+**什么都拿不到，也不报错**（`var()` 失败就静默关掉追踪）。
+
+依赖它的有 **5 处**（2026-12-06 grep，`--glob '!**/target/**'`）：
+
+- `tooling/trace-report.mjs`（3 处，含用法示例）
+- `tooling/cross-host-drill.sh`（2 处，其中一处是断言「读到追踪文件」）
+- `tooling/concurrency-drill.sh`（2 处，含「条数对不上就跑归因报告」）
+- `rust/core-note/src/lib.rs`（1 处 `var_os("LANDCNOTE_TRACE").is_some()`）
+
+**`cross-host-drill.sh` 那条断言迁完会直接红** —— 这是好事（不会静默），但要知道它在等。
+
+处置二选一，必须在迁移时**同时**决定，不能只删文件：
+
+- **A（推荐）**：把 5 处改成 `LANDCKIT_TRACE`，并在 drill 脚本里给一句
+  `LANDCNOTE_TRACE` 的弃用提示（`echo` 一行即可，不保留兼容分支）。
+- **B**：让 kit 的 persist 再加一个 `or_else(|| var("LANDCNOTE_TRACE"))`。
+  不推荐 —— kit 的注释明说「改名是为了让 kit 不带应用前缀」，再加一个应用前缀是往回走。
+
+### 2. `error.rs` → 删，`pub use kit_err::*`
+
+kit 是超集（多了 `code()`），删了不会少能力。42 行 → 1 行。
+
+### 3. `merge.rs` → 删，改 1 处调用点
+
+唯一调用点在 `core-note/src/lib.rs:124`：
+
+```rust
+let (mut merged, rep) = merge::merge_stores(&self.base, &local, &disk)?;
+```
+
+kit 版是 `merge_stores<T: DeserializeOwned>(...) -> CoreResult<(T, MergeReport)>`，
+所以这里要加类型（`let (mut merged, rep): (NoteStore, _) = ...` 或 turbofish）。
+**这是一处编译错误，不会静默** —— 属于好处理的类型。
+
+测试 `src/tests/merge.rs` 里有 2 处 `crate::merge::merge_stores(...)`，同样要改。
+
+### 4. `ticket.rs` → 删，`pub use kit_ticket::*`
+
+kit 是超集，但 **`Resource` 从闭合枚举变成了 newtype（开放名）**（D064）。
+迁移时要做的不是删文件，是**检查所有 `Resource` 的构造与匹配点**：
+
+- `Resource::Bookmark` / `Resource::Folder` 这类枚举变体 → `Resource::new("note")` 之类
+- `match resource { ... }` 穷尽匹配 → 改成按名字比较
+
+这条在 `LandcBookmark` 迁的时候踩过（波及 `ReadBounds` / `Gate` / `allows`）。
+
+### 5. `subject.rs` → **只删 `AuthContext` 那一段**，其余留着
+
+428 行里只有约 190 行是 kit 的 `auth.rs` 对应物。剩下的是：
+
+- `ReadView` / `WriteView`（kit 不认识任何应用，不该有）
+- `impl NoteCore` 的 `read_as` / `write_as`
+- 笔记业务方法（`notebooks` / `documents_in_folder` / `tasks` / `search` / `stats` …）
+
+**这一条是对 D064 边界的正面验证**：kit 只装 `AuthContext`，不装应用的读视图。
+所以这个文件会**拆成两个**：`subject.rs`（保留，≈240 行）与 `pub use kit_ticket::AuthContext`。
+
+---
+
+## 三、迁移后必须跑的验证（缺一条都不算完）
+
+1. `cargo test --offline`（整个 `rust/` workspace，含 `note-cli` / `note-mcp`）
+2. `bash tooling/cross-host-drill.sh` —— 它有一条「读到追踪文件」的断言
+3. `bash tooling/concurrency-drill.sh`（设 `LANDCKIT_TRACE` 后才跑归因报告）
+4. `tooling/mutation-check.sh`（如果 note 有；没有就手工对一处做变异）
+5. **Flutter 侧**：`flutter test` + 真机（G1 门禁那套，不是这一单的事）
+
+第 2、3 条不能省：它们验的正是第 1 条覆盖不到的「跨进程追踪」。
+
+---
+
+## 四、什么时候可以开始
+
+三个条件全满足（D070 / `02-roadmap` 阶跃 4 入口）：
+
+- [ ] `LandcNote` 的 G1 门禁关闭
+- [ ] `LandcClientFrame` 的 crate 结构冻结（现在还在动：`Action::from_str`、
+      `DenyReason::code()` 都是 2026-12-06 才加的）
+- [ ] 决定 trace 变量名的处置（本文件第二节 1 的 A / B）
+
+前两条不满足就动，得到的是「一边验收一边换引擎」。
+
+---
+
+## 五、怎么重算这份清单（防过期）
+
+```sh
+cd /z/software/conding/project/repos
+K=LandcClientFrame/rust; N=LandcNote/rust/core-note/src
+for pair in \
+  "persist.rs:$K/kit-store/src/persist.rs:$N/persist.rs" \
+  "error.rs:$K/kit-err/src/lib.rs:$N/error.rs" \
+  "merge.rs:$K/kit-store/src/merge.rs:$N/merge.rs" \
+  "ticket.rs:$K/kit-ticket/src/ticket.rs:$N/ticket.rs" \
+  "subject.rs:$K/kit-ticket/src/auth.rs:$N/subject.rs"; do
+  IFS=':' read -r name a b <<< "$pair"
+  printf "%-12s kit=%-5s note=%-5s diff=%s\n" "$name" \
+    "$(wc -l < "$a")" "$(wc -l < "$b")" "$(diff "$a" "$b" | grep -c '^[<>]')"
+done
+```
+
+行数或 diff 一旦明显变化（比如 `persist.rs` 的 diff 从 34 涨到 200），说明 kit 或 note
+已经各自改动过，这份清单的「可直接删」判断要重新做一遍。
