@@ -980,6 +980,10 @@ fn take_option(args: &[String], name: &str) -> (Option<String>, Vec<String>) {
 }
 
 /// 票链路上的两种失败。D015：用法错误（3）与权限拒绝（2）不能混。
+///
+/// `Debug` 是为了让测试能 `expect_err` 并打印 —— 这不是给用户看的输出
+/// （用户看到的是 `fatal()` 拼出来的 JSON/text），两边不共用格式。
+#[derive(Debug)]
 enum Fail {
     Usage(String),
     Denied(Denied),
@@ -993,6 +997,29 @@ fn indirect(v: &str) -> Result<String, String> {
         Some(path) => std::fs::read_to_string(path)
             .map(|s| s.trim().to_string())
             .map_err(|e| format!("读 {path} 失败：{e}")),
+    }
+}
+
+/// 本地系统身份：归属主体可以经 `LANDCNOTE_LOCAL_OWNER` 改。
+///
+/// 抽成纯函数是为了能测：环境变量是**进程级**的，测试并行跑时 `set_var` 会互相串，
+/// 所以这里只接受「读到的值」，由调用方去 `env::var`。
+///
+/// 空值按**用法错误**处理，不静默退回 `u-1`：`LANDCNOTE_LOCAL_OWNER=` 这种写法多半是
+/// 脚本里少填了一个变量，静默退回会让数据悄悄归到另一个人名下 —— 而那种错只有在
+/// 「某张票看不到自己的数据」时才会被发现，排查方向还会先被引到权限上。
+fn local_ctx(owner_env: Option<String>) -> Result<AuthContext, Fail> {
+    match owner_env {
+        None => Ok(AuthContext::local()),
+        Some(raw) => {
+            let who = raw.trim();
+            if who.is_empty() {
+                return Err(Fail::Usage(
+                    "LANDCNOTE_LOCAL_OWNER 设了但为空：不给就按 u-1，给就要给一个主体 id".into(),
+                ));
+            }
+            Ok(AuthContext::local_as(who))
+        }
     }
 }
 
@@ -1018,7 +1045,17 @@ fn build_ctx(
                 "--as {who} 只能配 --ticket 用：不带票时是本地系统身份，没有「代谁」这回事"
             )));
         }
-        return Ok(AuthContext::local());
+        // 本地宿主写进去的记录归谁（D054）。默认 `u-1`；设了 `LANDCNOTE_LOCAL_OWNER`
+        // 就改成那个主体 —— 这是 `AuthContext::local_as` 的 CLI 入口。
+        //
+        // **它只改归属，不改可见性**：没有票时仍是系统身份（`is_system()` 为真），
+        // 读过滤不过滤，`--json` 看到的条数与之前一样。所以一个设置项不会变成
+        // 隐形的读权限开关。
+        //
+        // 为什么需要它：归属隔离之后，「agent 代 u-42 干活」的票**只该看到 u-42 的
+        // 数据**。若本地写的一律归 u-1，那张票在这台机器上一条也读不到 —— 这不是
+        // 隔离的缺陷，是「这台机器上的本地身份是谁」没被表达出来。
+        return local_ctx(std::env::var("LANDCNOTE_LOCAL_OWNER").ok());
     };
 
     let raw = indirect(&raw).map_err(Fail::Usage)?;
@@ -1796,6 +1833,30 @@ fn usage() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `LANDCNOTE_LOCAL_OWNER` 只该挪「写进去归谁」，不该动「能看见什么」。
+    ///
+    /// 这条断言的意义在**边界**：一个环境变量如果同时改了读过滤，它就成了隐形的
+    /// 提权开关。三个分支都要钉住（不给 / 给了 / 给了空）。
+    #[test]
+    fn local_owner_env_only_moves_write_attribution() {
+        let def = local_ctx(None).expect("不设就是默认身份");
+        assert_eq!(def.owner(), core_note::DEFAULT_LOCAL_OWNER);
+        assert!(def.is_system(), "不设时必须还是系统身份");
+        assert!(def.owner_filter().is_none(), "系统身份读过滤必须仍是「不过滤」");
+
+        let moved = local_ctx(Some("u-42".into())).expect("给了主体就用它");
+        assert_eq!(moved.owner(), "u-42");
+        assert!(moved.is_system(), "改了归属也**不是**带票身份");
+        assert!(
+            moved.owner_filter().is_none(),
+            "设了归属若同时开始过滤读，这个变量就成了提权开关"
+        );
+
+        // 空值是用法错误：静默退回 u-1 会让数据悄悄归到别人名下。
+        let err = local_ctx(Some("   ".into())).expect_err("空值必须报错");
+        assert!(matches!(err, Fail::Usage(_)), "空值属于参数用法问题，不是权限拒绝");
+    }
 
     #[test]
     fn fmt_local_matches_utc8() {
