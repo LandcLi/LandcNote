@@ -32,7 +32,7 @@
 
 | 项 | 结果 |
 |---|---|
-| `cargo test --workspace` | **174 条全绿**（与迁移前基线同数：74+8+8+8+6+3+33+9+17+7+1） |
+| `cargo test --workspace` | 迁移当时 **174 条全绿**（与基线同数，说明只搬不改）；同日补了 `LANDCNOTE_LOCAL_OWNER` 的单测后 **175** |
 | `tooling/cross-host-drill.sh` | **30 过 / 0 败**，含判据二「长驻写者落盘走了合并（merge_events>0）」 |
 | `tooling/concurrency-drill.sh` | **14 过 / 0 败** |
 | `tooling/cli-contract.sh --no-build` | **90 过 / 0 败** |
@@ -52,8 +52,12 @@
   再取 main 就会让某天的红指向「昨天别人改了库」，而报错长在本应用的测试里。
 - 出路的两个选项还挂着：①换 **git 依赖 + 固定 rev**（能单独 clone，但要网络/公开仓库）；
   ②vendor 进本仓（不推荐，等于第三份）。**这是 `04-decisions` 里还欠的一条。**
-- 「改 kit 一处 → 应用侧零文件改动」这条判据**还没在 Note 上跑过**（Bookmark 有脚本）。
-  判据不跑，只能说「代码里没有第二份实现」，不能说「已共用」。
+- 「改 kit 一处 → 应用侧零文件改动」这条判据**已在 Note 上跑过**（2026-12-08，同日补）：
+  `bash tooling/one-file-check.sh --fast` → 5 项全 PASS，结论行「改库 1 个文件 →
+  应用 0 个文件改动、行为随之改变」。锚点是 `AuthContext::owner()` 的
+  `on_behalf_of ?? subject.id`：把它改成「谁的票归谁」后，`constraints` 那组断言立刻红
+  （7 条），还原后重新全绿。**这一步做完，条件② 才能说「三个应用共用一份实现」** ——
+  在此之前只能说「代码里没有第二份」。
 
 ---
 
