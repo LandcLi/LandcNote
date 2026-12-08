@@ -180,6 +180,56 @@ fn dispatch(method: &str, params: &str) -> String {
                 Err(e) => err("WRITE_FAILED", e.to_string()),
             }
         }
+        // 任务列表：只回稳定字段。这条与 `note-cli tasks --json` 同一个数据源。
+        "note.tasks" => {
+            let view = core.read_as(&ctx);
+            let items: Vec<serde_json::Value> = view
+                .tasks(None, None)
+                .into_iter()
+                .map(|t| {
+                    serde_json::json!({
+                        "id": t.id,
+                        "title": t.title,
+                        "done": t.done,
+                    })
+                })
+                .collect();
+            ok(serde_json::json!({ "items": items }))
+        }
+        // 搜索：与 CLI 的 `search` 同一条路（`ReadView::search`），不在插件里另写匹配规则。
+        "note.search" => {
+            let query = params.get("query").and_then(|v| v.as_str()).unwrap_or("");
+            if query.is_empty() {
+                return err("BAD_PARAMS", "note.search 需要 query");
+            }
+            let view = core.read_as(&ctx);
+            let hits: Vec<serde_json::Value> = view
+                .search(query.to_string(), None)
+                .into_iter()
+                .map(|h| serde_json::json!({ "id": h.id, "title": h.title }))
+                .collect();
+            ok(serde_json::json!({ "hits": hits }))
+        }
+        // 写任务：同样的 `WriteView::create_task`，归属规则与 CLI 一致。
+        "note.task.add" => {
+            let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            if title.trim().is_empty() {
+                return err("BAD_PARAMS", "note.task.add 需要 title");
+            }
+            let list = core.read_as(&ctx).task_lists().first().map(|l| l.id.clone());
+            match core.write_as(&ctx).create_task(
+                list,
+                title.to_string(),
+                String::new(),
+                core_note::TaskPriority::Normal,
+                None,
+                None,
+                None,
+            ) {
+                Ok(t) => ok(serde_json::json!({ "id": t.id, "title": t.title })),
+                Err(e) => err("WRITE_FAILED", e.to_string()),
+            }
+        }
         other => err("NO_METHOD", format!("未知方法: {other}")),
     }
 }
@@ -301,6 +351,39 @@ mod tests {
         assert!(db.exists(), "库文件应当落在 {db:?}");
         let raw = std::fs::read_to_string(&db).expect("读库文件");
         assert!(raw.contains("插件写的第一条"), "文件里应当有这条标题");
+
+        plugin_dispose();
+    }
+
+    /// 任务与搜索：这两条在差分脚本里也要跑，这里先各自钉一条，故障定位更快。
+    #[test]
+    fn task_and_search_roundtrip() {
+        let _guard = serial();
+        let dir = tmp("tasksearch");
+        init(&dir);
+
+        invoke("note.add", r#"{"title":"可被搜到的笔记","body":"正文"}"#);
+        let hits = invoke("note.search", r#"{"query":"可被搜到"}"#);
+        assert_eq!(hits["ok"], true, "search 应当成功：{hits}");
+        let titles: Vec<&str> = hits["data"]["hits"]
+            .as_array()
+            .expect("hits 要存在")
+            .iter()
+            .map(|h| h["title"].as_str().unwrap_or(""))
+            .collect();
+        assert!(titles.contains(&"可被搜到的笔记"), "命中的标题里要有一条：{titles:?}");
+
+        let empty = invoke("note.tasks", "null");
+        assert_eq!(empty["data"]["items"].as_array().map(|a| a.len()), Some(0));
+
+        let t = invoke("note.task.add", r#"{"title":"插件建的任务"}"#);
+        assert_eq!(t["ok"], true, "task.add 应当成功：{t}");
+
+        let after = invoke("note.tasks", "null");
+        let items = after["data"]["items"].as_array().expect("items 要存在");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["title"], "插件建的任务");
+        assert_eq!(items[0]["done"], false);
 
         plugin_dispose();
     }
