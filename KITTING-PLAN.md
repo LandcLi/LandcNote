@@ -50,8 +50,10 @@
   「clone `LandcClientFrame` 到 `$GITHUB_WORKSPACE/../LandcClientFrame`，**钉到 sha
   `649779d`**」。钉住而不是取 main：path 依赖本身已让「库改了」对应用隐式，
   再取 main 就会让某天的红指向「昨天别人改了库」，而报错长在本应用的测试里。
-- 出路的两个选项还挂着：①换 **git 依赖 + 固定 rev**（能单独 clone，但要网络/公开仓库）；
-  ②vendor 进本仓（不推荐，等于第三份）。**这是 `04-decisions` 里还欠的一条。**
+- 出路的两个选项**已定（D093，2026-12-08）**：保持 **path 依赖 + CI 钉 sha**，
+  不换 git 依赖（本机工具链离线优先，脚本普遍用 `--offline`；GitHub 还要走代理），
+  也不 vendor（等于放第三份源码，会把「改库一处」的判据变成自欺）。
+  代价是「本仓不能单独 clone 构建」成为**永久事实**，不是待办。
 - 「改 kit 一处 → 应用侧零文件改动」这条判据**已在 Note 上跑过**（2026-12-08，同日补）：
   `bash tooling/one-file-check.sh --fast` → 5 项全 PASS，结论行「改库 1 个文件 →
   应用 0 个文件改动、行为随之改变」。锚点是 `AuthContext::owner()` 的

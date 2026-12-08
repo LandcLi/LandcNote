@@ -5,10 +5,10 @@
 > ② 第 4 节「设备回来后要做的验证」**已执行完**
 > （G1 于 2026-12-05 关闭，R06 14 PASS + R07 11 条 + R08-A，REDMI K80 Pro）；
 > ③ 本文之后新增了「票据入口」改造（`NoteCore` 业务方法降 `pub(crate)`，忘带票 = 编译错误）
-> 与票本身（Ed25519 验签/约束/撤销），本文完全没提；④ **分支账要看清**：`main` 于 2026-12-05
-> 快进到 `1f32945`（R08-A 真机基线），但此后还有 **6 个提交停在 `feat/rust-core`**（含
-> `fbd5860` 数据平面 owner 隔离 / `ee42350` persist 分层），两个分支都已推远端、**尚未合到 `main`**。
-> 也就是说从 `main` clone 拿不到这几项修复 —— 是否快进待甲方拍板。
+> 与票本身（Ed25519 验签/约束/撤销），本文完全没提；④ **分支账已收口**：`main` 曾停在
+> `1f32945`（R08-A 真机基线），`feat/rust-core` 领先 13 个提交；2026-12-08 已把 `main`
+> 快进到 `fb36614`，基线打成 tag `g1-r08a-baseline`。所以现在 `main` 含 D054 隔离、
+> persist 分层、共享库迁移与 `LANDCNOTE_LOCAL_OWNER` —— **后两样没上过真机**。
 > ⑤ **2026-12-08 结构变了**：票/持久化/合并/错误类型/AuthContext 已迁进 `LandcClientFrame`
 > 的 kit crate（`KITTING-PLAN.md` 有账），本仓**不再自包含** —— 单独 clone 会编译不过，
 > 必须与 `LandcClientFrame` 并排。迁移前的 753 行 `ticket.rs` 等文件现在是几行 `pub use`。
