@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<!--
+  LandcNote 的宿主面板（底部 dock）。
+
+  它不做任何数据逻辑：调 `window.host.plugin.invoke('note.list')`，把宿主转回来的
+  JSON 画成列表。这是唯一一条合规的数据通路 —— 面板里**不许**出现「按标题排序」
+  「按时间分组」之类的判断，那些在 `core-note` 里已经有了，重复一遍就会与 CLI 分叉。
+
+  桥由宿主注入（`build_plugin_bridge_script`）。它不存在时**必须报错**而不是画空列表：
+  「空列表」和「桥没接上」在界面上长得一样，而后者是集成问题，不是用户数据为空。
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0; padding: 10px 14px;
+      font: 13px/1.5 system-ui, "Segoe UI", sans-serif;
+      color: #1a1a1a; background: transparent;
+    }
+    @media (prefers-color-scheme: dark) { body { color: #e6e6e6; } }
+    header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+    h2 { font-size: 13px; font-weight: 600; margin: 0; }
+    .count { opacity: .6; font-variant-numeric: tabular-nums; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { padding: 3px 0; border-bottom: 1px solid rgba(127,127,127,.15); }
+    .title { font-weight: 500; }
+    .meta { opacity: .55; font-size: 11px; margin-left: 6px; }
+    .err {
+      color: #b3261e; background: rgba(179,38,30,.08);
+      border: 1px solid rgba(179,38,30,.3); border-radius: 6px; padding: 8px 10px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h2>笔记</h2>
+    <span class="count" id="count"></span>
+  </header>
+  <ul id="list"></ul>
+  <div id="err" class="err" hidden></div>
+
+  <script>
+    (function () {
+      var list = document.getElementById('list');
+      var count = document.getElementById('count');
+      var errBox = document.getElementById('err');
+
+      function fail(msg) {
+        // 显式失败：宁可红字，也不要一个「看起来没数据」的空列表。
+        errBox.hidden = false;
+        errBox.textContent = msg;
+      }
+
+      var bridge = window.host;
+      if (!bridge || !bridge.plugin || typeof bridge.plugin.invoke !== 'function') {
+        fail('宿主桥未注入：window.host.plugin.invoke 不可用。\n' +
+             '这通常意味着面板不是经宿主 srcdoc 注入打开的（例如直接用浏览器打开了这个文件）。');
+        return;
+      }
+
+      bridge.plugin.invoke('note.list', {}).then(function (env) {
+        if (!env || env.ok !== true) {
+          fail('note.list 失败：' + JSON.stringify(env && env.error));
+          return;
+        }
+        var items = (env.data && env.data.items) || [];
+        count.textContent = items.length + ' 条';
+        if (items.length === 0) {
+          // 空库是正常状态，也明确写出来 —— 与「桥没接上」区分开。
+          var li = document.createElement('li');
+          li.className = 'meta';
+          li.textContent = '还没有笔记';
+          list.appendChild(li);
+          return;
+        }
+        items.forEach(function (it) {
+          var li = document.createElement('li');
+          var t = document.createElement('span');
+          t.className = 'title';
+          // textContent 而不是 innerHTML：标题里可能有 < >，不能当标签解析。
+          t.textContent = it.title || '(无标题)';
+          var m = document.createElement('span');
+          m.className = 'meta';
+          m.textContent = it.id || '';
+          li.appendChild(t);
+          li.appendChild(m);
+          list.appendChild(li);
+        });
+      }).catch(function (e) {
+        fail('调用宿主失败：' + (e && e.message ? e.message : String(e)));
+      });
+    })();
+  </script>
+</body>
+</html>
