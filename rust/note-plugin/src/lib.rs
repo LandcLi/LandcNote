@@ -399,6 +399,52 @@ mod tests {
         plugin_dispose();
     }
 
+    /// `manifest.json` 的 `exports` 里写的每个方法，插件必须真的认。
+    ///
+    /// 为什么需要这条：manifest 是**另一个人另一次改动**会碰的文件（详情页展示、
+    /// 安装确认都读它）。声明了 `note.search` 而 `dispatch` 里没有这个分支，
+    /// 用户看到的是「插件说它支持搜索」+ 调用返回「未知方法」—— 两个说法打架，
+    /// 而两边各自的测试都会绿。
+    ///
+    /// 判据不是「调用成功」：空参数下 `note.add` 本来就该回 `BAD_PARAMS`。
+    /// 判据是**不许回 `NO_METHOD`** —— 那才是「方法不存在」的唯一信号。
+    ///
+    /// 覆盖不到的方向：`dispatch` 有、manifest 没声明（新增方法忘了写 exports）。
+    /// 那个方向没有可枚举的清单（match 分支不在运行时可见），只能靠改动时自觉。
+    #[test]
+    fn manifest_exports_are_real_methods() {
+        let _guard = serial();
+        let dir = tmp("manifest");
+        init(&dir);
+
+        let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/manifest.json"))
+            .expect("读 rust/note-plugin/manifest.json");
+        let m: serde_json::Value = serde_json::from_str(&raw).expect("manifest 必须是合法 JSON");
+        let exports = m["exports"]
+            .as_array()
+            .expect("manifest.exports 必须是数组（详情页要展示它）");
+        assert!(!exports.is_empty(), "exports 不能为空");
+
+        let mut checked = Vec::new();
+        for e in exports {
+            let name = e["name"].as_str().expect("exports[*].name 必须是字符串");
+            let r = invoke(name, "{}");
+            let code = r["error"]["code"].as_str().unwrap_or("");
+            assert_ne!(
+                code, "NO_METHOD",
+                "manifest 声明了 {name}，但插件不认这个方法：{r}"
+            );
+            checked.push(name.to_string());
+        }
+        // 负对照：随便编一个名字必须被拒 —— 否则上面的 `assert_ne` 可能只是
+        // 因为「任何调用都不返回 NO_METHOD」而恒真。
+        let bogus = invoke("note.__not_a_method__", "null");
+        assert_eq!(bogus["error"]["code"], "NO_METHOD", "未知方法必须回 NO_METHOD：{bogus}");
+
+        println!("manifest 声明的 {} 个方法都在：{checked:?}", checked.len());
+        plugin_dispose();
+    }
+
     #[test]
     fn add_without_title_is_rejected() {
         let _guard = serial();
