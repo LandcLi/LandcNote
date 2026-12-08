@@ -82,6 +82,18 @@ jobs:
         working-directory: rust
         run: cargo build --workspace --locked
 
+      # 插件包：`manifest.json` 是**另一次改动会单独碰**的文件（详情页展示、安装确认、
+      # 面板声明都读它）。打包脚本打完会重新打开 zip 核三件事：条目集合与预期完全一致、
+      # 包内的 manifest 与源文件是同一份、声明的 panel entry 真的在包里。
+      # 顺带钉住 `manifest.version == workspace 版本` —— 这条漂移在运行时的表现是
+      # 「装出来的版本和编出来的版本不一样」，查起来很费劲。
+      #
+      # `--online`：上面那些步骤已经拉过依赖，但这一步的 cargo 调用是独立的，
+      # 脚本默认 `--offline` 是本机惯例，CI 上要显式放开。
+      - name: 插件包（打包 + 自检）
+        working-directory: .
+        run: bash tooling/pack-plugin.sh --online --out "$RUNNER_TEMP/landc.note.zip"
+
       # 契约层：把 note-cli / note-mcp 真跑起来比对字节。
       # Rust 单元测试验不到这句话 —— 它只拿得到纯函数的返回值，
       # 而 05 落地表第 5/6 步的验收是「两个进程的输出逐字节相同」。

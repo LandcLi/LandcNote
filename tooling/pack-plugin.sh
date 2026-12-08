@@ -14,6 +14,7 @@
 # 用法：
 #   bash tooling/pack-plugin.sh                # debug 构建，产物在 dist/plugin/
 #   bash tooling/pack-plugin.sh --release
+#   bash tooling/pack-plugin.sh --online       # 允许 cargo 联网（CI 首次拉依赖要它）
 #   bash tooling/pack-plugin.sh --out /tmp/x.zip
 #   bash tooling/pack-plugin.sh --mutate missing-panel   # 故意漏面板，自检必须红
 #
@@ -25,10 +26,14 @@ REPO="$(cd "$HERE/.." && pwd)"
 PROFILE="debug"
 OUT=""
 MUTATE=""
+# 默认离线：本机工具链的惯例（依赖都在本地缓存里，且 goproxy/crates 直连常抖）。
+# CI 上首次拉依赖需要联网，所以给一个 `--online` 开关，而不是让脚本自己猜环境。
+OFFLINE=1
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --release) PROFILE="release"; shift ;;
+    --online) OFFLINE=0; shift ;;
     --out) OUT="${2:?--out 需要路径}"; shift 2 ;;
     --mutate) MUTATE="${2:?--mutate 需要名字}"; shift 2 ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
@@ -59,7 +64,8 @@ case "$(uname -s)" in
 esac
 
 echo "== 1/3 构建 note-plugin（$PROFILE） =="
-BUILD_ARGS=(--offline -p note-plugin)
+BUILD_ARGS=(-p note-plugin)
+[ "$OFFLINE" = "1" ] && BUILD_ARGS=(--offline "${BUILD_ARGS[@]}")
 [ "$PROFILE" = "release" ] && BUILD_ARGS+=(--release)
 ( cd "$REPO/rust" && cargo build "${BUILD_ARGS[@]}" ) || { echo "构建失败" >&2; exit 2; }
 
