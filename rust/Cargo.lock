@@ -608,6 +608,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "note-plugin"
+version = "0.1.0"
+dependencies = [
+ "core-note",
+ "serde_json",
+]
+
+[[package]]
 name = "note_ffi"
 version = "0.1.0"
 dependencies = [
