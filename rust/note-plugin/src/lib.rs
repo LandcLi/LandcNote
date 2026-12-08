@@ -24,7 +24,10 @@ use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_void};
 use std::sync::Mutex;
 
-use core_note::{AuthContext, NoteCore};
+/// 模块导出面：给宿主以外的 Rust 程序 `use` 的 API（第三种产物的后半）。
+/// 业务在 `api::NoteApi` 里，`plugin_invoke` 只是它的 C ABI 薄壳。
+pub mod api;
+use crate::api::NoteApi;
 
 type HostCallFn = unsafe extern "C" fn(
     ctx: *mut c_void,
@@ -92,17 +95,10 @@ pub extern "C" fn plugin_init_v3(
     0
 }
 
-/// 打开本地笔记库。每次调用开一次 —— 与 CLI 同构（每条命令一次），
-/// 这样「多一个宿主」不会改变文件锁与合并的语义。
-fn open(data_dir: &str) -> Result<NoteCore, String> {
-    let db = std::path::Path::new(data_dir).join("notes").join("landc_note.json");
-    if let Some(parent) = db.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("建数据目录失败：{e}"))?;
-    }
-    NoteCore::open(&db).map_err(|e| format!("打开笔记库失败：{e}"))
-}
-
 fn dispatch(method: &str, params: &str) -> String {
+    // 这里只做 C ABI 侧的三件事：取数据目录、把参数从字符串解析成 JSON、把结果包成信封。
+    // **业务全在 `api::NoteApi` 里** —— 那是同一份实现的第二个出口（模块导出），
+    // 第三方 Rust 程序直接 `use note_plugin::api::NoteApi`，不必伪造 init、不必管缓冲区。
     let dir = match CTX.lock() {
         Ok(g) => match g.as_ref() {
             Some(c) => c.data_dir.clone(),
@@ -114,123 +110,9 @@ fn dispatch(method: &str, params: &str) -> String {
         Ok(v) => v,
         Err(e) => return err("BAD_PARAMS", format!("参数不是合法 JSON：{e}")),
     };
-    let mut core = match open(&dir) {
-        Ok(c) => c,
-        Err(e) => return err("IO", e),
-    };
-    // 插件在宿主进程内被调用，身份就是宿主（与 CLI 主流程同构，见 D095 第 3 条）。
-    let ctx = AuthContext::local();
-
-    match method {
-        // 概览：只回数量。用来验「读的是真库」，比回整棵树更容易读断言失败。
-        "note.count" => {
-            let view = core.read_as(&ctx);
-            // 文档没有「全库直取」的入口，按笔记本枚举 —— 与 CLI 的 `print_all`
-            // 同一条路，这样两边看到的集合天然一致（不必各自定义「全部」）。
-            let notebooks = view.notebooks();
-            let docs: usize = notebooks
-                .iter()
-                .map(|n| view.documents_in_folder(&n.id, None).len())
-                .sum();
-            ok(serde_json::json!({
-                "notebooks": notebooks.len(),
-                "documents": docs,
-                "tasks": view.tasks(None, None).len(),
-            }))
-        }
-        // 列表：只要稳定字段。`updated_at` 换成 CLI 里那套…… 不，别在这里做格式转换，
-        // 那是壳的事；这里给原始值。
-        "note.list" => {
-            let view = core.read_as(&ctx);
-            let items: Vec<serde_json::Value> = view
-                .notebooks()
-                .iter()
-                .flat_map(|n| view.documents_in_folder(&n.id, None))
-                .collect::<Vec<_>>()
-                .into_iter()
-                .map(|d| {
-                    serde_json::json!({
-                        "id": d.id,
-                        "title": d.title,
-                        "notebookId": d.notebook_id,
-                        "createdAt": d.created_at,
-                    })
-                })
-                .collect();
-            ok(serde_json::json!({ "items": items }))
-        }
-        // 写一条：真走 `core-note`，归属与 CLI/MCP 同一个规则（系统身份 = u-1）。
-        "note.add" => {
-            let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("");
-            if title.trim().is_empty() {
-                return err("BAD_PARAMS", "note.add 需要 title");
-            }
-            let body = params.get("body").and_then(|v| v.as_str()).unwrap_or("");
-            let notebook = core
-                .read_as(&ctx)
-                .notebooks()
-                .first()
-                .map(|n| n.id.clone())
-                .unwrap_or_else(|| "default".into());
-            match core
-                .write_as(&ctx)
-                .create_document(&notebook, title.to_string(), body.to_string(), None)
-            {
-                Ok(d) => ok(serde_json::json!({ "id": d.id, "title": d.title })),
-                Err(e) => err("WRITE_FAILED", e.to_string()),
-            }
-        }
-        // 任务列表：只回稳定字段。这条与 `note-cli tasks --json` 同一个数据源。
-        "note.tasks" => {
-            let view = core.read_as(&ctx);
-            let items: Vec<serde_json::Value> = view
-                .tasks(None, None)
-                .into_iter()
-                .map(|t| {
-                    serde_json::json!({
-                        "id": t.id,
-                        "title": t.title,
-                        "done": t.done,
-                    })
-                })
-                .collect();
-            ok(serde_json::json!({ "items": items }))
-        }
-        // 搜索：与 CLI 的 `search` 同一条路（`ReadView::search`），不在插件里另写匹配规则。
-        "note.search" => {
-            let query = params.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            if query.is_empty() {
-                return err("BAD_PARAMS", "note.search 需要 query");
-            }
-            let view = core.read_as(&ctx);
-            let hits: Vec<serde_json::Value> = view
-                .search(query.to_string(), None)
-                .into_iter()
-                .map(|h| serde_json::json!({ "id": h.id, "title": h.title }))
-                .collect();
-            ok(serde_json::json!({ "hits": hits }))
-        }
-        // 写任务：同样的 `WriteView::create_task`，归属规则与 CLI 一致。
-        "note.task.add" => {
-            let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("");
-            if title.trim().is_empty() {
-                return err("BAD_PARAMS", "note.task.add 需要 title");
-            }
-            let list = core.read_as(&ctx).task_lists().first().map(|l| l.id.clone());
-            match core.write_as(&ctx).create_task(
-                list,
-                title.to_string(),
-                String::new(),
-                core_note::TaskPriority::Normal,
-                None,
-                None,
-                None,
-            ) {
-                Ok(t) => ok(serde_json::json!({ "id": t.id, "title": t.title })),
-                Err(e) => err("WRITE_FAILED", e.to_string()),
-            }
-        }
-        other => err("NO_METHOD", format!("未知方法: {other}")),
+    match NoteApi::new(&dir).call(method, &params) {
+        Ok(v) => ok(v),
+        Err(e) => err(e.code, e.message),
     }
 }
 
@@ -453,6 +335,42 @@ mod tests {
         let r = invoke("note.add", r#"{"body":"只有正文"}"#);
         assert_eq!(r["ok"], false);
         assert_eq!(r["error"]["code"], "BAD_PARAMS");
+        plugin_dispose();
+    }
+
+    /// C ABI 与模块导出是**同一份实现的两种出口**，不只是「都能跑」。
+    ///
+    /// 判据是双向可见：API 写的，ABI 读得到；ABI 写的，API 读得到。
+    /// 只验一个方向的话，「两个出口各开各的库」也能过 —— 那正好是本节要防的事。
+    #[test]
+    fn api_and_abi_share_the_same_store() {
+        let _guard = serial();
+        let dir = tmp("twoexits");
+        init(&dir);
+
+        // ABI 先写一条，模块 API 必须看得见（同一个库、同一套归属规则）
+        let via_abi = invoke("note.add", r#"{"title":"ABI 写的一条","body":"正文"}"#);
+        assert_eq!(via_abi["ok"], true, "ABI 写入应当成功：{via_abi}");
+
+        let api = crate::api::NoteApi::new(&dir);
+        let seen = api.list().expect("模块 API 应当能读");
+        let titles: Vec<&str> = seen["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|i| i["title"].as_str().unwrap_or(""))
+            .collect();
+        assert!(
+            titles.contains(&"ABI 写的一条"),
+            "模块 API 读不到 ABI 写的那条，说明两个出口不是同一个库：{titles:?}"
+        );
+
+        // 反向：API 写的，ABI 必须读得到
+        api.add("模块 API 写的一条", "正文").expect("API 写入应当成功");
+        let listed = invoke("note.list", "null");
+        let count = listed["data"]["items"].as_array().map(|a| a.len()).unwrap_or(0);
+        assert_eq!(count, 2, "ABI 这边应当看到两条（API 写的也算）：{listed}");
+
         plugin_dispose();
     }
 

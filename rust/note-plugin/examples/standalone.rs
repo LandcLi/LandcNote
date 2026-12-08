@@ -48,6 +48,15 @@ fn invoke(method: &str, params: &str) -> Value {
     serde_json::from_slice(&buf[..end]).expect("插件回的必须是合法 JSON")
 }
 
+/// 以宿主的方式把插件指到某个数据目录。可重复调（`plugin_init_v3` 允许覆盖）。
+fn init_at(dir: &std::path::Path) {
+    let c = CString::new(dir.to_string_lossy().as_bytes()).expect("data_dir");
+    let rc = unsafe {
+        note_plugin::plugin_init_v3(std::ptr::null_mut(), no_bridge, c.as_ptr(), std::ptr::null())
+    };
+    assert_eq!(rc, 0, "plugin_init_v3 应当成功：{dir:?}");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
@@ -56,11 +65,7 @@ fn main() {
     }
     let dir = &args[1];
     std::fs::create_dir_all(dir).expect("建 data_dir");
-    let c = CString::new(dir.as_str()).expect("data_dir");
-    let rc = unsafe {
-        note_plugin::plugin_init_v3(std::ptr::null_mut(), no_bridge, c.as_ptr(), std::ptr::null())
-    };
-    assert_eq!(rc, 0, "plugin_init_v3 应当成功");
+    init_at(std::path::Path::new(dir));
 
     let step = |name: &str, v: Value| println!("{}", json!({"step": name, "ok": v["ok"], "data": v["data"], "error": v["error"]}));
 
@@ -74,6 +79,33 @@ fn main() {
     step("tasks.after", invoke("note.tasks", "null"));
     step("search", invoke("note.search", r#"{"query":"独立程序"}"#));
     step("unknown", invoke("note.__nope__", "null"));
+
+    // ---- 模块导出：同一个 exe 里**不经 C ABI** 的第二个出口 ----
+    //
+    // 这一段才是「独立程序 + 模块导出」里的后半。上面那些走的是 ABI（自己造缓冲区、
+    // 自己解析信封），换成 Rust 调用方就该是这个样子：`NoteApi::new(dir)` 之后
+    // 直接调方法，**不必先 `plugin_init_v3`**、不必管 64 KB 缓冲区。
+    //
+    // 用**另一个目录**，不是图省事：主库的条数被上面那个「同一组判据」用着
+    // （CLI 事后要读到 4 条），在这里多写一条会把三种形态的共同判据弄红 ——
+    // 那是判据该有的反应，不是要调的期望值。
+    let module_dir = std::path::Path::new(dir).join("module-only");
+    std::fs::create_dir_all(&module_dir).expect("建 module-only 目录");
+    let api = note_plugin::api::NoteApi::new(&module_dir);
+    let m_before = api.count().expect("模块 API 读得到");
+    println!(
+        "{}",
+        json!({"step": "module.count.fresh", "ok": true, "data": m_before, "error": null})
+    );
+    let m_added = api.add("模块 API 写的唯一一条", "正文").expect("模块 API 写得进");
+    println!(
+        "{}",
+        json!({"step": "module.add", "ok": true, "data": m_added, "error": null})
+    );
+    // 反向：把 ABI 也指到**同一个目录**再读 —— 两个出口必须看到同一个库，
+    // 否则「同一份实现的两种出口」只是两个文件放在一起。
+    init_at(&module_dir);
+    step("module.abi_sees_it", invoke("note.count", "null"));
 
     note_plugin::plugin_dispose();
 }

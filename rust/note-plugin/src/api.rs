@@ -1,0 +1,326 @@
+//! 模块导出面：给宿主以外的 Rust 程序 `use` 的 API。
+//!
+//! 「同一个插件工程出三种产物」里的第三种的另一半：`cdylib` 给宿主 dlopen、
+//! `rlib` 编进独立程序，**再加一个不经过 C ABI 的 Rust API**。它存在的意义是：
+//! 一个 Rust 程序想用笔记业务时，不必先伪造 `plugin_init_v3`、不必自己管 64 KB
+//! 缓冲区、不必解析信封 —— C ABI 是**链接边界**的形状，不是业务的形状。
+//!
+//! # 与 `plugin_invoke` 的关系
+//!
+//! `plugin_invoke` 现在是本模块的薄壳：取进程全局 `CTX` 里的数据目录 → 解析参数 →
+//! `NoteApi::call` → 包成信封。**业务只有一份**，在 `NoteApi` 里。
+//! 反过来说：`NoteApi` **不读**全局 `CTX` —— 它自己带着目录。
+//! 这条边界很要紧，否则「模块导出」只是把 C ABI 换个名字，第三方程序照样要先
+//! 调一次 `plugin_init_v3` 才能用。
+//!
+//! # 它没做到的
+//!
+//! 不是「打开一次、复用连接」：每次调用仍是开一次库（与 CLI/MCP 同构，D003 的
+//! 三向合并语义靠这个）。也没有事件/订阅、没有流式读。要那些得先有跨进程的需求。
+
+use core_note::{AuthContext, NoteCore};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// 业务错误。`code` 是稳定标识（进信封给 C ABI 侧），`message` 只给人看。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ApiError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self { code, message: message.into() }
+    }
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.message, self.code)
+    }
+}
+
+impl std::error::Error for ApiError {}
+
+/// 一个绑定了数据目录的笔记 API。构造不做 I/O —— 目录不存在时由第一次调用报
+/// `IO`，这样「路径写错」在调用点暴露，而不是在 `new` 里（宿主那边 `new` 发生在
+/// `plugin_init_v3`，那里报错信息更难看见）。
+pub struct NoteApi {
+    dir: PathBuf,
+}
+
+impl NoteApi {
+    pub fn new(dir: impl AsRef<Path>) -> Self {
+        Self { dir: dir.as_ref().to_path_buf() }
+    }
+
+    /// 本模块认的全部方法名。`manifest.json` 的 `exports` 必须与它逐项对齐
+    /// （测试 `methods_match_manifest_exports` 钉的是**双向**包含）。
+    pub const METHODS: &'static [&'static str] = &[
+        "note.count",
+        "note.list",
+        "note.add",
+        "note.tasks",
+        "note.search",
+        "note.task.add",
+    ];
+
+    /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
+    pub fn call(&self, method: &str, params: &Value) -> Result<Value, ApiError> {
+        let mut core = open(&self.dir)?;
+        // 插件在宿主进程内被调用时身份就是宿主（D095 第 3 条）；
+        // 第三方 Rust 程序调本模块同理 —— 它是本地库，不是远端服务。
+        let ctx = AuthContext::local();
+
+        match method {
+            // 概览：只回数量。用来验「读的是真库」，比回整棵树更容易读断言失败。
+            "note.count" => {
+                let view = core.read_as(&ctx);
+                // 文档没有「全库直取」的入口，按笔记本枚举 —— 与 CLI 的 `print_all`
+                // 同一条路，这样两边看到的集合天然一致（不必各自定义「全部」）。
+                let notebooks = view.notebooks();
+                let docs: usize = notebooks
+                    .iter()
+                    .map(|n| view.documents_in_folder(&n.id, None).len())
+                    .sum();
+                Ok(serde_json::json!({
+                    "notebooks": notebooks.len(),
+                    "documents": docs,
+                    "tasks": view.tasks(None, None).len(),
+                }))
+            }
+            // 列表：只要稳定字段；格式化是壳的事，这里给原始值。
+            "note.list" => {
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .notebooks()
+                    .iter()
+                    .flat_map(|n| view.documents_in_folder(&n.id, None))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|d| {
+                        serde_json::json!({
+                            "id": d.id,
+                            "title": d.title,
+                            "notebookId": d.notebook_id,
+                            "createdAt": d.created_at,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            // 写一条：真走 `core-note`，归属与 CLI/MCP 同一个规则（系统身份 = u-1）。
+            "note.add" => {
+                let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                if title.trim().is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.add 需要 title"));
+                }
+                let body = params.get("body").and_then(|v| v.as_str()).unwrap_or("");
+                let notebook = core
+                    .read_as(&ctx)
+                    .notebooks()
+                    .first()
+                    .map(|n| n.id.clone())
+                    .unwrap_or_else(|| "default".into());
+                match core
+                    .write_as(&ctx)
+                    .create_document(&notebook, title.to_string(), body.to_string(), None)
+                {
+                    Ok(d) => Ok(serde_json::json!({ "id": d.id, "title": d.title })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            // 任务列表：只回稳定字段。这条与 `note-cli tasks --json` 同一个数据源。
+            "note.tasks" => {
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .tasks(None, None)
+                    .into_iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "id": t.id,
+                            "title": t.title,
+                            "done": t.done,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            // 搜索：与 CLI 的 `search` 同一条路（`ReadView::search`），不另写匹配规则。
+            "note.search" => {
+                let query = params.get("query").and_then(|v| v.as_str()).unwrap_or("");
+                if query.is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.search 需要 query"));
+                }
+                let view = core.read_as(&ctx);
+                let hits: Vec<Value> = view
+                    .search(query.to_string(), None)
+                    .into_iter()
+                    .map(|h| serde_json::json!({ "id": h.id, "title": h.title }))
+                    .collect();
+                Ok(serde_json::json!({ "hits": hits }))
+            }
+            // 写任务：同样的 `WriteView::create_task`，归属规则与 CLI 一致。
+            "note.task.add" => {
+                let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                if title.trim().is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.task.add 需要 title"));
+                }
+                let list = core.read_as(&ctx).task_lists().first().map(|l| l.id.clone());
+                match core.write_as(&ctx).create_task(
+                    list,
+                    title.to_string(),
+                    String::new(),
+                    core_note::TaskPriority::Normal,
+                    None,
+                    None,
+                    None,
+                ) {
+                    Ok(t) => Ok(serde_json::json!({ "id": t.id, "title": t.title })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            other => Err(ApiError::new("NO_METHOD", format!("未知方法: {other}"))),
+        }
+    }
+
+    // ---- 便捷方法：给 Rust 调用方的类型化入口，等价于 call() 但省掉手拼 JSON ----
+
+    /// 文档 / 笔记本 / 任务的数量。
+    pub fn count(&self) -> Result<Value, ApiError> {
+        self.call("note.count", &Value::Null)
+    }
+
+    /// 全部笔记（id / title / notebookId / createdAt）。
+    pub fn list(&self) -> Result<Value, ApiError> {
+        self.call("note.list", &Value::Null)
+    }
+
+    /// 新建一条笔记，回 `{ id, title }`。
+    pub fn add(&self, title: &str, body: &str) -> Result<Value, ApiError> {
+        self.call("note.add", &serde_json::json!({ "title": title, "body": body }))
+    }
+
+    /// 全部任务。
+    pub fn tasks(&self) -> Result<Value, ApiError> {
+        self.call("note.tasks", &Value::Null)
+    }
+
+    /// 新建一条任务，回 `{ id, title }`。
+    pub fn add_task(&self, title: &str) -> Result<Value, ApiError> {
+        self.call("note.task.add", &serde_json::json!({ "title": title }))
+    }
+
+    /// 按标题关键词搜。
+    pub fn search(&self, query: &str) -> Result<Value, ApiError> {
+        self.call("note.search", &serde_json::json!({ "query": query }))
+    }
+}
+
+/// 打开本地笔记库。每次调用开一次 —— 与 CLI 同构（每条命令一次），
+/// 这样「多一个宿主」不会改变文件锁与合并的语义。
+fn open(dir: &Path) -> Result<NoteCore, ApiError> {
+    let db = dir.join("notes").join("landc_note.json");
+    if let Some(parent) = db.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| ApiError::new("IO", format!("建数据目录失败：{e}")))?;
+    }
+    NoteCore::open(&db).map_err(|e| ApiError::new("IO", format!("打开笔记库失败：{e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "note-api-{}-{}-{}",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&d).expect("建 tmp");
+        d
+    }
+
+    /// 这条是「模块导出」存在的全部理由：**不用先调 `plugin_init_v3`**。
+    ///
+    /// 如果哪天有人把 `NoteApi` 改成读进程全局 `CTX`，这条会立刻红 ——
+    /// 而那时「第三方 Rust 程序能用」这句话就已经是假的了。
+    #[test]
+    fn api_works_without_plugin_init() {
+        let dir = tmp("noinit");
+        let api = NoteApi::new(&dir);
+
+        let before = api.count().expect("count 不该要求先 init");
+        assert_eq!(before["documents"], 0, "新库应当是空的");
+
+        api.add("模块 API 写的一条", "正文").expect("add 应当成功");
+        assert_eq!(api.count().expect("count")["documents"], 1);
+
+        let list = api.list().expect("list");
+        let titles: Vec<&str> = list["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|i| i["title"].as_str().unwrap_or(""))
+            .collect();
+        assert!(titles.contains(&"模块 API 写的一条"), "列出的标题里要有它：{titles:?}");
+
+        // 正对照：库文件真的在目录里（不是活在一个内存对象里）
+        assert!(dir.join("notes").join("landc_note.json").is_file());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_method_is_a_structured_error() {
+        let api = NoteApi::new(tmp("nomethod"));
+        let e = api.call("note.__nope__", &Value::Null).unwrap_err();
+        assert_eq!(e.code, "NO_METHOD");
+        assert!(e.message.contains("note.__nope__"), "要说清是哪个方法：{}", e.message);
+    }
+
+    #[test]
+    fn add_without_title_is_rejected() {
+        let api = NoteApi::new(tmp("notitle"));
+        let e = api.call("note.add", &serde_json::json!({ "body": "只有正文" })).unwrap_err();
+        assert_eq!(e.code, "BAD_PARAMS");
+    }
+
+    /// `METHODS` 与 `manifest.exports` **双向**对齐。
+    ///
+    /// 另一条测试（`lib` 里的 `manifest_exports_are_real_methods`）只验单向：
+    /// manifest 声明的必须真的认。这一条补上反方向 —— 新增方法忘了写 exports
+    /// 同样会让用户看到「插件不支持它明明有的东西」。
+    #[test]
+    fn methods_match_manifest_exports() {
+        let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/manifest.json"))
+            .expect("读 rust/note-plugin/manifest.json");
+        let m: Value = serde_json::from_str(&raw).expect("manifest 必须是合法 JSON");
+        let declared: std::collections::BTreeSet<&str> = m["exports"]
+            .as_array()
+            .expect("exports 必须是数组")
+            .iter()
+            .map(|e| e["name"].as_str().expect("exports[*].name 必须是字符串"))
+            .collect();
+        let implemented: std::collections::BTreeSet<&str> =
+            NoteApi::METHODS.iter().copied().collect();
+
+        let missing_in_code: Vec<&&str> = declared.difference(&implemented).collect();
+        let missing_in_manifest: Vec<&&str> = implemented.difference(&declared).collect();
+        assert!(
+            missing_in_code.is_empty(),
+            "manifest 声明了但 METHODS 里没有：{missing_in_code:?}"
+        );
+        assert!(
+            missing_in_manifest.is_empty(),
+            "METHODS 里有但 manifest 没声明：{missing_in_manifest:?}"
+        );
+        assert_eq!(declared.len(), 6, "数量变了就顺手改这条，别让它悄悄涨");
+    }
+}
