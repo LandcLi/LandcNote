@@ -1,0 +1,68 @@
+{
+  "id": "landc.note",
+  "name": "LandcNote",
+  "version": "0.1.0",
+  "description": "笔记与待办：core-note 的宿主插件形态",
+  "author": "Landc",
+  "license": "MIT",
+  "platforms": ["win32", "darwin", "linux"],
+  "entry": "note_plugin.dll",
+  "binary": {
+    "win32": "note_plugin.dll",
+    "darwin": "libnote_plugin.dylib",
+    "linux": "libnote_plugin.so"
+  },
+  "abi": 3,
+  "autoLoad": true,
+  "permissions": {
+    "ui": ["panel"]
+  },
+  "panels": [
+    {
+      "id": "notes",
+      "title": "笔记",
+      "icon": "$(book)",
+      "entry": "webui/panel.html",
+      "defaultHeight": 240,
+      "defaultVisible": true
+    }
+  ],
+  "exports": [
+    {
+      "name": "note.count",
+      "description": "文档与笔记本数量",
+      "params": "无",
+      "returns": "{ documents, notebooks, tasks }"
+    },
+    {
+      "name": "note.list",
+      "description": "列出笔记（id / title / updated_at）",
+      "params": "无",
+      "returns": "{ items: [{ id, title, updated_at }] }"
+    },
+    {
+      "name": "note.add",
+      "description": "新建一条笔记",
+      "params": "{ title, body }",
+      "returns": "{ id, title }"
+    },
+    {
+      "name": "note.tasks",
+      "description": "列出任务",
+      "params": "无",
+      "returns": "{ items: [{ id, title, done }] }"
+    },
+    {
+      "name": "note.task.add",
+      "description": "新建一条任务",
+      "params": "{ title }",
+      "returns": "{ id, title }"
+    },
+    {
+      "name": "note.search",
+      "description": "按关键词搜索笔记标题",
+      "params": "{ query }",
+      "returns": "{ hits: [{ id, title }] }"
+    }
+  ]
+}
