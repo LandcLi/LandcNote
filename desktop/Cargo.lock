@@ -416,7 +416,9 @@ dependencies = [
 name = "core-note"
 version = "0.1.0"
 dependencies = [
- "base64 0.21.7",
+ "kit-err",
+ "kit-store",
+ "kit-ticket",
  "serde",
  "serde_json",
 ]
@@ -1776,6 +1778,31 @@ checksum = "0fbe853b403ae61a04233030ae8a79d94975281ed9770a1f9e246732b534b28d"
 dependencies = [
  "bitflags 2.13.2",
  "serde",
+]
+
+[[package]]
+name = "kit-err"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "kit-store"
+version = "0.1.0"
+dependencies = [
+ "kit-err",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kit-ticket"
+version = "0.1.0"
+dependencies = [
+ "base64 0.21.7",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
