@@ -4,7 +4,7 @@
 //! 一条 private 的构造入口就足以让这整组测试编译不过，那正是想要的。
 
 use core_note::ticket::{
-    parse_relative, Action, Capability, Constraints, DenyReason, NoRevocations, RelativeTime,
+    parse_relative, res, Action, Capability, Constraints, DenyReason, NoRevocations, RelativeTime,
     Resource, RevocationList, SignatureVerifier, Subject, SubjectKind, Ticket,
 };
 use core_note::{verify_ticket, AuthContext, Denied};
@@ -46,8 +46,8 @@ fn cap(resource: Resource, actions: Vec<Action>, constraints: Option<Constraints
 
 fn allowed(now: i64) -> Ticket {
     ticket(vec![
-        cap(Resource::Note, vec![Action::Read], None),
-        cap(Resource::Task, vec![Action::Read, Action::Write, Action::Delete], None),
+        cap(res::note(), vec![Action::Read], None),
+        cap(res::task(), vec![Action::Read, Action::Write, Action::Delete], None),
     ])
     .tap_issued(now)
 }
@@ -72,7 +72,7 @@ fn 好票能过_主体与能力都在() {
     assert_eq!(v.subject().id, "u-1");
     assert_eq!(v.nonce(), "n-1");
     assert_eq!(v.capabilities().len(), 2);
-    assert!(v.allows(Resource::Task, Action::Write).is_ok());
+    assert!(v.allows(res::task(), Action::Write).is_ok());
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn 五分钟内的时钟漂移放行() {
 #[test]
 fn 约束出现在_write_上_整张票拒() {
     let t = ticket(vec![cap(
-        Resource::Note,
+        res::note(),
         vec![Action::Read, Action::Write],
         Some(Constraints { created_after: Some(RelativeTime::days(30)) }),
     )])
@@ -156,7 +156,7 @@ fn 约束出现在_write_上_整张票拒() {
 #[test]
 fn 约束只在_read_上是合法的() {
     let t = ticket(vec![cap(
-        Resource::Note,
+        res::note(),
         vec![Action::Read],
         Some(Constraints { created_after: Some(RelativeTime::days(30)) }),
     )])
@@ -167,21 +167,21 @@ fn 约束只在_read_上是合法的() {
 #[test]
 fn 不覆盖的动作_是_NotCovered_而不是_Malformed() {
     let v = verify_ticket(&signed(&allowed(NOW)), &ToySigner, NOW).unwrap();
-    let d = v.allows(Resource::Notebook, Action::Read).expect_err("没给 notebook");
+    let d = v.allows(res::notebook(), Action::Read).expect_err("没给 notebook");
     match d.reason {
         DenyReason::NotCovered { resource, action } => {
-            assert_eq!(resource, Resource::Notebook);
+            assert_eq!(resource, res::notebook());
             assert_eq!(action, Action::Read);
         }
         other => panic!("期望 NotCovered，得到 {other:?}"),
     }
-    assert!(v.allows(Resource::Note, Action::Read).is_ok());
+    assert!(v.allows(res::note(), Action::Read).is_ok());
 }
 
 #[test]
 fn 只给了_read_就不能_write() {
     let v = verify_ticket(&signed(&allowed(NOW)), &ToySigner, NOW).unwrap();
-    let d = v.allows(Resource::Note, Action::Write).expect_err("note 只给了 read");
+    let d = v.allows(res::note(), Action::Write).expect_err("note 只给了 read");
     assert!(matches!(d.reason, DenyReason::NotCovered { .. }), "{:?}", d.reason);
 }
 
@@ -292,7 +292,7 @@ fn 系统身份_恒放行_且没有票() {
     let ctx = AuthContext::system("local");
     assert!(ctx.is_system());
     assert!(ctx.ticket().is_none());
-    assert!(ctx.allows(Resource::Task, Action::Delete).is_ok());
+    assert!(ctx.allows(res::task(), Action::Delete).is_ok());
     assert_eq!(ctx.subject_id(), "local");
 }
 
@@ -300,8 +300,8 @@ fn 系统身份_恒放行_且没有票() {
 fn 带票身份_覆盖检查走票() {
     let v = verify_ticket(&signed(&allowed(NOW)), &ToySigner, NOW).unwrap();
     let ctx = AuthContext::from_ticket(v, &NoRevocations).unwrap();
-    assert!(ctx.allows(Resource::Task, Action::Delete).is_ok());
-    let d = ctx.allows(Resource::Notebook, Action::Read).expect_err("票里没有 notebook");
+    assert!(ctx.allows(res::task(), Action::Delete).is_ok());
+    let d = ctx.allows(res::notebook(), Action::Read).expect_err("票里没有 notebook");
     assert!(matches!(d.reason, DenyReason::NotCovered { .. }), "{:?}", d.reason);
 }
 

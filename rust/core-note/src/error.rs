@@ -1,43 +1,11 @@
-use std::fmt;
+//! 错误类型 —— **实现在 `LandcClientFrame/rust/kit-err`，这里只转发**（D064）。
+//!
+//! 留这个模块而不是删掉它改 `pub use`，是为了让 `crate::error::CoreError` 这类
+//! 调用点与 `core_note::CoreError` 这类对外路径都不变：迁移不该让一堆文件
+//! 因为换了个 `use` 而进 diff。
+//!
+//! 为什么错误类型要共享：`kit-store` 的原子写与 `kit-ticket` 的验签都返回同一种
+//! 错误，三个应用的调用方得能**统一处理** `NotFound` / `Io` / `Decode`。各写一份的
+//! 结果是同一件事有两个 `match` 分支，而且数值码会分叉。
 
-/// core 层错误。FFI 边界统一转成可读字符串，避免把 Rust 枚举泄漏到 Dart/TS。
-#[derive(Debug, Clone, PartialEq)]
-pub enum CoreError {
-    NotFound(String),
-    Invalid(String),
-    Io(String),
-    Decode(String),
-}
-
-impl CoreError {
-    pub fn not_found(what: &str, id: &str) -> Self {
-        CoreError::NotFound(format!("{what} 不存在: {id}"))
-    }
-}
-
-impl fmt::Display for CoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CoreError::NotFound(m) => write!(f, "未找到：{m}"),
-            CoreError::Invalid(m) => write!(f, "参数错误：{m}"),
-            CoreError::Io(m) => write!(f, "读写失败：{m}"),
-            CoreError::Decode(m) => write!(f, "数据解析失败：{m}"),
-        }
-    }
-}
-
-impl std::error::Error for CoreError {}
-
-impl From<std::io::Error> for CoreError {
-    fn from(e: std::io::Error) -> Self {
-        CoreError::Io(e.to_string())
-    }
-}
-
-impl From<serde_json::Error> for CoreError {
-    fn from(e: serde_json::Error) -> Self {
-        CoreError::Decode(e.to_string())
-    }
-}
-
-pub type CoreResult<T> = Result<T, CoreError>;
+pub use kit_err::{CoreError, CoreResult};

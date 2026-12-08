@@ -5,30 +5,31 @@ edition = "2021"
 license = "MIT"
 description = "LandcNote 领域核心：笔记 / 待办 / 搜索，纯 Rust、无 UI 依赖"
 
-# 刻意不使用 workspace 继承（version.workspace / serde.workspace）：
-# 这个 crate 要被 Flutter(FFI)、Tauri 桌面壳、CLI 等多个独立 workspace 引用，
-# 自包含才能保证任何宿主 `path` 依赖它时都能直接解析。
+# 刻意不使用 workspace 继承（version.workspace / serde.workspace）：这个 crate 要被
+# Flutter(FFI)、Tauri 桌面壳、CLI 等多个独立 workspace 引用，自包含才能保证任何宿主
+# `path` 依赖它时都能直接解析。
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# 票的 `a.b` 两段形状用 base64url(no-pad)。不手写：这是安全相关的编解码，
-# 省 30 行代码不值得冒「补位/字符表写错」的风险。
-base64 = "0.21"
 
-# 验签**必须**在数据平面侧；签发在控制平面（`rust/ticket-issue`），
-# 两边不共用代码 —— 同 05 拒绝 HMAC 的理由：数据平面具备签发能力，
-# 「只验不签」这条边界就从后门破了。
-ed25519-dalek = { version = "2", default-features = false, features = ["std"], optional = true }
+# 共享层（D064）：票验签 / 原子写 / 三向合并 / 错误类型**只有一份**，在
+# `LandcClientFrame`。本 crate 只留业务（model / store / 读写视图）。
+#
+# 判据不是「代码长得像」，是 `LandcBookmark/tooling/one-file-check.sh` 那条：
+# 改 kit 一处 → 应用侧零文件改动。所以这里**不许**再出现 `verify_ticket` /
+# `write_atomic` / `rotate_backup` / `merge_value` 的实现，只许有 `pub use`。
+kit-err = { path = "../../../LandcClientFrame/rust/kit-err" }
+kit-store = { path = "../../../LandcClientFrame/rust/kit-store" }
+# 默认不带密码学依赖：Flutter 的 `.so` 体积贵，不需要验签的宿主可以不带。
+kit-ticket = { path = "../../../LandcClientFrame/rust/kit-ticket", default-features = false }
 
 [features]
 default = []
-# 打开后才有 `ticket::ed25519::Verifier`。不加 feature 时只有票据的形状校验
-# （解析 / 过期 / 覆盖 / 撤销），没有验签 —— 因为验签要一个密码学依赖，
-# 而 Flutter 侧的 .so 体积很贵，不需要验票的宿主可以不带。
-ed25519 = ["dep:ed25519-dalek"]
+# 打开后才有 `ticket::ed25519`。实现在 kit，这里只转发 feature ——
+# 应用不许再有一份验签实现（「只验不签」这条边界由 kit 统一持有）。
+ed25519 = ["kit-ticket/ed25519"]
 
 [dev-dependencies]
 base64 = "0.21"
-serde_json = "1"
 # 测试里要真签一张票。用固定种子，不引 rand。
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }

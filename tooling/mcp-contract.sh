@@ -429,7 +429,19 @@ unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
 # 枚举必须恰好是这六种，且与上面每一条断言一一对应。
 # 加一种而不补断言 → 这里红。这是「协议说几种、代码里就有几种」的唯一保障：
 # 反过来也成立 —— 删掉一种而没删断言，上面某条会因为 `reason_of` 取不到而红。
-VARIANTS="$(sed -n '/^pub enum DenyReason {/,/^}/p' "$ROOT/rust/core-note/src/ticket.rs" \
+#
+# 枚举本体**不在本仓库**了：2026-12-08 迁进 `LandcClientFrame/rust/kit-ticket`
+# （D064，一份实现三个应用）。这里改成从 path 依赖的位置去读 —— 检查器的取数位置
+# 必须跟着代码走，否则它只会给出「实际：」一个空字符串，看起来像断言写错了。
+# 文件读不到时**明确报错退出**，不把「找不到」当成「零种」。
+KIT_TICKET="$ROOT/../LandcClientFrame/rust/kit-ticket/src/ticket.rs"
+if [ ! -f "$KIT_TICKET" ]; then
+  echo "找不到共享库源码：$KIT_TICKET" >&2
+  echo "core-note 的 kit 依赖是 path 依赖（../../../LandcClientFrame/rust/kit-*），" >&2
+  echo "这一段需要整个 repos/ 同级目录存在；单独 clone 本仓库时它必然缺。" >&2
+  exit 2
+fi
+VARIANTS="$(sed -n '/^pub enum DenyReason {/,/^}/p' "$KIT_TICKET" \
   | grep -oE '^ {4}[A-Z][A-Za-z]+' | tr -d ' ' | sort | paste -sd, -)"
 check "拒因枚举恰好六种（每种都有跨端断言）" \
   "Expired,Malformed,NotCovered,Revoked,SubjectMismatch,Unavailable" "$VARIANTS"

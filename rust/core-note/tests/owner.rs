@@ -21,7 +21,8 @@ use std::path::PathBuf;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use core_note::ticket::{
-    Action, Capability, NoRevocations, Resource, SignatureVerifier, Subject, SubjectKind, Ticket,
+    res, Action, Capability, NoRevocations, Resource, SignatureVerifier, Subject, SubjectKind,
+    Ticket,
 };
 use core_note::{now_ms, verify_ticket, AuthContext, NoteCore, TaskPriority};
 
@@ -60,11 +61,11 @@ fn ctx_for(user: &str) -> AuthContext {
         // 票没覆盖的资源就是看不见），`stats().notebooks` 会变成 0 ——
         // 那条不是归属隔离，是权限没给，混在一起会把测试结论带偏。
         capabilities: vec![
-            Resource::Note,
-            Resource::Notebook,
-            Resource::Folder,
-            Resource::Task,
-            Resource::TaskList,
+            res::note(),
+            res::notebook(),
+            res::folder(),
+            res::task(),
+            res::task_list(),
         ]
         .into_iter()
         .map(|resource| Capability {

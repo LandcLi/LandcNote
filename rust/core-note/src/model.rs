@@ -26,7 +26,11 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// ②`system` 身份（本地宿主）写入新记录时的归属。选 `u-1` 而不是 `local`，
 /// 是因为票里的 subject 是 `u-<id>` —— 本地写的记录必须能被「同一个人的票」读到，
 /// 写成 `local` 会让桌面端建的笔记在带票 CLI 里消失。
-pub const DEFAULT_LOCAL_OWNER: &str = "u-1";
+///
+/// **值不在这里定义**：它是共享库的常量（`kit-ticket/auth.rs`）。迁移前这里写着
+/// 一份字面量 `"u-1"`，与 kit 的那份是两个定义 —— 一旦哪天 kit 改成别的值，
+/// 本应用的新记录就会归到旧主体上，而两边都编译通过、都能跑。转发过来就只有一个来源。
+pub use kit_ticket::DEFAULT_LOCAL_OWNER;
 
 fn default_owner() -> String {
     DEFAULT_LOCAL_OWNER.to_string()

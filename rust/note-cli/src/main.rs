@@ -34,6 +34,7 @@
 use std::process::ExitCode;
 
 use core_note::ticket::ed25519::KeyRing;
+use core_note::ticket::res;
 use core_note::ticket::ReadScope;
 use core_note::{
     verify_ticket, Action, AuthContext, CoreError, Denied, Document, FileRevocations, Folder,
@@ -97,7 +98,7 @@ fn main() -> ExitCode {
 
     // 「这次能看见什么」必须在**跑完命令之后**求：`bounds` 的锚点是调用时刻，
     // 与 `run` 里那次求值同源（同一毫秒都不一定，但 `-Nd` 的粒度是天，无影响）。
-    let meta = visible_meta(ctx.read_bounds(now_ms()));
+    let meta = visible_meta(ctx.read_bounds(&res::all(), now_ms()));
 
     // 落盘时若发现磁盘被别人（桌面端、另一个终端）改过，把合并结果说清楚，
     // 免得用户看到「怎么突然多了几条」时以为是 bug。
@@ -257,11 +258,14 @@ fn visible_meta(bounds: ReadBounds) -> Option<Value> {
     let mut since: Vec<(u32, Vec<&str>)> = Vec::new();
     let mut denied: Vec<&str> = Vec::new();
     for (key, scope) in [
-        ("notebooks", bounds.notebooks),
-        ("folders", bounds.folders),
-        ("documents", bounds.documents),
-        ("tasks", bounds.tasks),
-        ("task_lists", bounds.task_lists),
+        // 键名是**对外契约**（`--json` 的 `visible_range`、MCP 的逐字节比对），
+        // 迁移时一个字都没改；改的只是怎么从 bounds 里取 —— kit 的 ReadBounds
+        // 按资源名存，所以这里显式传名字。
+        ("notebooks", bounds.scope(res::notebook())),
+        ("folders", bounds.scope(res::folder())),
+        ("documents", bounds.scope(res::note())),
+        ("tasks", bounds.scope(res::task())),
+        ("task_lists", bounds.scope(res::task_list())),
     ] {
         let text = match scope {
             ReadScope::All => "all".to_string(),
@@ -313,7 +317,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> O
         match gate {
             Gate::All(reqs) => {
                 for (resource, action) in reqs {
-                    if let Err(d) = ctx.allows(*resource, *action) {
+                    if let Err(d) = ctx.allows(Resource::new(*resource), *action) {
                         return Outcome::Denied(d);
                     }
                 }
@@ -322,9 +326,9 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> O
             // 一条都不覆盖才拒 —— 否则「只有 note:read 的票」连搜索都用不了，
             // 而票的本意是「限定范围」，不是「要么全有要么全无」。
             Gate::Any(reqs) => {
-                if reqs.iter().all(|(r, a)| ctx.allows(*r, *a).is_err()) {
+                if reqs.iter().all(|(r, a)| ctx.allows(Resource::new(*r), *a).is_err()) {
                     let (r, a) = reqs[0];
-                    return Outcome::Denied(ctx.allows(r, a).unwrap_err());
+                    return Outcome::Denied(ctx.allows(Resource::new(r), a).unwrap_err());
                 }
             }
         }
@@ -1067,24 +1071,31 @@ fn build_ctx(
 /// 这里的分野是本轮才看清的：**读命令与写命令的「没覆盖」语义不同**。
 /// 写命令缺一条就是不能写（拒得干脆）；读命令缺一样只意味着「那部分你看不到」，
 /// 整条命令拒掉反而让票变成废纸（`note:read` 的票连搜都搜不了）。
+/// 一条「资源名 : 动作」要求。
+///
+/// 资源用**名字**而不是 `Resource`：`Resource` 迁移后是开放名（内部 `String`），
+/// 构造不出 `const`；而这张表必须能在编译期定下来（漏写一条命令就编译不过，
+/// 靠的就是它是 `const` + `match` 的穷尽性）。名字在用到时再包成 `Resource`。
+type Req = (&'static str, Action);
+
 #[derive(Clone, Copy)]
 enum Gate {
     /// 每一条都必须覆盖。写/删用。
-    All(&'static [(Resource, Action)]),
+    All(&'static [Req]),
     /// 覆盖任意一条即可，未覆盖的资源由视图层返回空。读用。
-    Any(&'static [(Resource, Action)]),
+    Any(&'static [Req]),
 }
 
 fn requirements(cmd: &str) -> Option<Gate> {
     use Action::{Delete, Read, Write};
-    use Resource::{Folder, Note, Notebook, Task, TaskList};
+    use core_note::ticket::res::{FOLDER, NOTE, NOTEBOOK, TASK, TASK_LIST};
 
-    const READ_ALL: &[(Resource, Action)] = &[
-        (Notebook, Read),
-        (Folder, Read),
-        (Note, Read),
-        (TaskList, Read),
-        (Task, Read),
+    const READ_ALL: &[Req] = &[
+        (NOTEBOOK, Read),
+        (FOLDER, Read),
+        (NOTE, Read),
+        (TASK_LIST, Read),
+        (TASK, Read),
     ];
 
     Some(match cmd {
@@ -1095,20 +1106,20 @@ fn requirements(cmd: &str) -> Option<Gate> {
         // 只读笔记的票就永远导不出数据 —— 而「注销前把自己的数据带走」恰恰是
         // 只读场景。缺的那几样由 `meta.visible_range` 说明，不静默。
         "export" => Gate::Any(READ_ALL),
-        "show" => Gate::All(&[(Note, Read)]),
-        "search" => Gate::Any(&[(Note, Read), (Task, Read)]),
-        "tasks" => Gate::All(&[(Task, Read)]),
-        "lists" => Gate::All(&[(TaskList, Read)]),
+        "show" => Gate::All(&[(NOTE, Read)]),
+        "search" => Gate::Any(&[(NOTE, Read), (TASK, Read)]),
+        "tasks" => Gate::All(&[(TASK, Read)]),
+        "lists" => Gate::All(&[(TASK_LIST, Read)]),
 
-        "add" | "note-edit" | "note-rename" => Gate::All(&[(Note, Write)]),
-        "note-rm" => Gate::All(&[(Note, Delete)]),
+        "add" | "note-edit" | "note-rename" => Gate::All(&[(NOTE, Write)]),
+        "note-rm" => Gate::All(&[(NOTE, Delete)]),
 
         // `task` 是待弃用的「新建任务」，是写不是读。
-        "task" | "task-add" | "task-done" | "task-update" => Gate::All(&[(Task, Write)]),
-        "task-rm" => Gate::All(&[(Task, Delete)]),
+        "task" | "task-add" | "task-done" | "task-update" => Gate::All(&[(TASK, Write)]),
+        "task-rm" => Gate::All(&[(TASK, Delete)]),
 
-        "list-add" | "list-rename" => Gate::All(&[(TaskList, Write)]),
-        "list-rm" => Gate::All(&[(TaskList, Delete)]),
+        "list-add" | "list-rename" => Gate::All(&[(TASK_LIST, Write)]),
+        "list-rm" => Gate::All(&[(TASK_LIST, Delete)]),
 
         _ => return None,
     })
@@ -1916,11 +1927,18 @@ mod tests {
     fn visible_meta_only_when_constrained() {
         assert!(visible_meta(ReadBounds::default()).is_none(), "无票不该出现 meta");
 
-        let bounds = ReadBounds {
-            tasks: ReadScope::Since { floor: 1_764_000_000_000, days: 30 },
-            documents: ReadScope::Denied,
-            ..ReadBounds::default()
-        };
+        // kit 的 `ReadBounds` 字段是私有的（按资源名存），要手写就得走 `manual`；
+        // 而 `manual` 与 `from_caps` 同一条规矩：**没列出来的资源算 `Denied`**，
+        // 不是「全给」。所以这里五个名字全列 —— 这不只是语法要求，它把
+        // 「漏写一个名字会怎样」摆在测试里：漏了就是「那条通道完全不可见」，
+        // 一个很显眼的错，而不是静默漏权。
+        let bounds = ReadBounds::manual([
+            (res::note(), ReadScope::Denied),
+            (res::task(), ReadScope::Since { floor: 1_764_000_000_000, days: 30 }),
+            (res::notebook(), ReadScope::All),
+            (res::folder(), ReadScope::All),
+            (res::task_list(), ReadScope::All),
+        ]);
         let m = visible_meta(bounds).expect("有约束就必须给 meta");
         assert_eq!(m["visible_range"]["tasks"], json!("-30d"));
         assert_eq!(m["visible_range"]["documents"], json!("denied"));

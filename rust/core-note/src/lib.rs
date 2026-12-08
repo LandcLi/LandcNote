@@ -27,7 +27,7 @@ pub use model::*;
 pub use store::{auto_title, now_ms, NoteStore};
 pub use subject::{AuthContext, ReadView, WriteView};
 pub use ticket::{
-    verify_ticket, Action, Capability, Constraints, Denied, DenyReason, FileRevocations,
+    res, verify_ticket, Action, Capability, Constraints, Denied, DenyReason, FileRevocations,
     NoRevocations, ReadBounds, RelativeTime, Resource, RevocationList, SignatureVerifier, Subject,
     SubjectKind, Ticket, VerifiedTicket,
 };
@@ -107,9 +107,14 @@ impl NoteCore {
 
         let local = serde_json::to_value(&self.store)?;
         let mut report = MergeReport::default();
-        // 追踪用（只在 LANDCNOTE_TRACE 打开时才付代价）：进入本次落盘时内存里
+        // 追踪用（只在 LANDCKIT_TRACE 打开时才付代价）：进入本次落盘时内存里
         // 认为的「与磁盘对齐的基准」。它若比磁盘旧，就说明本进程的 base 漂移了。
-        let trace_on = std::env::var_os("LANDCNOTE_TRACE").is_some();
+        //
+        // 变量名跟着**库**走（D074）：persist 已迁进 `LandcClientFrame`，改名
+        // `LANDCKIT_TRACE`。旧名 `LANDCNOTE_TRACE` 设了也不会生效 —— 这一句是
+        // 唯一在应用侧读它的地方，故意不留兼容分支（让库认应用前缀会把
+        // 「共享库不认识任何应用」那条往回退一步）。
+        let trace_on = std::env::var_os("LANDCKIT_TRACE").is_some();
         let base_before = if trace_on { Some(self.base.clone()) } else { None };
         // 追踪用：磁盘快照取到没有、以及它有多少条任务。`disk=None` 意味着
         // 「读不到磁盘」，此时下面的合并整段被跳过 —— 那本身就是一个丢记录的入口。
@@ -121,7 +126,11 @@ impl NoteCore {
                 disk_seen = Some(disk.clone());
             }
             if disk != self.base {
-                let (mut merged, rep) = merge::merge_stores(&self.base, &local, &disk)?;
+                // 类型标注是泛型化的代价，也是它的好处：合并回来的是哪个库，
+                // 调用方必须说清（以前 `merge_stores` 里写死的就是 NoteStore，
+                // 于是第二个应用只能复制整份文件）。
+                let (mut merged, rep): (NoteStore, MergeReport) =
+                    merge::merge_stores(&self.base, &local, &disk)?;
                 // 合并可能让跨记录关系失效（任务指向的清单被对方删了），交给 normalize 收拾。
                 merged.normalize();
                 self.store = merged;
@@ -453,7 +462,7 @@ impl NoteCore {
         b: &ReadBounds,
         owner: Option<&str>,
     ) -> Vec<SearchHit> {
-        self.store.search_from(&query, notebook_id.as_deref(), b.documents, b.tasks, owner)
+        self.store.search_from(&query, notebook_id.as_deref(), b.scope(res::note()), b.scope(res::task()), owner)
     }
 
     /// 无边界版本，同上：只给测试。

@@ -23,7 +23,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use ed25519_dalek::{Signer, SigningKey};
 use core_note::ticket::{
-    parse_relative, Action, Capability, Constraints, RelativeTime, Resource, Subject, SubjectKind,
+    parse_relative, res, Action, Capability, Constraints, RelativeTime, Subject, SubjectKind,
     Ticket,
 };
 
@@ -189,11 +189,11 @@ fn parse_cap(raw: &str) -> Result<Capability, String> {
         .ok_or_else(|| format!("--cap 需要 <资源>:<动作> 形如 task:read，收到 {raw:?}"))?;
 
     let resource = match resource.trim() {
-        "note" => Resource::Note,
-        "notebook" => Resource::Notebook,
-        "folder" => Resource::Folder,
-        "task" => Resource::Task,
-        "task_list" => Resource::TaskList,
+        "note" => res::note(),
+        "notebook" => res::notebook(),
+        "folder" => res::folder(),
+        "task" => res::task(),
+        "task_list" => res::task_list(),
         other => return Err(format!("未知资源 {other:?}（note|notebook|folder|task|task_list）")),
     };
 

@@ -21,7 +21,7 @@
 //! `Verifier` 类型」能对上。后者由 `ticket.rs` 里 feature-gated 的那几条覆盖。
 
 use core_note::ticket::{
-    verify_ticket, Action, Capability, DenyReason, Resource, SignatureVerifier, SubjectKind,
+    res, verify_ticket, Action, Capability, DenyReason, Resource, SignatureVerifier, SubjectKind,
 };
 
 const FIXTURE: &str = include_str!("fixtures/go_signed_ticket.txt");
@@ -131,7 +131,7 @@ fn 能力与约束逐个对上() {
     let caps = v.capabilities();
     assert_eq!(caps.len(), 2, "夹具里有两条能力");
 
-    assert_eq!(caps[0].resource, Resource::Note);
+    assert_eq!(caps[0].resource, res::note());
     assert_eq!(caps[0].actions, vec![Action::Read]);
     let c = caps[0]
         .constraints
@@ -140,7 +140,7 @@ fn 能力与约束逐个对上() {
     let rel = c.created_after.expect("created_after 应被解析出来");
     assert_eq!(rel.as_days(), 30, "-30d 应解析成 30 天");
 
-    assert_eq!(caps[1].resource, Resource::Task);
+    assert_eq!(caps[1].resource, res::task());
     assert_eq!(caps[1].actions, vec![Action::Read, Action::Write]);
     assert!(
         caps[1].constraints.is_none(),
@@ -152,22 +152,22 @@ fn 能力与约束逐个对上() {
 fn 覆盖判断与约束下推都对() {
     let v = verify_ticket(field("ticket"), &verifier(), now()).unwrap();
     // 票里有的
-    v.allows(Resource::Note, Action::Read).expect("note:read");
-    v.allows(Resource::Task, Action::Write).expect("task:write");
+    v.allows(res::note(), Action::Read).expect("note:read");
+    v.allows(res::task(), Action::Write).expect("task:write");
     // 票里没有的
     assert!(matches!(
-        v.allows(Resource::Note, Action::Write).unwrap_err().reason,
+        v.allows(res::note(), Action::Write).unwrap_err().reason,
         DenyReason::NotCovered { .. }
     ));
-    assert!(v.allows(Resource::Notebook, Action::Read).is_err());
+    assert!(v.allows(res::notebook(), Action::Read).is_err());
 
     // 约束：note 的 read 被限制在最近 30 天（下推到 created_at 毫秒）。
-    let bounds = v.read_bounds(now() * 1000);
+    let bounds = v.read_bounds(&res::all(), now() * 1000);
     let cutoff = (now() - 30 * 86_400) * 1000;
-    assert!(bounds.documents.permits(cutoff), "刚好处在边界上应当可见");
-    assert!(!bounds.documents.permits(cutoff - 1), "边界前一毫秒应当不可见");
+    assert!(bounds.scope(res::note()).permits(cutoff), "刚好处在边界上应当可见");
+    assert!(!bounds.scope(res::note()).permits(cutoff - 1), "边界前一毫秒应当不可见");
     // task 没有约束 = 无边界。
-    assert!(bounds.tasks.is_all(), "task 没有 constraints，应当是全部可见");
+    assert!(bounds.scope(res::task()).is_all(), "task 没有 constraints，应当是全部可见");
 }
 
 /// 最强的一条：把 payload 反序列化再序列化回去，与 Go 产出的字节**逐字节**相同。
@@ -242,7 +242,7 @@ fn 夹具自身一致() {
 #[test]
 fn 夹具覆盖了两类资源() {
     let v = verify_ticket(field("ticket"), &verifier(), now()).unwrap();
-    let resources: Vec<Resource> = v.capabilities().iter().map(|c: &Capability| c.resource).collect();
-    assert!(resources.contains(&Resource::Note));
-    assert!(resources.contains(&Resource::Task));
+    let resources: Vec<Resource> = v.capabilities().iter().map(|c: &Capability| c.resource.clone()).collect();
+    assert!(resources.contains(&res::note()));
+    assert!(resources.contains(&res::task()));
 }

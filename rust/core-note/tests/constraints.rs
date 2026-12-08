@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use core_note::ticket::{
-    Action, Capability, Constraints, NoRevocations, RelativeTime, Resource, SignatureVerifier,
+    res, Action, Capability, Constraints, NoRevocations, RelativeTime, Resource, SignatureVerifier,
     Subject, SubjectKind, Ticket,
 };
 use core_note::{now_ms, verify_ticket, AuthContext, NoteCore};
@@ -143,7 +143,7 @@ fn 带约束的票读集合_等于无票结果按created_at过滤() {
     let all = core.read_as(&AuthContext::local()).documents_in_folder(&nb, None);
     let cutoff = now_ms() - 30 * 86_400_000;
 
-    let seen = titles_seen(&core, &ctx_with(vec![cap(Resource::Note, vec![Action::Read], Some(30))]), &nb);
+    let seen = titles_seen(&core, &ctx_with(vec![cap(res::note(), vec![Action::Read], Some(30))]), &nb);
 
     // 判据原话：与「不加票读到的集合按 created_at 过滤」逐条相同。
     let expected: Vec<String> = all
@@ -165,7 +165,7 @@ fn 无边界票与系统身份看到的一样() {
 
     let sys = titles_seen(&core, &AuthContext::local(), &nb);
     // 没有任何约束的 note:read
-    let t = titles_seen(&core, &ctx_with(vec![cap(Resource::Note, vec![Action::Read], None)]), &nb);
+    let t = titles_seen(&core, &ctx_with(vec![cap(res::note(), vec![Action::Read], None)]), &nb);
     assert_eq!(sys, t, "无约束的票不该改变可见集合");
     assert_eq!(t.len(), 3);
     let _ = std::fs::remove_file(&path);
@@ -179,15 +179,15 @@ fn 多条能力取并集不是取交集() {
     let core = NoteCore::open(&path).expect("重开");
 
     let ctx = ctx_with(vec![
-        cap(Resource::Note, vec![Action::Read], None),
-        cap(Resource::Note, vec![Action::Read], Some(7)),
+        cap(res::note(), vec![Action::Read], None),
+        cap(res::note(), vec![Action::Read], Some(7)),
     ]);
     assert_eq!(titles_seen(&core, &ctx, &nb).len(), 3, "有一条无约束就整条通道无边界");
 
     // 反过来：两条都有约束，取更宽的那条（30 天 > 7 天）
     let ctx2 = ctx_with(vec![
-        cap(Resource::Note, vec![Action::Read], Some(7)),
-        cap(Resource::Note, vec![Action::Read], Some(30)),
+        cap(res::note(), vec![Action::Read], Some(7)),
+        cap(res::note(), vec![Action::Read], Some(30)),
     ]);
     assert_eq!(titles_seen(&core, &ctx2, &nb).len(), 2, "两条都有限制时取最宽的 30 天");
     let _ = std::fs::remove_file(&path);
@@ -200,8 +200,8 @@ fn 不同资源的约束互相独立() {
 
     // 文档无约束、任务限 30 天 → 三篇文档全见，任务看不见
     let ctx = ctx_with(vec![
-        cap(Resource::Note, vec![Action::Read], None),
-        cap(Resource::Task, vec![Action::Read], Some(30)),
+        cap(res::note(), vec![Action::Read], None),
+        cap(res::task(), vec![Action::Read], Some(30)),
     ]);
     assert_eq!(titles_seen(&core, &ctx, &nb).len(), 3, "note 没被限住");
     assert!(
@@ -211,8 +211,8 @@ fn 不同资源的约束互相独立() {
 
     // 反过来
     let ctx2 = ctx_with(vec![
-        cap(Resource::Note, vec![Action::Read], Some(30)),
-        cap(Resource::Task, vec![Action::Read], None),
+        cap(res::note(), vec![Action::Read], Some(30)),
+        cap(res::task(), vec![Action::Read], None),
     ]);
     assert_eq!(titles_seen(&core, &ctx2, &nb).len(), 2);
     assert_eq!(core.read_as(&ctx2).tasks(None, None).len(), 1);
@@ -230,7 +230,7 @@ fn 单条读过界返回_none_与不存在同形() {
     let old = all.iter().find(|d| d.title == "很久以前").expect("有这篇").id.clone();
     let recent = all.iter().find(|d| d.title == "十天前").expect("有这篇").id.clone();
 
-    let ctx = ctx_with(vec![cap(Resource::Note, vec![Action::Read], Some(30))]);
+    let ctx = ctx_with(vec![cap(res::note(), vec![Action::Read], Some(30))]);
     assert!(core.read_as(&ctx).document(&old).is_none(), "越界 = 看不见");
     assert!(core.read_as(&ctx).document(&recent).is_some(), "界内照常");
     // 但不该影响系统身份
@@ -259,7 +259,7 @@ fn 搜索与约束是_and_不是覆盖() {
     let sys = core.read_as(&AuthContext::local()).search("alpha".into(), None);
     assert_eq!(sys.len(), 3, "系统身份搜到三篇");
 
-    let ctx = ctx_with(vec![cap(Resource::Note, vec![Action::Read], Some(30))]);
+    let ctx = ctx_with(vec![cap(res::note(), vec![Action::Read], Some(30))]);
     let scoped = core.read_as(&ctx).search("alpha".into(), None);
     assert_eq!(scoped.len(), 2, "约束与 query 是 AND：40 天前那篇被挡");
 
@@ -277,9 +277,9 @@ fn 统计与可见集合同口径() {
     let core = NoteCore::open(&path).expect("重开");
 
     let ctx = ctx_with(vec![
-        cap(Resource::Note, vec![Action::Read], Some(30)),
-        cap(Resource::Task, vec![Action::Read], Some(30)),
-        cap(Resource::Notebook, vec![Action::Read], None),
+        cap(res::note(), vec![Action::Read], Some(30)),
+        cap(res::task(), vec![Action::Read], Some(30)),
+        cap(res::notebook(), vec![Action::Read], None),
     ]);
     let s = core.read_as(&ctx).stats();
     assert_eq!(s.documents, 2, "40 天前那篇不该被计入");
@@ -287,7 +287,7 @@ fn 统计与可见集合同口径() {
     assert_eq!(s.notebooks, 1, "notebook 有 read 且无约束，照常计入");
 
     // 票里没有 notebook:read → 连计数都不给（fail-closed，不是「没约束就全给」）
-    let no_nb = ctx_with(vec![cap(Resource::Note, vec![Action::Read], Some(30))]);
+    let no_nb = ctx_with(vec![cap(res::note(), vec![Action::Read], Some(30))]);
     assert_eq!(core.read_as(&no_nb).stats().notebooks, 0, "未授权与无约束必须可区分");
 
     assert_eq!(core.read_as(&AuthContext::local()).stats().documents, 3);
@@ -303,7 +303,7 @@ fn 票不覆盖该资源时读到空而不是全量() {
     let (path, nb, _) = seeded("not-covered");
     let core = NoteCore::open(&path).expect("重开");
 
-    let ctx = ctx_with(vec![cap(Resource::Task, vec![Action::Read], None)]);
+    let ctx = ctx_with(vec![cap(res::task(), vec![Action::Read], None)]);
     assert!(
         core.read_as(&ctx).documents_in_folder(&nb, None).is_empty(),
         "票里没有 note:read 就不能读到任何文档"

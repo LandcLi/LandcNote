@@ -1,8 +1,67 @@
-# LandcNote 迁到 LandcClientFrame：前置清单（审计，未动代码）
+# LandcNote 迁到 LandcClientFrame
+
+**状态：2026-12-08 已迁完（代码侧），本节是结论；下面第二节起是 2026-12-06 的审计原文，
+作为记录保留。**
+
+## 发生了什么（2026-12-08）
+
+三个前置条件当时都对上了：G1 于 2026-12-05 关闭、`LandcClientFrame` 自 12-06 起没再动过
+结构（只剩 CI 提交）、trace 变量名按 D074 选了「应用适配库名」。
+
+| 文件 | 迁移后 | 净变化 |
+|---|---|---|
+| `src/ticket.rs` | 753 行 → 65 行（`pub use kit_ticket::ticket::*` + 本应用的 `res` 资源表） | −688 |
+| `src/persist.rs` | 472 行 → 16 行（`pub use kit_store::persist::*`） | −456 |
+| `src/merge.rs` | 378 行 → 10 行（`pub use kit_store::merge::*`） | −368 |
+| `src/error.rs` | 43 行 → 12 行（`pub use kit_err::*`） | −31 |
+| `src/subject.rs` | 删掉 `AuthContext` 那 138 行，改 `pub use kit_ticket::AuthContext` | −138 |
+| 全仓合计 | — | **−1611 行**（1910 删 / 299 增） |
+
+迁移时**必须一起改**、否则会静默出错的三处：
+
+1. **trace 变量名**：`LANDCNOTE_TRACE` → `LANDCKIT_TRACE`（5 个文件）。
+   `cross-host-drill.sh` 里留了一行旧名弃用提示，不留兼容分支。
+   正负对照跑过：设旧名**不产生** trace 文件，设新名产生 2 行。
+2. **`DEFAULT_LOCAL_OWNER`**：`model.rs` 原先自己写着字面量 `"u-1"`，与 kit 是两个定义。
+   现在转发 kit 的常量 —— 哪天 kit 改了值，两处不会分裂。
+3. **`mcp-contract.sh` 的「拒因恰好六种」**：它原本 grep `core-note/src/ticket.rs` 里的
+   `pub enum DenyReason`。枚举搬走后它抓到空字符串、报「实际：」，看起来像断言写错。
+   已改成读 kit 的源码，并在文件不在时**明确报错退出**（不把「找不到」当「零种」）。
+
+## 验证到哪一步
+
+| 项 | 结果 |
+|---|---|
+| `cargo test --workspace` | **174 条全绿**（与迁移前基线同数：74+8+8+8+6+3+33+9+17+7+1） |
+| `tooling/cross-host-drill.sh` | **30 过 / 0 败**，含判据二「长驻写者落盘走了合并（merge_events>0）」 |
+| `tooling/concurrency-drill.sh` | **14 过 / 0 败** |
+| `tooling/cli-contract.sh --no-build` | **90 过 / 0 败** |
+| `tooling/mcp-contract.sh --no-build` | **69 过 / 0 败**（修掉上面第 3 条之后） |
+| 变异（`res::note()` 返回 `"note-typo"`） | `go_ticket` 3 条变红 → 资源名映射是**真在跑**的，不是装饰 |
+| Flutter / Dart | **未跑**：FFI 层不暴露 `Resource` / `ReadBounds`，`frb_generated.rs` 里零引用 ⇒ Dart 侧不该受影响 |
+| 真机 | **未跑**，也不该由这一单跑（G1 那套是另一件事） |
+
+## 还没解决的（不要写成「条件②已满足」）
+
+**本仓库仍不能单独 clone 构建**：三个 kit crate 是 **path 依赖**
+（`../../../LandcClientFrame/rust/kit-*`）。因此：
+
+- `rust` / `ticket-e2e` / `windows-desktop` 三个 CI job 都加了一步
+  「clone `LandcClientFrame` 到 `$GITHUB_WORKSPACE/../LandcClientFrame`，**钉到 sha
+  `649779d`**」。钉住而不是取 main：path 依赖本身已让「库改了」对应用隐式，
+  再取 main 就会让某天的红指向「昨天别人改了库」，而报错长在本应用的测试里。
+- 出路的两个选项还挂着：①换 **git 依赖 + 固定 rev**（能单独 clone，但要网络/公开仓库）；
+  ②vendor 进本仓（不推荐，等于第三份）。**这是 `04-decisions` 里还欠的一条。**
+- 「改 kit 一处 → 应用侧零文件改动」这条判据**还没在 Note 上跑过**（Bookmark 有脚本）。
+  判据不跑，只能说「代码里没有第二份实现」，不能说「已共用」。
+
+---
+
+# 以下是 2026-12-06 的审计原文（保留作记录）
 
 **状态**：审计完成，**一行代码没改**。写于 2026-12-06。
 
-**为什么现在不动**：`LandcNote` 是唯一还在 G1 门禁上的应用（D070 / `02-roadmap` 阶跃 4
+**为什么当时不动**：`LandcNote` 是唯一还在 G1 门禁上的应用（D070 / `02-roadmap` 阶跃 4
 入口条件第 2 条：迁完且门禁关闭）。边验收边换引擎，等于给正在验的产物换数据平面。
 
 **时效**：下面的行数与差异行数是 2026-12-06 的快照。重算命令在最后，

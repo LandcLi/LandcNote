@@ -21,6 +21,23 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+
+      # core-note 现在依赖 LandcClientFrame 的三个 kit crate（D064，2026-12-08 迁的）。
+      # 那是 **path 依赖**：`../../../LandcClientFrame/rust/kit-*`。开发者工作区里
+      # 它是同级目录，干净的 runner 上没有，所以这里显式取一份。
+      #
+      # 用**固定 sha**，不是 main：path 依赖本来就让「库改了」对应用是隐式的，
+      # 若每次还取 main，某天的红会指向「昨天别人改了库」，而报错长在本应用的
+      # 测试里 —— 排查方向会被引到笔记的合并逻辑上去。钉住之后升级是一个显式
+      # 动作：改这个 sha + 重跑。缺点写在 KITTING-PLAN 里：本仓库还不能单独 clone 构建。
+      #
+      # 目标路径由 path 依赖算出来：`<ws>/rust/core-note` 往上三层就是 `<ws>/..`。
+      # 仓库是公开的，匿名 clone 即可（与下面 ticket-e2e 取 LandcPermission 同法）。
+      - name: 取共享库 LandcClientFrame（公开仓库，钉到 sha）
+        run: |
+          git clone --filter=blob:none https://github.com/LandcLi/LandcClientFrame "$GITHUB_WORKSPACE/../LandcClientFrame"
+          git -C "$GITHUB_WORKSPACE/../LandcClientFrame" checkout 649779d4c48c15fbc0e5683d23663c8594bcd147
+
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -81,6 +98,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+
+      # 同 rust job：core-note 的 kit 依赖是 path 依赖，干净 runner 上必须显式取。
+      # 这个 job 要 `cargo build` 出 note-cli，少了它整条 job 连编译都过不去。
+      - name: 取共享库 LandcClientFrame（公开仓库，钉到 sha）
+        run: |
+          git clone --filter=blob:none https://github.com/LandcLi/LandcClientFrame "$GITHUB_WORKSPACE/../LandcClientFrame"
+          git -C "$GITHUB_WORKSPACE/../LandcClientFrame" checkout 649779d4c48c15fbc0e5683d23663c8594bcd147
 
       # **方向决定要不要凭证。** 这个 job 住在 LandcNote（私有），它去 clone
       # LandcPermission（公开）—— 匿名可 clone，零 secret。
@@ -195,6 +219,14 @@ jobs:
         shell: powershell
     steps:
       - uses: actions/checkout@v4
+
+      # 同 rust job：core-note 的 kit 依赖是 path 依赖，干净 runner 上必须显式取。
+      # 这个 job 要 `cargo build -p note-cli` 造夹具、还要编桌面端，缺它编不过。
+      # 用 powershell 写（本 job 的默认 shell），路径取 `$env:GITHUB_WORKSPACE`。
+      - name: 取共享库 LandcClientFrame（公开仓库，钉到 sha）
+        run: |
+          git clone --filter=blob:none https://github.com/LandcLi/LandcClientFrame "$env:GITHUB_WORKSPACE/../LandcClientFrame"
+          git -C "$env:GITHUB_WORKSPACE/../LandcClientFrame" checkout 649779d4c48c15fbc0e5683d23663c8594bcd147
 
       # Node 20 没有全局 WebSocket（Node 21 才加），而 desktop-verify.mjs 用它连 CDP。
       # runner 预装的是 20，所以这里必须显式装 22 —— 否则报 ReferenceError: WebSocket

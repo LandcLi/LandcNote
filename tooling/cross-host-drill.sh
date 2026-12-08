@@ -79,7 +79,14 @@ trap 'rm -rf "$W" 2>/dev/null; true' EXIT
 
 # trace 默认打开：第 2 层判据（合并路径有没有被走到）只能从这里看。
 # 它只写旁路文件、不碰数据；holder 与 CLI 都继承这个环境变量。
-export LANDCNOTE_TRACE="${LANDCNOTE_TRACE:-$W/trace.log}"
+#
+# 变量名是 `LANDCKIT_TRACE`（D074）：持久化那层 2026-12-08 迁进
+# `LandcClientFrame/rust/kit-store`，名字跟库走。旧名 `LANDCNOTE_TRACE` 已经
+# 不生效了 —— 这里显式提醒一句，而不是留兼容分支（静默失效比报错更坏）。
+if [ -n "${LANDCNOTE_TRACE:-}" ]; then
+  echo "注意：LANDCNOTE_TRACE 已改名为 LANDCKIT_TRACE（持久化层已迁进 LandcClientFrame），本次忽略旧名" >&2
+fi
+export LANDCKIT_TRACE="${LANDCKIT_TRACE:-$W/trace.log}"
 
 PASS=0
 FAIL=0
@@ -92,7 +99,7 @@ ck() { # ck <判据> <期望> <实际>
 }
 
 echo "跨端覆盖演练：$ROUNDS 轮 × $HOLDERS 个长驻写者（各持 $HOLD_MS ms 旧基准）"
-echo "CLI 在持有期内写 $CLI_WRITES 条；追踪文件 $LANDCNOTE_TRACE"
+echo "CLI 在持有期内写 $CLI_WRITES 条；追踪文件 $LANDCKIT_TRACE"
 
 for r in $(seq 1 "$ROUNDS"); do
   echo
@@ -207,11 +214,11 @@ for r in $(seq 1 "$ROUNDS"); do
       if (lf && lf[1] !== "-") lost.push(lf[1]);
     }
     console.log(merged, same, skipped, none, lost.length ? lost.join(";") : "-");
-  ' "$LANDCNOTE_TRACE" "${tpids[@]}" 2>/dev/null)"
+  ' "$LANDCKIT_TRACE" "${tpids[@]}" 2>/dev/null)"
 
   if [ -z "$trace_check" ]; then
     # trace 读不到不能算过：判据二层是这条演练的核心，看不见就等于没验。
-    ck "读到追踪文件（判据二层的前提）" "可读" "读不到 $LANDCNOTE_TRACE"
+    ck "读到追踪文件（判据二层的前提）" "可读" "读不到 $LANDCKIT_TRACE"
   else
     read -r merged same skipped none lost <<<"$trace_check"
     ck "长驻写者落盘走了合并（merge_events>0）" "$HOLDERS" "$merged"

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::model::*;
-use crate::ticket::{ReadBounds, ReadScope};
+use crate::ticket::{res, ReadBounds, ReadScope};
 
 pub fn now_ms() -> i64 {
     #[cfg(test)]
@@ -1056,16 +1056,16 @@ impl NoteStore {
         let docs: Vec<&Document> = self
             .documents
             .iter()
-            .filter(|d| keep(d.created_at, b.documents) && mine(&d.owner_id))
+            .filter(|d| keep(d.created_at, b.scope(res::note())) && mine(&d.owner_id))
             .collect();
         let tasks: Vec<&Task> = self
             .tasks
             .iter()
-            .filter(|t| keep(t.created_at, b.tasks) && mine(&t.owner_id))
+            .filter(|t| keep(t.created_at, b.scope(res::task())) && mine(&t.owner_id))
             .collect();
         CoreStats {
-            notebooks: self.notebooks.iter().filter(|n| keep(n.created_at, b.notebooks) && mine(&n.owner_id)).count() as u32,
-            folders: self.folders.iter().filter(|f| keep(f.created_at, b.folders) && mine(&f.owner_id)).count() as u32,
+            notebooks: self.notebooks.iter().filter(|n| keep(n.created_at, b.scope(res::notebook())) && mine(&n.owner_id)).count() as u32,
+            folders: self.folders.iter().filter(|f| keep(f.created_at, b.scope(res::folder())) && mine(&f.owner_id)).count() as u32,
             documents: docs.len() as u32,
             tasks: tasks.len() as u32,
             open_tasks: tasks.iter().filter(|t| !t.done).count() as u32,

@@ -31,152 +31,19 @@
 //! **宿主不要缓存带票的 `AuthContext`**：缓存会把「1 秒内失效」变成「重启才失效」，
 //! 而这正是 05 要素三那条判据要防的事。CLI 的做法是每条命令在 `run()` 入口构造一次。
 
-use crate::ticket::{
-    Action, Denied, DenyReason, ReadBounds, ReadScope, Resource, RevocationList, Subject,
-    VerifiedTicket,
-};
-use crate::model::DEFAULT_LOCAL_OWNER;
+use crate::ticket::{res, ReadBounds, ReadScope};
 use crate::{CoreResult, Document, Folder, NoteCore, Notebook, SearchHit, CoreStats, Task, TaskList};
 use crate::TaskPriority;
 
-/// 一次调用的主体身份：系统身份，或一张验过的票。
-#[derive(Debug, Clone)]
-pub struct AuthContext {
-    subject: Subject,
-    /// `None` = 本地系统身份（全权）。`Some(_)` = 带票，能力受票约束。
-    ticket: Option<VerifiedTicket>,
-    /// system 身份写入新记录时的归属主体（D054）。
-    ///
-    /// 与 `subject.id` 分开：`subject_id()` 回答「谁在调用」（审计用，`local()` 是 `"local"`），
-    /// 这个回答「这条数据归谁」。合成一个字段会让本地写的记录归属成 `local`，
-    /// 而票里的主体是 `u-1` —— 桌面端建的笔记在带票 CLI 里就消失了。
-    local_owner: String,
-}
-
-impl AuthContext {
-    /// 本地宿主的全权身份。**不需要票**，见模块文档。
-    ///
-    /// 名字刻意不叫 `admin` / `root`：它表达的是「这个进程就是数据平面的宿主」，
-    /// 不是「这个人有管理员角色」——后者属于控制平面，数据平面不认识角色。
-    pub fn system(id: impl Into<String>) -> Self {
-        Self {
-            subject: Subject::system(id),
-            ticket: None,
-            local_owner: DEFAULT_LOCAL_OWNER.to_string(),
-        }
-    }
-
-    /// `system("local")` 的简写。桌面端与 CLI 用它。
-    pub fn local() -> Self {
-        Self::system("local")
-    }
-
-    /// 本地宿主，但把写入归属改成本机某个主体（D054）。
-    ///
-    /// 默认已经是 `u-1`；只有「一台机器上要区分多个本地主体」时才需要它 ——
-    /// 而那种情形正是 D017 的推翻条件，届时本地全权也要一起改。
-    pub fn local_as(owner: impl Into<String>) -> Self {
-        let mut ctx = Self::local();
-        ctx.local_owner = owner.into();
-        ctx
-    }
-
-    /// 兼容旧调用点。语义等同 [`AuthContext::system`]：**不做任何校验**，
-    /// 也**不产生**任何票。要票请走 [`AuthContext::from_ticket`]。
-    pub fn new(subject_id: impl Into<String>) -> Self {
-        Self::system(subject_id)
-    }
-
-    /// 带票身份。撤销检查就在这一句里，所以「每命令一次」是类型逼出来的，
-    /// 不是靠宿主自觉 —— 只要造 ctx 就得查。
-    pub fn from_ticket(
-        ticket: VerifiedTicket,
-        revocations: &dyn RevocationList,
-    ) -> Result<Self, Denied> {
-        match revocations.is_revoked(ticket.nonce()) {
-            Ok(false) => Ok(Self {
-                subject: ticket.subject().clone(),
-                ticket: Some(ticket),
-                local_owner: DEFAULT_LOCAL_OWNER.to_string(),
-            }),
-            Ok(true) => Err(Denied::new(DenyReason::Revoked)),
-            // fail-closed：查不到撤销状态就当没票。05 要素三：「默认拒绝，无例外」。
-            Err(detail) => Err(Denied::new(DenyReason::Unavailable { detail })),
-        }
-    }
-
-    pub fn subject_id(&self) -> &str {
-        &self.subject.id
-    }
-
-    /// 新记录归属谁（D054）。
-    ///
-    /// `on_behalf_of` 优先 —— 这一条是实测撞出来的：agent 的票 `subject.id` 是 `agent-1`，
-    /// 而它操作的是**那个人**的数据。若按 `subject.id` 归属，代表用户干活的 agent
-    /// 写出来的记录归 agent 自己，用户在所有宿主里都看不到它。
-    ///
-    /// 取 `on_behalf_of.unwrap_or(subject.id)`：代表谁就归谁；不代表别人时归自己
-    /// （agent 独占的数据合法，只是少见）。
-    pub fn owner(&self) -> &str {
-        match &self.ticket {
-            Some(t) => {
-                let s = t.subject();
-                s.on_behalf_of.as_deref().unwrap_or(&s.id)
-            }
-            None => &self.local_owner,
-        }
-    }
-
-    /// 读过滤用的归属。`None` = 不过滤（system 全权，D017 不变）。
-    ///
-    /// 为什么 system 不过滤：D017 的产品语义就是「本地宿主全权」。若把 system 也按归属收窄，
-    /// 桌面端只看得到自己写的那一份，而本地库本来就只有一个人的数据 —— 那是把
-    /// 「隔离」做成了「自我阉割」。带票身份才需要隔离，因为那才是跨进程的别人。
-    pub fn owner_filter(&self) -> Option<&str> {
-        if self.is_system() { None } else { Some(self.owner()) }
-    }
-
-    pub fn subject(&self) -> &Subject {
-        &self.subject
-    }
-
-    /// `Some` 表示这是带票身份。审计与测试用。
-    pub fn ticket(&self) -> Option<&VerifiedTicket> {
-        self.ticket.as_ref()
-    }
-
-    pub fn is_system(&self) -> bool {
-        self.ticket.is_none()
-    }
-
-    /// 这张身份覆盖不覆盖 `resource:action`。系统身份恒 Ok。
-    pub fn allows(&self, resource: Resource, action: Action) -> Result<(), Denied> {
-        match &self.ticket {
-            None => Ok(()),
-            Some(t) => t.allows(resource, action),
-        }
-    }
-
-    /// 本次调用声称代表 `acting_id`。CLI 的 `--as` / MCP 的 `LANDCNOTE_ACT_AS` 落到这里。
-    ///
-    /// 不带票（系统身份）一律拒：`--as` 的语义是「代别人操作」，系统身份没有「别人」
-    /// 可代。CLI 层在参数校验时就拒了（exit 3 而不是 2），这里的拒是深层兜底 ——
-    /// 将来别的宿主接进来时，别指望「系统身份可以随便声明名字」。
-    pub fn assert_acting_as(&self, acting_id: &str) -> Result<(), Denied> {
-        let Some(t) = &self.ticket else {
-            return Err(Denied::new(DenyReason::SubjectMismatch));
-        };
-        t.assert_subject(acting_id)
-    }
-
-    /// 各资源的读边界。系统身份 = 全 `None`（[`ReadBounds::default`]）。
-    pub fn read_bounds(&self, now_millis: i64) -> ReadBounds {
-        match &self.ticket {
-            None => ReadBounds::default(),
-            Some(t) => t.read_bounds(now_millis),
-        }
-    }
-}
+/// 一次调用的主体身份 —— **实现在 `LandcClientFrame/rust/kit-ticket/auth.rs`，这里只转发**（D064）。
+///
+/// 迁移前这 190 行与 `ReadView` / `WriteView` 混在同一个文件里，看起来像业务的一部分。
+/// 它不是：`subject_id()`（谁在调）、`owner()`（数据归谁）、`read_bounds()`（能看多大）
+/// 这三件事三个应用必须一致，所以它在共享库里。
+///
+/// 留下的仍是业务：`ReadView` / `WriteView` / `mine()` / `within()` —— 那些是
+/// 「笔记这类实体怎么按范围过滤」，kit 不认识任何实体。
+pub use kit_ticket::AuthContext;
 
 /// 只读带票视图。借 `&NoteCore`，与 `NoteApp::with` 的闭包参数同型。
 ///
@@ -220,7 +87,9 @@ impl ReadView<'_> {
     /// 系统身份下全部是 [`ReadScope::All`]，下面每个方法都走零成本路径，
     /// 结果与不加票逐字节相同。
     pub fn bounds(&self) -> ReadBounds {
-        self.ctx.read_bounds(crate::now_ms())
+        // 资源表由本应用声明（`ticket::res::all()`）；kit 按名字算范围，
+        // 表外的资源是 `Denied` —— 少写一个名字的表现是「那条通道全空」，不会静默漏权。
+        self.ctx.read_bounds(&res::all(), crate::now_ms())
     }
 
     /// 归属过滤（D054）。system 身份下原样返回，带票时只留自己的。
@@ -246,17 +115,17 @@ impl ReadView<'_> {
 
     pub fn notebooks(&self) -> Vec<Notebook> {
         let items = self.mine(self.core.notebooks(), |n| &n.owner_id);
-        within(items, self.bounds().notebooks, |n| n.created_at)
+        within(items, self.bounds().scope(res::notebook()), |n| n.created_at)
     }
 
     pub fn notebook(&self, id: &str) -> Option<Notebook> {
         let item = self.mine_one(self.core.notebook(id), |n| &n.owner_id);
-        within_one(item, self.bounds().notebooks, |n| n.created_at)
+        within_one(item, self.bounds().scope(res::notebook()), |n| n.created_at)
     }
 
     pub fn child_folders(&self, notebook_id: &str, parent_id: Option<String>) -> Vec<Folder> {
         let items = self.mine(self.core.child_folders(notebook_id, parent_id), |f| &f.owner_id);
-        within(items, self.bounds().folders, |f| f.created_at)
+        within(items, self.bounds().scope(res::folder()), |f| f.created_at)
     }
 
     /// **不参与约束求值**：返回值只是个层数，不含任何记录内容。
@@ -267,12 +136,12 @@ impl ReadView<'_> {
 
     pub fn document(&self, id: &str) -> Option<Document> {
         let item = self.mine_one(self.core.document(id), |d| &d.owner_id);
-        within_one(item, self.bounds().documents, |d| d.created_at)
+        within_one(item, self.bounds().scope(res::note()), |d| d.created_at)
     }
 
     pub fn documents_in_folder(&self, notebook_id: &str, folder_id: Option<String>) -> Vec<Document> {
         let items = self.mine(self.core.documents_in_folder(notebook_id, folder_id), |d| &d.owner_id);
-        within(items, self.bounds().documents, |d| d.created_at)
+        within(items, self.bounds().scope(res::note()), |d| d.created_at)
     }
 
     /// 一本笔记本里的全部文档，不分文件夹层级。导出用。
@@ -282,32 +151,32 @@ impl ReadView<'_> {
     /// 过滤口径与其它读方法一致 —— 只按 `documents` 的 `created_at` 判。
     pub fn documents_in_notebook(&self, notebook_id: &str) -> Vec<Document> {
         let items = self.mine(self.core.documents_in_notebook(notebook_id), |d| &d.owner_id);
-        within(items, self.bounds().documents, |d| d.created_at)
+        within(items, self.bounds().scope(res::note()), |d| d.created_at)
     }
 
     pub fn favorites(&self) -> Vec<Document> {
         let items = self.mine(self.core.favorites(), |d| &d.owner_id);
-        within(items, self.bounds().documents, |d| d.created_at)
+        within(items, self.bounds().scope(res::note()), |d| d.created_at)
     }
 
     pub fn recent_documents(&self, limit: u32) -> Vec<Document> {
         let items = self.mine(self.core.recent_documents(limit), |d| &d.owner_id);
-        within(items, self.bounds().documents, |d| d.created_at)
+        within(items, self.bounds().scope(res::note()), |d| d.created_at)
     }
 
     pub fn task_lists(&self) -> Vec<TaskList> {
         let items = self.mine(self.core.task_lists(), |l| &l.owner_id);
-        within(items, self.bounds().task_lists, |l| l.created_at)
+        within(items, self.bounds().scope(res::task_list()), |l| l.created_at)
     }
 
     pub fn task_list(&self, id: &str) -> Option<TaskList> {
         let item = self.mine_one(self.core.task_list(id), |l| &l.owner_id);
-        within_one(item, self.bounds().task_lists, |l| l.created_at)
+        within_one(item, self.bounds().scope(res::task_list()), |l| l.created_at)
     }
 
     pub fn tasks(&self, list_id: Option<String>, parent_id: Option<String>) -> Vec<Task> {
         let items = self.mine(self.core.tasks(list_id, parent_id), |t| &t.owner_id);
-        within(items, self.bounds().tasks, |t| t.created_at)
+        within(items, self.bounds().scope(res::task()), |t| t.created_at)
     }
 
     /// 搜索结果里的 `SearchHit` **不含 `created_at`**，所以在视图层无从判断 ——

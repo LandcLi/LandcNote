@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// 读 `LANDCNOTE_TRACE` 生成的追踪日志，回答一个问题：**哪一次落盘把别人的记录弄没了**。
+// 读 `LANDCKIT_TRACE` 生成的追踪日志，回答一个问题：**哪一次落盘把别人的记录弄没了**。
 //
 // 为什么需要它：并发丢记录**无法从事后状态反推** —— 事后只能看到少了几条，
-// 看不到是谁在哪一步少的。核心层在 `LANDCNOTE_TRACE=<文件>` 时会把
+// 看不到是谁在哪一步少的。核心层在 `LANDCKIT_TRACE=<文件>` 时会把
 //   加载走了哪条分支（main / backup-recopy / bootstrap）
 //   每次落盘看到的磁盘条数、写出的条数、基准条数
 // 追加进那个文件，本脚本按落盘顺序读回来做两件事。
@@ -23,7 +23,7 @@
 // 合并也会出现这个字段，但并发加记录的场景里不该有 —— 出现就是缺陷。
 //
 // 用法：
-//   LANDCNOTE_TRACE=/path/trace.log N=60 ROUNDS=3 bash tooling/concurrency-drill.sh
+//   LANDCKIT_TRACE=/path/trace.log N=60 ROUNDS=3 bash tooling/concurrency-drill.sh
 //   node tooling/trace-report.mjs /path/trace.log
 // 退出码：0 = 没有回归，1 = 有回归（可直接当门禁用）。
 

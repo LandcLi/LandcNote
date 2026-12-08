@@ -72,7 +72,7 @@ fn field_level_merge_keeps_both_sides() {
     // 磁盘只改标题
     let disk = store_with(vec![doc("d1", "磁盘新标题", "旧正文", 150)]);
 
-    let (merged, report) =
+    let (merged, report): (NoteStore, crate::merge::MergeReport) =
         crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
@@ -89,7 +89,7 @@ fn conflicting_field_takes_later_updated_at() {
     let local = store_with(vec![doc("d1", "本地改的", "正文", 200)]);
     let disk = store_with(vec![doc("d1", "磁盘改的", "正文", 300)]);
 
-    let (merged, report) =
+    let (merged, report): (NoteStore, crate::merge::MergeReport) =
         crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
@@ -111,7 +111,7 @@ fn local_wins_when_local_is_newer() {
     let local = store_with(vec![doc("d1", "本地改的", "正文", 900)]);
     let disk = store_with(vec![doc("d1", "磁盘改的", "正文", 300)]);
 
-    let (merged, report) =
+    let (merged, report): (NoteStore, crate::merge::MergeReport) =
         crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
@@ -132,7 +132,7 @@ fn remote_delete_wins_over_local_edit() {
     // 磁盘把 d1 删了
     let disk = store_with(vec![doc("d2", "留着", "", 100)]);
 
-    let (merged, report) =
+    let (merged, report): (NoteStore, crate::merge::MergeReport) =
         crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
@@ -152,7 +152,7 @@ fn local_delete_wins_over_remote_edit() {
     let local = store_with(vec![]);
     let disk = store_with(vec![doc("d1", "磁盘改了", "正文", 200)]);
 
-    let (merged, report) =
+    let (merged, report): (NoteStore, crate::merge::MergeReport) =
         crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 
@@ -168,7 +168,7 @@ fn both_sides_additions_survive() {
     let local = store_with(vec![doc("l1", "本地加的", "", 200)]);
     let disk = store_with(vec![doc("r1", "磁盘加的", "", 200)]);
 
-    let (merged, report) =
+    let (merged, report): (NoteStore, crate::merge::MergeReport) =
         crate::merge::merge_stores(&as_value(&base), &as_value(&local), &as_value(&disk))
             .unwrap();
 

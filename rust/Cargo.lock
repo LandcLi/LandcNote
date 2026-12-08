@@ -170,6 +170,9 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "ed25519-dalek",
+ "kit-err",
+ "kit-store",
+ "kit-ticket",
  "serde",
  "serde_json",
 ]
@@ -509,6 +512,32 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kit-err"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "kit-store"
+version = "0.1.0"
+dependencies = [
+ "kit-err",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kit-ticket"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
