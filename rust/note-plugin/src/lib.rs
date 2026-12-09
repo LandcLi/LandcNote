@@ -328,14 +328,28 @@ mod tests {
         // 但用户看到的是「这个插件在 agent 里什么都干不了」，而原因写在
         // manifest 的另一个字段里，没人会先想到去那儿看。
         let requires = m["requires"].as_object().expect("manifest.requires 必须是对象");
-        for name in &checked {
+        // **逐条钉死，不是「含冒号就行」。**
+        // 只验格式的话，把 `note.add` 写成 `note:read` 也照样绿 —— 而那样一张
+        // 只读票就能写笔记，且没有任何测试会红（宿主按声明办事，它没错）。
+        //
+        // 资源名要对齐 `note-cli` 的 `requirements()`：任务写的是 **task**，
+        // 不是 note。写成 `note:write` 的话，一张「note:read + task:write」的票
+        // 会被插件拒（而 CLI 允许同样的操作）—— 两份表对同一件事给出两个答案。
+        for (name, want) in [
+            ("note.count", "note:read"),
+            ("note.list", "note:read"),
+            ("note.tasks", "task:read"),
+            ("note.search", "note:read"),
+            ("note.add", "note:write"),
+            ("note.task.add", "task:write"),
+        ] {
             let spec = requires
                 .get(name)
                 .and_then(|v| v.as_str())
                 .unwrap_or_else(|| panic!("manifest.requires 少了 {name} 的票要求"));
-            assert!(
-                spec.contains(':'),
-                "requires[{name}] 必须形如 资源:动作（收到 {spec:?}）"
+            assert_eq!(
+                spec, want,
+                "requires[{name}] 应当是 {want}（读写分界写错 = 只读票能写，或只读方法被拒）"
             );
         }
         // 反向：requires 里不许有已经不用的方法（导出删了、票要求还留着，
