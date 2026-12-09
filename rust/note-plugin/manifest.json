@@ -17,6 +17,14 @@
   "permissions": {
     "ui": ["panel"]
   },
+  "requires": {
+    "note.count": "note:read",
+    "note.list": "note:read",
+    "note.tasks": "note:read",
+    "note.search": "note:read",
+    "note.add": "note:write",
+    "note.task.add": "note:write"
+  },
   "panels": [
     {
       "id": "notes",

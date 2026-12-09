@@ -323,7 +323,34 @@ mod tests {
         let bogus = invoke("note.__not_a_method__", "null");
         assert_eq!(bogus["error"]["code"], "NO_METHOD", "未知方法必须回 NO_METHOD：{bogus}");
 
-        println!("manifest 声明的 {} 个方法都在：{checked:?}", checked.len());
+        // 每个导出方法都要有票要求（`requires`）。缺一条的后果不是「报错」，
+        // 而是「带票的调用方一律 TICKET_UNMAPPED」—— 那是 fail-closed，安全，
+        // 但用户看到的是「这个插件在 agent 里什么都干不了」，而原因写在
+        // manifest 的另一个字段里，没人会先想到去那儿看。
+        let requires = m["requires"].as_object().expect("manifest.requires 必须是对象");
+        for name in &checked {
+            let spec = requires
+                .get(name)
+                .and_then(|v| v.as_str())
+                .unwrap_or_else(|| panic!("manifest.requires 少了 {name} 的票要求"));
+            assert!(
+                spec.contains(':'),
+                "requires[{name}] 必须形如 资源:动作（收到 {spec:?}）"
+            );
+        }
+        // 反向：requires 里不许有已经不用的方法（导出删了、票要求还留着，
+        // 那张表就会慢慢变成一份没人对照的清单）。
+        for key in requires.keys() {
+            assert!(
+                checked.iter().any(|n| n == key),
+                "manifest.requires 里有 {key}，但 exports 里没有它"
+            );
+        }
+
+        println!(
+            "manifest 声明的 {} 个方法都在，票要求齐：{checked:?}",
+            checked.len()
+        );
         plugin_dispose();
     }
 
