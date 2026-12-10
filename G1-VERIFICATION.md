@@ -95,22 +95,48 @@ APK 装上、冷启动后：Rust 动态库加载成功 → flutter_rust_bridge �
 
 ### 5.1 取代码
 
+**两个仓，必须并排。** `rust/core-note` 用 `path = "../../../LandcClientFrame/rust/kit-*"`
+吃兄弟仓，只 clone 一个仓连 `cargo metadata` 都过不去：
+
+```
+error: failed to load manifest for workspace member `...\LandcNote\rust\core-note`
+Caused by: failed to load manifest for dependency `kit-err`
+Caused by: failed to read `...\LandcClientFrame\rust\kit-err\Cargo.toml`
+Caused by: 系统找不到指定的路径。 (os error 3)
+```
+
+**看到这段就说明是漏了第二个 clone，不是代码坏了。**
+
 ```bash
 git clone git@github.com:LandcLi/LandcNote.git
+git clone git@github.com:LandcLi/LandcClientFrame.git    # 目录名必须正好是这个，别改名
 cd LandcNote
 git checkout feat/rust-core
 git rev-parse HEAD          # ★ 记下这个 SHA，后面所有证据都要带上它
 ```
 
+两个仓都是**公开**的（匿名 `https://github.com/LandcLi/<仓>` 返回 200），所以没有配 SSH key
+就用 https 地址 clone，两个都能直接拿到；有 key 就用上面的 SSH 写法。
+
 ### 5.2 先确认 core 自身是好的（30 秒）
 
 ```bash
 cd rust
-cargo test --workspace --locked      # 期望 62 项全绿（core-note 53 + FFI 7 + CLI 1 + doctest 1）
+cargo test --workspace --locked
 cd ..
 ```
 
-这一步失败说明环境或代码有问题，**不要继续往下做**，直接按第 8 节报告。
+**判据是 `0 failed`，不是总条数。** 总条数随提交增长，看到比下面这个数大是**正常**的，别当成「不符」：
+
+> 2026-12-10 在 `feat/rust-core` 的 `c7090bf` 上实测 **186 passed / 0 failed**（16 个套件）：
+> core-note 140（单测 74 + constraints 8 + go_ticket 8 + owner 8 + persist_generic 6 +
+> public_api 3 + ticket 33）、note-mcp 17、note-plugin 11、note-cli 10、note-ffi 7、doctest 1。
+>
+> （此前这里写「62 项（core-note 53 + FFI 7 + CLI 1 + doctest 1）」—— 那个数早就过期了，
+> 而且漏了 mcp/plugin 两个套件。**别再把会变的数字写成判据**。）
+
+这一步出现任何 `failed`（不是条数不符）才是环境或代码的问题，**不要继续往下做**，
+直接按第 8 节报告。
 
 ### 5.3 构建 APK
 
@@ -445,7 +471,8 @@ git push -u origin test/g1-device
 
 ## 11. 甲方这边已确认的事实（你不用重复验证）
 
-- Rust 测试：**62 项全绿**（`cargo test --workspace`），含并发合并 11 项、边界输入 12 项
+- Rust 测试：**全绿、0 failed**（`cargo test --workspace --locked`；2026-12-10 实测 186 项，
+  06 月那次记的是 62 项 —— **条数会涨，别拿数字对**，只要没有 `failed` 就行）
 - 桌面端（Tauri）：已完成真实点击点验，8 项操作逐一核对，含「第 4 层被拒并显示 core 原文」「取消子任务完成 → 父任务被拉回」
 - APK：曾出过 128 MB fat 包，`lib/arm64-v8a` 与 `lib/x86_64` 各自都带 `libnote_ffi.so`，无 `armeabi-v7a`
 - `flutter analyze --no-fatal-infos`：0 error
@@ -459,7 +486,8 @@ git push -u origin test/g1-device
 ```
 [ ] 仓库在本地盘，路径不含中文/空格
 [ ] git rev-parse HEAD 已记录到 result.yaml 的 commit
-[ ] cargo test --workspace --locked 62 项全绿
+[ ] cargo test --workspace --locked 0 failed（条数会涨，见 5.2）
+[ ] 两个仓都在：LandcNote 与并排的 LandcClientFrame（见 5.1）
 [ ] flutter build apk --debug 成功
 [ ] unzip -l 校验：arm64-v8a / x86_64 都有 libnote_ffi.so，无 armeabi-v7a
 [ ] adb devices 能看到真机，且 ro.kernel.qemu 为空/0
