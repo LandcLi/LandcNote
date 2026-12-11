@@ -395,32 +395,42 @@ fi
 # 目的：arm64 与 x86_64 各自都必须带 Rust 库；armeabi-v7a 必须不出现
 # （cargokit 把 libnote_ffi.so 直接写进 jniLibs，flutter 的 --target-platform 管不到它）。
 #
-# 只认 tooling/build-apk.sh 的产物，**不回退到 dist/ 里的历史归档包**：
-# 那些包是旧构建流程留下的，不含后续修复，拿它校验会得出「ABI 全对」的假绿，
-# 而实际被测的代码早就换了（2026-11-28 的真实教训：dist/ 里躺着一个 11-25 的包）。
-# 这段历史上有过一个假绿灯（2026-11-28 R06 反馈）：分流模式下改 rust/ 不会置
-# RUN_APK，整块静默跳过，屏幕上却是「全部通过」，于是可以据此写下「ABI 已验」。
-# 现在三种情形都表态，一条都不许无声：
-#   a) 分流要求出包（改了 android/pubspec）→ 没产物就是 GAP，exit 2
-#   b) 分流没要求，但 build/ 里有包 → 顺手验（几秒钟，白拿一份真实证据）
-#   c) 两者都不成立 → SKIP，明确写「这次没有 ABI 结论」
-APK="$REPO_ROOT/build/app/outputs/flutter-apk/app-debug.apk"
+# 取**最新**的包，不认它在哪个目录，认它比不比其他 src 新：
+# 旧规则是「只认 build/ 输出，不回退 dist/」，理由是 dist/ 里躺过一个 11-25 的旧包，
+# 拿它校验会得出「ABI 全对」的假绿（2026-11-28 教训）。但 12-11 换了出包流程之后，
+# 这条规则反过来制造了同一类假绿：`tooling/build-android.sh` 在**本地副本**里构建
+# （Gradle 在 UNC 路径上会失败），结束时还清掉 build/，于是仓库里的 build/ 永远停在
+# 上一次旧流程的产物上（实测停在 12-05），而它照样被当成「本次产物」给了 PASS。
+# 所以判据换成「比所有参与构建的 src 都新」—— 旧包不管放在哪个目录都不能拿来下结论。
+pick_newest_apk() {
+  local best="" best_t=0 f t
+  for f in "$REPO_ROOT/build/app/outputs/flutter-apk/app-debug.apk" "$REPO_ROOT"/dist/*.apk; do
+    [ -f "$f" ] || continue
+    t=$(stat -c %Y "$f" 2>/dev/null || echo 0)
+    if [ "$t" -gt "$best_t" ]; then
+      best="$f"
+      best_t="$t"
+    fi
+  done
+  printf '%s' "$best"
+}
+APK="$(pick_newest_apk)"
 DO_APK=0
 APK_WHY=""
 if [ "$RUN_APK" -eq 1 ]; then
   DO_APK=1
   APK_WHY="改动涉及打包路径"
-elif [ -f "$APK" ]; then
+elif [ -n "$APK" ]; then
   DO_APK=1
-  APK_WHY="改动不涉及打包，但 build/ 里有产物，顺手验"
+  APK_WHY="改动不涉及打包，但盘上有产物，顺手验"
 fi
 
 if [ "$DO_APK" -eq 1 ]; then
-heading "APK ABI 校验（$APK_WHY；只认 build 输出）"
-if [ ! -f "$APK" ]; then
-  echo "    build/app/outputs/flutter-apk/app-debug.apk 不存在"
-  echo "    先跑：bash tooling/build-apk.sh（本机 dl.google.com 不通时只能换机器出包）"
-  GAP+=("APK ABI 校验（改了打包路径但没有 build 产物）")
+heading "APK ABI 校验（$APK_WHY；取最新产物，见本节注释）"
+if [ -z "$APK" ]; then
+  echo "    build/ 与 dist/ 里都没有 .apk"
+  echo "    先跑：bash tooling/build-android.sh debug"
+  GAP+=("APK ABI 校验（改了打包路径但没有产物）")
 else
   REL="${APK#"$REPO_ROOT"/}"
   SIZE="$(stat -c %s "$APK" 2>/dev/null || echo '?')"
@@ -431,46 +441,54 @@ else
   echo "    构建：$MTIME"
   echo "    sha256：$SHA"
 
-  # 产物是否早于源码：只提示，不判失败。
+  # 产物必须比所有参与构建的 src 新，否则它不是「这次代码的包」，任何结论都不成立。
   # 只看真正参与 APK 构建的 src（tests/ 改一百遍也不影响包内容）。
-  # 判据是 mtime 而非内容，所以「改了又改回来」也会命中 —— 要下结论得看
-  # `git diff`，别只看这里列出的文件名。
+  # 判据是 mtime 而非内容，所以「改了又改回来」也会命中 —— 那种情况重新出一次包即可。
   NEWER="$(
     find "$REPO_ROOT/lib" -name '*.dart' -newer "$APK" 2>/dev/null
     find "$REPO_ROOT/rust" -path '*/src/*' -name '*.rs' -newer "$APK" 2>/dev/null
   )"
   NEWER="$(printf '%s\n' "$NEWER" | grep -v '^$' | head -5)"
   if [ -n "$NEWER" ]; then
-    echo "    注意：以下 src 文件的 mtime 比这个包新（不代表内容变过），请用 git diff 确认 ——"
+    echo "    ✗ 这个包早于以下 src，不是当前代码的产物："
     printf '%s\n' "$NEWER" | sed 's/^/      /'
-    NOTES+=("APK 早于部分 src 的 mtime；若要用它下结论，先 git diff 确认内容是否真变了")
-  fi
-
-  LIBS="$(unzip -l "$APK" 2>/dev/null | awk '/lib\/.*\.so$/ {print $4}')"
-  BAD=""
-  case "$LIBS" in
-    *armeabi-v7a*) BAD="出现了 armeabi-v7a（该 ABI 没有 Rust 库，装上会崩）" ;;
-  esac
-  for abi in arm64-v8a x86_64; do
-    case "$LIBS" in
-      *"lib/$abi/libnote_ffi.so"*) ;;
-      *) BAD="${BAD:+$BAD；}缺少 lib/$abi/libnote_ffi.so" ;;
-    esac
-  done
-  if [ -z "$BAD" ]; then
-    echo "    arm64-v8a / x86_64 均带 libnote_ffi.so，无 armeabi-v7a ✓"
-    PASS+=("APK ABI 校验")
+    echo "      → 重跑 bash tooling/build-android.sh debug 再下结论"
+    GAP+=("APK ABI 校验（盘上的包早于当前 src，结论不成立）")
   else
-    echo "    ✗ $BAD"
-    FAIL+=("APK ABI 校验")
+    # ABI 期望不是写死的清单，而是「包里有的每个 ABI 都必须带 Rust 库」：
+    # 出包允许裁到单 ABI（tooling/build-android.sh --abi），写死 arm64+x86_64 会把
+    # 一个正确的单 ABI 包判成失败；而「有引擎没 Rust 库」的半残目录才是真问题。
+    LIBS="$(unzip -l "$APK" 2>/dev/null | awk '/lib\/.*\.so$/ {print $4}')"
+    ABIS="$(printf '%s\n' "$LIBS" | cut -d/ -f2 | sort -u | grep -v '^$')"
+    BAD=""
+    for abi in $ABIS; do
+      case "$LIBS" in
+        *"lib/$abi/libnote_ffi.so"*) ;;
+        *) BAD="${BAD:+$BAD；}lib/$abi 有引擎但缺 libnote_ffi.so" ;;
+      esac
+    done
+    case "$LIBS" in
+      *armeabi-v7a*) BAD="${BAD:+$BAD；}出现了 armeabi-v7a（该 ABI 没有 Rust 库，装上会崩）" ;;
+    esac
+    if [ -z "$ABIS" ]; then
+      BAD="包里一个 .so 都没有"
+    fi
+    echo "    包内 ABI：$(printf '%s' "$ABIS" | tr '\n' ' ')"
+    if [ -z "$BAD" ]; then
+      echo "    每个 ABI 都带 libnote_ffi.so，无 armeabi-v7a ✓"
+      PASS+=("APK ABI 校验")
+    else
+      echo "    ✗ $BAD"
+      FAIL+=("APK ABI 校验")
+    fi
   fi
 fi
 
 else
   heading "APK ABI 校验（本次未跑）"
-  echo "    build/app/outputs/flutter-apk/app-debug.apk 不存在（dist/ 里的历史归档不算数）"
+  echo "    build/ 与 dist/ 里都没有 .apk"
   echo "    → 这次没有「ABI 对不对」的结论，别把本轮当成 ABI 已验"
-  SKIP+=("APK ABI 校验（没有 build 产物，且改动不涉及打包）")
+  SKIP+=("APK ABI 校验（没有产物，且改动不涉及打包）")
 fi
 
 # L3（真机层）本脚本跑不了。分流判定它该跑时，必须记成「未覆盖」并指明去哪跑，
