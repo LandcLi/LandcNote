@@ -110,7 +110,18 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
 fi
 
 mkdir -p "$DEST_POSIX"
-echo "==> 增量同步（首次约 2 GB / 十几分钟，之后只传变化）"
+FREE_GB=$(df -Pk "$DEST_POSIX" 2>/dev/null | awk 'NR==2{print int($4/1024/1024)}' || true)
+# 阈值可用 LANDCNOTE_RUSTUP_MIN_FREE_GB 覆盖 —— 存在的理由很实际：正常盘都 >6 GB，
+# 这条分支在本机永远走不到，等于没跑过。用它把分支真的执行一次再交。
+MIN_FREE_GB="${LANDCNOTE_RUSTUP_MIN_FREE_GB:-6}"
+if [ -n "${FREE_GB:-}" ] && [ "$FREE_GB" -lt "$MIN_FREE_GB" ]; then
+  echo "!! 目标盘只剩 ${FREE_GB} GB，镜像要 3.7 GB，留 ${MIN_FREE_GB} GB 余量再同步" >&2
+  echo "   （半截的镜像比没有更坏：校验能过，构建时缺某个 rlib 才报错）" >&2
+  exit 1
+fi
+# 实测（2026-12-11，SMB 到 C:）：3.641 GB / 1 小时 47 分 / 约 708 KB/s。第一次要有耐心，
+# 之后 /E 增量只传 rustup update 变过的那部分（几分钟）。
+echo "==> 增量同步（首次实测 3.64 GB / 约 1 小时 47 分，之后只传变化）"
 set +e
 MSYS_NO_PATHCONV=1 robocopy "$(cygpath -w "$SRC")" "$(cygpath -w "$DEST_POSIX")" \
   /E /XD "toolchains\\stable-x86_64-pc-windows-msvc" \
