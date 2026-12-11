@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:landc_note/core/data/services/reminder_service.dart';
 import 'package:landc_note/core/data/services/sync_service.dart';
 import 'package:landc_note/core/di/injection.dart';
 
@@ -11,14 +12,48 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   SyncConfig? _syncConfig;
-  bool _isSyncing = false;
-  DateTime? _lastSync;
+
+  ReminderPrecision? _reminderPrecision;
+  String? _reminderError;
+  int? _pendingReminders;
 
   @override
   void initState() {
     super.initState();
     _syncConfig = locator.syncService.config;
-    _lastSync = locator.syncService.lastSync;
+    _loadReminderState();
+  }
+
+  /// 读提醒的真实状态。
+  ///
+  /// 必须 await 一次 `init()`：主流程里那个是**不 await** 发的（不挡首帧），
+  /// 所以设置页有可能比它先到，直接读会拿到「不支持」这个初始值 —— 那会让用户
+  /// 以为提醒坏了。`init()` 幂等且并发安全，等它落地再读。
+  Future<void> _loadReminderState() async {
+    final service = locator.reminderService;
+    await service.init();
+    final pending = await service.getPendingReminders();
+    if (!mounted) return;
+    setState(() {
+      _reminderPrecision = service.precision;
+      _reminderError = service.lastError;
+      _pendingReminders = pending.length;
+    });
+  }
+
+  String _reminderStatusText() {
+    if (_reminderError != null) return '未生效：$_reminderError';
+    final count = _pendingReminders ?? 0;
+    switch (_reminderPrecision) {
+      case null:
+        return '检查中…';
+      case ReminderPrecision.unsupported:
+        return '此平台不支持系统提醒';
+      case ReminderPrecision.exact:
+        return '精确提醒已启用 · $count 条待触发';
+      case ReminderPrecision.inexact:
+        return '已启用，但系统只允许近似时间（可能晚几分钟） · $count 条';
+    }
   }
 
   @override
@@ -29,31 +64,45 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       body: ListView(
         children: [
-          _buildSectionHeader('同步设置'),
+          _buildSectionHeader('任务提醒'),
+          ListTile(
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('提醒状态'),
+            subtitle: Text(_reminderStatusText()),
+            trailing: _reminderPrecision == ReminderPrecision.inexact
+                ? TextButton(
+                    onPressed: _requestExactAlarms,
+                    child: const Text('申请精确'),
+                  )
+                : null,
+            onTap: _loadReminderState,
+          ),
+          const Divider(),
+          _buildSectionHeader('同步设置（功能未实现）'),
           ListTile(
             leading: const Icon(Icons.cloud_outlined),
             title: const Text('云同步配置'),
             subtitle: Text(_syncConfig?.isEnabled == true
                 ? '${_syncConfig!.endpoint}/${_syncConfig!.bucket}'
-                : '未配置'),
+                : '未配置（配置不会被保存，功能也未实现）'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _showSyncConfigDialog(),
           ),
-          ListTile(
-            leading: const Icon(Icons.sync),
-            title: const Text('立即同步'),
-            subtitle: _lastSync != null
-                ? Text('上次同步: ${_formatDateTime(_lastSync!)}')
-                : const Text('从未同步'),
-            enabled: _syncConfig?.isEnabled == true,
-            onTap: _isSyncing ? null : _sync,
+          const ListTile(
+            leading: Icon(Icons.sync),
+            title: Text('立即同步'),
+            // 这里是刻意禁用的：`SyncService.sync()` 目前只是等 1 秒然后写一个
+            // 「上次同步时间」，界面上却弹「同步完成」。那比没有这个按钮更坏 ——
+            // 用户会以为数据已经传到云端了。
+            subtitle: Text('尚未实现：数据不会上传'),
+            enabled: false,
           ),
           const Divider(),
           _buildSectionHeader('应用信息'),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('版本'),
-            subtitle: const Text('1.0.0'),
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('版本'),
+            subtitle: Text('1.0.0'),
           ),
           ListTile(
             leading: const Icon(Icons.description_outlined),
@@ -87,12 +136,6 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
       ),
     );
-  }
-
-  String _formatDateTime(DateTime dateTime) {
-    return '${dateTime.year}/${dateTime.month}/${dateTime.day} '
-        '${dateTime.hour.toString().padLeft(2, '0')}:'
-        '${dateTime.minute.toString().padLeft(2, '0')}';
   }
 
   void _showSyncConfigDialog() {
@@ -190,28 +233,16 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _sync() async {
-    setState(() => _isSyncing = true);
-
-    try {
-      await locator.syncService.sync();
-      setState(() {
-        _lastSync = locator.syncService.lastSync;
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('同步完成')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('同步失败: $e')),
-        );
-      }
-    } finally {
-      setState(() => _isSyncing = false);
-    }
+  Future<void> _requestExactAlarms() async {
+    final service = locator.reminderService;
+    await service.requestExactAlarms();
+    // 精确权限到手后，已有排期还是按近似时间排的 —— 必须重排一遍才会变精确。
+    await service.syncTasks(locator.todoService.tasks);
+    if (!mounted) return;
+    setState(() {
+      _reminderPrecision = service.precision;
+      _reminderError = service.lastError;
+    });
   }
 
   void _showAboutDialog() {

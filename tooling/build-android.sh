@@ -6,6 +6,8 @@
 #      直接构建失败，所以必须在本地盘留一份工作副本。
 #   2. 一次 debug 构建的 build/ 目录约 3.6 GB（rust_lib + app 中间产物），
 #      手工构建几次就能吃光 C 盘。这里构建完即清，只在成功时才清（失败保留现场便于排查）。
+#   3. Rust 的 RUSTUP_HOME 在 Z 盘时，note_ffi 的 cdylib 链接会失败（lld 打不开 sysroot 里的 std rlib）。
+#      构建前把 RUSTUP_HOME 切到本地镜像（tooling/sync-rustup-local.sh 维护）。
 #
 # 用法：
 #   bash tooling/build-android.sh                # debug 包（arm64-v8a）
@@ -140,6 +142,30 @@ command -v flutter >/dev/null 2>&1 || {
   exit 1
 }
 
+# ---------- Rust toolchain 也必须在本地盘 ----------
+# toolchain-env.sh 把 RUSTUP_HOME 设成 $TOOLS_WIN\rustup，也就是 Z: 盘（\\TRUENAS\landc0）。
+# 在这个位置编 note_ffi 时，链接阶段 lld 打不开 sysroot 里的 std rlib：
+#   linking with `//?/UNC/TRUENAS/.../cargo/bin/cargo-ndk` failed
+#   ld.lld: error: cannot open \\TRUENAS\landc0\...\rustlib\aarch64-linux-android\lib\libstd-*.rlib
+# 后果不对称：staticlib / rlib 不经过链接器照样产出，cargokit 真正要的 cdylib 必然失败，
+# 于是「Gradle √ Built」而 APK 里没有 libnote_ffi.so（2026-12-11 靠 check-apk-abis.sh 拦下一次）。
+#
+# 判据是「同一条 cargo ndk 命令换 RUSTUP_HOME」：
+#   Z: → 链接失败；C:\dev\rustup → Finished，产出 libnote_ffi.so（46.9 MB debug）。
+# 边界（写给下一个来查的人，别把它当完整机制）：同一台机器上，一个无依赖的最小 cdylib 探针
+# 在 Z: 盘的 rustup 下**能**链接成功，所以不是「lld 一律读不了 UNC」。这条链接线特殊在哪
+# （依赖数量 / 响应文件 / 路径长度）没有查到底。真要一句可靠的话就是上面那条对照实验。
+# 与「Flutter 必须在本地盘」现象相似，但不共享同一个已验证机制，别混为一谈。
+RUSTUP_LOCAL="${LANDCNOTE_RUSTUP:-C:/dev/rustup}"
+if [ ! -f "$RUSTUP_LOCAL/settings.toml" ]; then
+  echo "!! 找不到本地 rustup 镜像：$RUSTUP_LOCAL" >&2
+  echo "   网络盘上的 toolchain 已实测会让 note_ffi 链接失败（lld 打不开 std rlib）。" >&2
+  echo "   先执行：bash tooling/sync-rustup-local.sh" >&2
+  exit 1
+fi
+export RUSTUP_HOME="$(cygpath -w "$RUSTUP_LOCAL")"
+echo "==> RUSTUP_HOME $RUSTUP_HOME（本地镜像，见上方注释）"
+
 FREE_BEFORE=$(disk_free_gb)
 echo "==> C 盘可用 ${FREE_BEFORE} GB，工作副本 $WORK（当前 $(work_size_mb) MB）"
 
@@ -184,6 +210,41 @@ echo "    同步完成"
 # /XF 只阻止复制，不会删目标里已有的同名文件；这里顺手清掉历史残留
 rm -f "$WORK_POSIX/.flutter-plugins-dependencies" "$WORK_POSIX/.flutter-plugins"
 
+# ---------- 兄弟仓：path 依赖要求两个仓并排 ----------
+# `rust/Cargo.toml` 里的 kit-* 是 `path = "../../LandcClientFrame/rust/kit-*"`，
+# 所以 cargo 要求兄弟仓在本仓的**同级目录**。只镜像本仓时 cargo 会去
+# <父目录>/LandcClientFrame 找，找不到报
+#   failed to read `...\LandcClientFrame\rust\kit-err\Cargo.toml` (os error 3)
+# 而 Gradle 只打一段 SEVERE 就继续往下走，最终产出的 APK 里**没有 libnote_ffi.so**
+# —— 装上去启动即崩，从文件名和「√ Built app-debug.apk」完全看不出来。
+# 这个坑从 2026-12-08 迁到共享层起就存在，直到 2026-12-11 真正跑一次 Android 构建才暴露。
+SIBLING_NAME="LandcClientFrame"
+SIBLING_SRC="$REPO_ROOT/../$SIBLING_NAME"
+SIBLING_WORK_POSIX="$(dirname "$WORK_POSIX")/$SIBLING_NAME"
+
+if [ ! -d "$SIBLING_SRC" ]; then
+  echo "!! 找不到兄弟仓：$SIBLING_SRC" >&2
+  echo "   rust/ 的 kit-* 是 path 依赖（../../LandcClientFrame/rust/kit-*），两个仓必须并排。" >&2
+  exit 1
+fi
+
+echo "==> 同步兄弟仓 $SIBLING_NAME → $(cygpath -w "$SIBLING_WORK_POSIX")"
+mkdir -p "$SIBLING_WORK_POSIX"
+SXD_ARGS=()
+for d in build .dart_tool .git .idea target .gradle dist; do
+  SXD_ARGS+=("/XD" "$d")
+done
+set +e
+MSYS_NO_PATHCONV=1 robocopy "$(cygpath -w "$SIBLING_SRC")" "$(cygpath -w "$SIBLING_WORK_POSIX")" \
+  /MIR "${SXD_ARGS[@]}" /NFL /NDL /NJH /NJS /NP /R:1 /W:1 >/dev/null 2>&1
+RC=$?
+set -e
+if [ "$RC" -ge 8 ]; then
+  echo "!! 兄弟仓同步失败（robocopy 退出码 $RC）" >&2
+  exit 1
+fi
+echo "    同步完成"
+
 # 把本次要打的 ABI 写进工作副本的 gradle.properties（只影响本地副本，不入库）。
 # 仓库里的 build.gradle.kts 自带默认值 arm64-v8a,x86_64，这里覆盖成与 --abi 一致的那一份。
 GP="$WORK_POSIX/android/gradle.properties"
@@ -210,6 +271,16 @@ APK_SRC="$WORK_POSIX/build/app/outputs/flutter-apk/app-$MODE.apk"
 if [ "$BUILD_RC" -ne 0 ] || [ ! -f "$APK_SRC" ]; then
   echo "!! 构建失败（退出码 $BUILD_RC）" >&2
   echo "   中间产物保留在 $WORK（$(work_size_mb) MB），排查完用 --clean 释放" >&2
+  exit 1
+fi
+
+# ---------- 校验产物里的 native 库 ----------
+# Gradle 说「√ Built」不等于包是好的：cargokit 的 Rust 构建失败时只打 SEVERE，
+# Gradle 仍然会成功产出 APK，只是里面没有 libnote_ffi.so。那种包装上去启动即崩，
+# 而它的文件名、体积、「Built」日志都看不出问题。所以这里必须校验，不通过就不交付。
+echo "==> 校验 APK 内的 native 库"
+if ! bash "$REPO_ROOT/tooling/check-apk-abis.sh" --expect "${ABI_LIST//,/ }" "$APK_SRC"; then
+  echo "!! APK 校验不通过，不拷到 dist（中间产物保留在 $WORK）" >&2
   exit 1
 fi
 

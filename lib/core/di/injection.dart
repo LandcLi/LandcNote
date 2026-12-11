@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:path_provider/path_provider.dart';
@@ -39,11 +41,18 @@ class ServiceLocator {
 
   void _ensureInitialized() {
     _noteService ??= NoteService();
+    _reminderService ??= ReminderService();
     // TodoService 必须复用 NoteService 的 NoteApp 句柄：
     // 各开一个 NoteApp 会得到两份独立内存副本，交叉写入互相覆盖。
-    _todoService ??= TodoService(_noteService!);
+    //
+    // 任务写入后立刻对齐一次提醒排期 —— 这是提醒唯一的主干入口。放在这里而不是
+    // 每个页面里，是因为写路径分散在待办页/详情页/未来的 CLI/MCP，漏一处就是
+    // 「改了提醒时间但系统里还是旧的」，而界面上完全看不出来。
+    _todoService ??= TodoService(
+      _noteService!,
+      onTasksChanged: () => unawaited(_reminderService!.syncTasks(_todoService!.tasks)),
+    );
     _syncService ??= SyncService();
-    _reminderService ??= ReminderService();
   }
 
   /// 同步初始化（不打开资料库），仅装配服务对象。

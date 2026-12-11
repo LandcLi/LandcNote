@@ -14,9 +14,18 @@ import 'package:landc_note/src/rust/api/note.dart' as rust;
 /// 与 `NoteService` 共用同一个 `NoteApp` 句柄（经构造函数注入），
 /// 否则两个句柄各自持有一份内存副本，交叉写入会互相覆盖。
 class TodoService {
-  TodoService(this._notes);
+  TodoService(this._notes, {this.onTasksChanged});
 
   final NoteService _notes;
+
+  /// 任务写入之后的回调（新增/修改/完成/删除/删清单都算）。
+  ///
+  /// 用回调而不是直接依赖 `ReminderService`：TodoService 只管数据，单测不该因此
+  /// 启动平台通知通道。装配在 `ServiceLocator` 一处完成。
+  ///
+  /// 回调不带参数是刻意的 —— 提醒要对齐的是「全量快照 vs 系统排期」，
+  /// 传单个任务反而诱导出「只处理这一条」的实现，漏掉级联（删清单）的情况。
+  final void Function()? onTasksChanged;
 
   /// 任务最大层级，与 Rust 侧 `MAX_TASK_DEPTH` 保持一致。
   static const int maxTaskDepth = 3;
@@ -87,6 +96,8 @@ class TodoService {
     // core 会连同该清单下的所有任务（含子任务）一并删除。
     await app.deleteTaskList(id: id);
     await refresh();
+    // 清单删除是级联的：下面的任务全没了，它们的提醒也必须一起撤掉。
+    onTasksChanged?.call();
   }
 
   TaskList? getTaskList(String id) {
@@ -128,6 +139,7 @@ class TodoService {
       parentId: parentId,
     );
     await refresh();
+    onTasksChanged?.call();
     return _toTask(dto);
   }
 
@@ -146,6 +158,7 @@ class TodoService {
       clearReminder: task.reminderTime == null,
     );
     await refresh();
+    onTasksChanged?.call();
   }
 
   Future<void> toggleTaskCompletion(String taskId) async {
@@ -156,6 +169,8 @@ class TodoService {
     // 取消完成时 core 会把祖先链一并置为未完成，这里不再重复实现。
     await app.setTaskDone(id: taskId, done: !current.isCompleted);
     await refresh();
+    // 完成会让提醒失效，取消完成要重新排期 —— 两个方向都由全量对齐兜住。
+    onTasksChanged?.call();
   }
 
   /// [recursive] 保留参数是为了不改动 UI 调用；core 的删除语义本身就是级联的。
@@ -164,6 +179,7 @@ class TodoService {
     if (app == null) return;
     await app.deleteTask(id: id);
     await refresh();
+    onTasksChanged?.call();
   }
 
   Task? getTask(String id) {
