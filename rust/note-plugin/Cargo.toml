@@ -13,3 +13,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 core-note.workspace = true
 serde_json = "1"
+# 插件契约（C ABI 签名 / 缓冲区协议 / 信封 / 错误码）—— 只有一份，在 Frame 里（D118）。
+# 插件作者只依赖这一个 crate 就能写对 C ABI，不必反读宿主内部代码。
+kit-plugin = { path = "../../../LandcClientFrame/rust/kit-plugin" }

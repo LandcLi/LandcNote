@@ -29,13 +29,11 @@ use std::sync::Mutex;
 pub mod api;
 use crate::api::NoteApi;
 
-type HostCallFn = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    method: *const c_char,
-    params: *const c_char,
-    out: *mut c_char,
-    out_len: usize,
-) -> usize;
+// 插件契约（C ABI 签名 / 缓冲区协议 / 信封 / 错误码）**只有一份**，在 Frame 的
+// `kit-plugin`（D118）。这里以前手抄了一份 `HostCallFn` 和 `write_out` ——
+// 那是「用户只写插件代码」跑不起来的地基问题：插件作者没有可依赖的契约，只能
+// 反读宿主内部代码。现在插件与宿主 import 同一个 crate，抄错的风险随之消失。
+use kit_plugin::abi::{write_out, HostCallFn, InvokeEnvelope};
 
 /// 插件的运行参数。数据目录由宿主给（`plugin_init_v3` 的 `data_dir`），
 /// **不自己猜路径** —— 猜出来的目录在桌面上「碰巧对」、在手机上一定错。
@@ -49,25 +47,14 @@ struct PluginCtx {
 
 static CTX: Mutex<Option<PluginCtx>> = Mutex::new(None);
 
-/// 按协议写缓冲：够就写 + NUL + 返回含 NUL 的字节数；不够就只返回所需字节数。
-unsafe fn write_out(out: *mut c_char, out_len: usize, s: &str) -> usize {
-    let bytes = s.as_bytes();
-    let need = bytes.len() + 1;
-    if out.is_null() || out_len < need {
-        return need;
-    }
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), out as *mut u8, bytes.len());
-    *(out.add(bytes.len()) as *mut u8) = 0;
-    need
-}
-
+/// 用契约里的信封构造成功/失败 JSON —— 形状由 `kit-plugin` 定义，插件不再手拼。
 fn ok(data: serde_json::Value) -> String {
-    serde_json::json!({ "ok": true, "data": data }).to_string()
+    serde_json::to_string(&InvokeEnvelope::ok(data)).unwrap_or_else(|_| "{}".to_string())
 }
 
 fn err(code: &str, message: impl AsRef<str>) -> String {
-    serde_json::json!({ "ok": false, "error": { "code": code, "message": message.as_ref() } })
-        .to_string()
+    serde_json::to_string(&InvokeEnvelope::err(code, message.as_ref()))
+        .unwrap_or_else(|_| "{}".to_string())
 }
 
 #[no_mangle]

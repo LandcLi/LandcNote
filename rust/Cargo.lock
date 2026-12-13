@@ -522,6 +522,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-plugin"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kit-store"
 version = "0.1.0"
 dependencies = [
@@ -612,6 +620,7 @@ name = "note-plugin"
 version = "0.1.0"
 dependencies = [
  "core-note",
+ "kit-plugin",
  "serde_json",
 ]
 
