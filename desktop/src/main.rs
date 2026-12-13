@@ -195,13 +195,24 @@ fn db_location(state: State<'_, AppState>) -> String {
     state.db_path.display().to_string()
 }
 
-/// 仅 debug 构建：把外部给的参数接到 WebView2 的 **API 值**上，用于自动化验证。
+/// wry 在 `additional_browser_args` 为 `None` 时自己填的默认值
+/// （`wry-0.57.3/src/webview2/mod.rs:337`）。一旦我们自己给值，wry 就**不再**
+/// 追加这两项，所以要自己带上，否则会悄悄改掉产品行为（迷你菜单、SmartScreen）。
+#[cfg(debug_assertions)]
+const WRY_DEFAULT_BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+     --autoplay-policy=no-user-gesture-required";
+
+/// 仅 debug 构建：把测试参数**追加**到 `tauri.conf.json` 里配置的那串后面。
 ///
-/// 为什么不直接用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`：wry 在
+/// 为什么走 API 值而不是 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`：wry 在
 /// `webview2/mod.rs:367` **无条件**调 `set_additional_browser_arguments`，
 /// 而 WebView2 **157** 会让这个 API 值**覆盖**同名环境变量（158 起才是合并）。
-/// 2026-11-30 的 CI 上调试端口就是这样被悄悄丢掉的：窗口起来了、浏览器进程也在，
-/// 命令行里却没有 `--remote-debugging-port`。走 API 值则与运行时版本无关。
+/// 走 API 值则与运行时版本无关。
+///
+/// **为什么是追加而不是覆盖**：`tauri.conf.json` 里的窗口配置已经带着产品该有的
+/// 参数（见下面那条注释）；覆盖会让「自动化测的配置」和「用户双击跑的配置」变成
+/// 两份不同的东西 —— 那就等于没测产品。
 ///
 /// release 构建里没有这个函数，产品不带测试开关。
 #[cfg(debug_assertions)]
@@ -213,17 +224,38 @@ fn apply_extra_browser_args(config: &mut tauri::Config) {
     if extra.is_empty() {
         return;
     }
-    // 一旦自己给 API 值，wry 就不再追加它的默认参数（`unwrap_or_else` 只在 None 时
-    // 用默认），所以默认那几项要在这里补齐，否则会悄悄改掉产品行为。
-    let args = format!(
-        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-         --autoplay-policy=no-user-gesture-required {extra}"
-    );
     for w in config.app.windows.iter_mut() {
-        w.additional_browser_args = Some(args.clone());
+        let base = w
+            .additional_browser_args
+            .clone()
+            .unwrap_or_else(|| WRY_DEFAULT_BROWSER_ARGS.to_string());
+        w.additional_browser_args = Some(format!("{base} {extra}"));
     }
 }
 
+/// 启动。
+///
+/// # 关于「WebView2 渲染进程在自动化会话里崩掉」
+///
+/// 2026-12-12 曾往 `tauri.conf.json` 里加 `--no-sandbox` 才让窗口出内容。
+/// 现象是：CDP 能连，但页面永远停在 `about:blank`、所有 CDP 命令超时、
+/// 控制台收到 `Inspector.targetCrashed`；事件日志写着 `msedgewebview2.exe` /
+/// `msedge.dll` / `0xc0000005` / 偏移 `0xe9fcacf`（WebView2 158.0.4370.61）。
+///
+/// 排除过：wry 版本（`LandcXiAnHost` 用 wry 0.57.0 同机同运行时，症状一样）、
+/// 盘符（拷到本地盘照样崩）、GPU（`--disable-gpu` 三连全无效）、进程权限
+/// （Medium 完整性 + INTERACTIVE + CONSOLE LOGON）、环境变量（丢 229 个仍崩）、
+/// WebView2 数据目录（整个挪走重新初始化仍崩）。
+///
+/// **2026-12-13 甲方双击确认：正常桌面不需要它**，已从 `tauri.conf.json` 删掉。
+/// 反例也印证了这一点：`clash-verge-rev`（Tauri + WebView2）命令行里没有
+/// `--no-sandbox`，加载同一个 `msedge.dll`，renderer 正常 —— 说明沙箱在这台机器上
+/// 是好的，崩的是「由自动化会话启动」这条路径（最可能是父进程的 Job 对子进程创建
+/// 有限制，清环境变量解除不了，因为 Job 是进程属性）。
+///
+/// 现在它只在验证时需要，由 `tooling/desktop-verify.mjs --no-sandbox` 显式打开，
+/// **产品配置保持干净**。若哪天 `desktop-verify` 不带这个开关也能跑完，说明那个
+/// 环境约束消失了，届时把它从脚本里也删掉。
 fn main() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();

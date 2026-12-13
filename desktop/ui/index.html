@@ -505,14 +505,30 @@
       return kids;
     }
 
+    // 「只让最后一次上屏」的序号。
+    //
+    // 为什么需要：`setView('tasks')` 会裸调 `bootTasks()`（不 await、也没有重入保护），
+    // 它内部的 `reloadTree()` 和用户点清单触发的 `reloadTree()` 会同时在飞。
+    // 树是**递归**拉的（每个任务再查一次子任务），任务多的那次更慢 —— 于是
+    // 「默认列表（5 个任务）」反而比「验证清单（1 个任务）」晚返回，把界面盖回默认列表：
+    // 症状是**点了清单没反应，再点一次才好**（第二次没有 bootTasks 在跑）。
+    // 2026-12-12 由 `tooling/desktop-verify.mjs` 的两条红断言暴露。
+    let treeSeq = 0;
+
     async function reloadTree() {
-      if (!state.listId) {
+      const seq = ++treeSeq;
+      // 钉住本次要渲染的清单：下面有 await，期间 state.listId 可能被改
+      const listId = state.listId;
+      if (!listId) {
         state.tree = [];
         renderTree();
         return;
       }
-      state.tree = await collect(state.listId, null);
-      const l = state.lists.find((x) => x.id === state.listId);
+      const tree = await collect(listId, null);
+      // 期间又发起过新的一次 → 本次结果作废，别覆盖更新的界面
+      if (seq !== treeSeq) return;
+      state.tree = tree;
+      const l = state.lists.find((x) => x.id === listId);
       $('list-title').textContent = l ? l.name : '任务';
       renderTree();
       await refreshStats();

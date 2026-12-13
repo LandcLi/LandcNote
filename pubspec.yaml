@@ -24,6 +24,10 @@ dependencies:
   flutter_rust_bridge: 2.13.0
   ffi: ^2.1.0
   path_provider: ^2.1.4
+  # 共享 UI 层：语义 token / 整主题构建 / 结构组件。
+  # 实现在 LandcClientFrame/dart（Flutter 与 Web 两种实现互不依赖，只共享 contracts）。
+  landc_kit_ui:
+    path: ../LandcClientFrame/dart
 
 dev_dependencies:
   flutter_test:

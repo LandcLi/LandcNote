@@ -23,7 +23,12 @@
  *
  * 用法：
  *   node tooling/desktop-verify.mjs [--exe <路径>] [--port 9333] [--cdp-timeout 30000]
- *                                   [--probe-no-sandbox] [--keep-data]
+ *                                   [--no-sandbox] [--probe-no-sandbox] [--keep-data]
+ *
+ *   `--no-sandbox`：**自动化环境专用**。产品配置里没有这个开关 —— 2026-12-13 甲方双击
+ *   确认过，正常桌面不需要它。但 CI / agent 会话里 WebView2 的渲染进程一起来就崩
+ *   （`Inspector.targetCrashed`，而 CDP 仍然连得上），只有放开沙箱才能跑完断言。
+ *   带上它就等于「测的是产品逻辑，不是产品的沙箱配置」，跑完要在报告里说明。
  *   `--probe-no-sandbox` 只在 CDP 连不上时生效：加 `--no-sandbox` 再起一次，
  *   用来分辨「Chromium 沙箱初始化失败」和「这个会话没有交互桌面」。**不改变判定**，
  *   第一回合失败就是失败 —— 探针只是把结论带回来，不让 CI 靠猜。
@@ -59,6 +64,8 @@ const CDP_TIMEOUT = Number(argOf("cdp-timeout", "30000"));
 // 只在 CI 用：起不来时额外加 `--no-sandbox` 再试一次，把「Chromium 沙箱」和
 // 「没有交互桌面」分开。探针不改变判定，只是让一次运行带回结论。
 const RETRY_NO_SANDBOX = process.argv.includes("--probe-no-sandbox");
+// 自动化环境专用，见文件头。产品的 tauri.conf.json 里**没有**这个开关。
+const FORCE_NO_SANDBOX = process.argv.includes("--no-sandbox");
 const KEEP = process.argv.includes("--keep-data");
 const CLI = join(REPO, "rust/target/debug", WIN ? "note-cli.exe" : "note-cli");
 
@@ -524,9 +531,12 @@ let cdp;
 let diagnosed = false;
 try {
   console.log("\n\x1b[1m一、进程与调试端口\x1b[0m");
+  if (FORCE_NO_SANDBOX) {
+    console.log("  \x1b[33m注意：本次带 --no-sandbox（自动化环境），测的是产品逻辑而非沙箱配置\x1b[0m");
+  }
   let firstErr = null;
   try {
-    cdp = await boot();
+    cdp = await boot(FORCE_NO_SANDBOX ? "--no-sandbox" : "");
   } catch (e) {
     firstErr = e;
     console.log(`  \x1b[31m✗\x1b[0m 生产参数下起不来：${e.message}`);
