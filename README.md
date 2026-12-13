@@ -17,7 +17,7 @@
 ```
                  ┌──────────────────────┐
    Flutter  ────►│ rust/src (note_ffi)  │──┐
-  (Android/iOS)  │ flutter_rust_bridge  │  │
+   (Android)     │ flutter_rust_bridge  │  │
                  └──────────────────────┘  │
                                            ├──►┌───────────────┐
                  ┌──────────────────────┐  │   │ rust/core-note│──► note.json
@@ -33,6 +33,19 @@
 意义：桌面端与移动端**共用同一套 core**，UI 各自实现，后端代码只有一份。
 两端的接口约定就是 `note.json` 这一个文件——用 Flutter 写一条笔记，
 `note-cli --db <同一路径> list` 立刻能读到。
+
+### 平台与载体（D121）
+
+**桌面端只能是 Tauri，移动端只能是 Flutter**，不许交叉。
+
+| 端 | 唯一载体 | 代码位置 |
+|---|---|---|
+| 移动：Android（iOS 未建壳） | **Flutter / Dart** | `lib/` + `android/` |
+| 桌面：Windows | **Tauri 2 / Rust + webview** | `desktop/` |
+
+`windows/` 是 `flutter create` 生成的 Flutter 桌面 runner，**不是产品桌面端**。
+保留它只为让 Flutter 侧的 core 消费路径能在这里编译；**不要用它构建发布版**，
+也不要因为它存在就认为「Flutter 桌面端」是产品的一部分。
 
 ### 目录
 
@@ -65,7 +78,8 @@ lib/
 
 - Flutter SDK >= 3.3.0（Dart 3.3+）
 - Rust 1.x（`x86_64-pc-windows-gnu` 即可，core 与 Tauri 桌面端都不需要 MSVC）
-- Android 构建需 NDK；Flutter 的 **Windows** 桌面构建才需要 MSVC + CMake
+- Android 构建需 NDK；**桌面端（Tauri，`desktop/`）**需要 MSVC + CMake + WebView2。
+  Flutter 的 `windows/` runner 虽然也能编，但它不是产品桌面端（D121），不要用那个出发布版。
 
 > 当前进度、三宿主验证矩阵、已知缺口与设备回来后的复验步骤，见 [HANDOVER.md](HANDOVER.md)。
 >
@@ -122,10 +136,13 @@ cd desktop && cargo run
 | 端 | 路径 |
 |---|---|
 | Android | `/data/data/forever.landc.landcnote/files/landc_note.json`（`getApplicationSupportDirectory()`） |
-| Windows(Flutter) | `%APPDATA%\<app>\landc_note.json` |
-| Windows(Tauri) | `%APPDATA%\com.landc.note\note.json` |
+| Windows（Tauri，产品桌面端） | `%APPDATA%\com.landc.note\note.json` |
+| Windows(Flutter runner) | `%APPDATA%\<app>\landc_note.json` —— 仅 `windows/` 那个非产品 runner 会用到 |
 
 写入采用「临时文件 + `.bak` 轮换」；JSON 损坏时会另存 `.corrupt` 再报错，不会静默清空。
+
+> 注意：上表两个 Windows 路径不通用。**产品桌面端（Tauri）用的是 `com.landc.note\note.json`**，
+> 拿 `landc_note.json` 去喂它读不到东西 —— 这正是「两个桌面实现」留下的坑（D121）。
 
 ## 许可证
 

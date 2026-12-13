@@ -182,6 +182,9 @@ coverage/
 
 # Rust（core-note / note-ffi / note-cli）
 rust/target/
+# 子 crate 自己起过 target（在 crate 目录里直接跑过 cargo 就会留下）：118 MB，
+# 一条 `git add -A` 就会把编译产物搬进库。`rust/target/` 只盖住根那一个。
+rust/*/target/
 desktop/target/
 **/*.rs.bk
 
