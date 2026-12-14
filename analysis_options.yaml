@@ -11,9 +11,9 @@ analyzer:
   exclude:
     - build/**
     - android/**
-    # 桌面端只有 Tauri（desktop/，独立 Cargo 项目，不在这份 Dart 分析范围里）。
-    # 原来这里还有 `windows/**`（Flutter 桌面 runner），D122 已删除该目录。
-    # rust_builder 是 cargokit 构建插件（自带独立 pubspec 与依赖），不参与主项目分析
+    # 桌面端不是 Flutter（D124：桌面端 ≡ 插件端，界面是 rust/note-plugin/webui/index.html，
+    # 一份 HTML 跑在宿主 webview 里）。原来这里还有 `windows/**`，D122 已删；
+    # `desktop/`（Tauri 独立壳）D124 已删 —— 所以本文件的 Dart 分析范围只剩移动端。
     - rust_builder/**
     # flutter_rust_bridge 生成代码，不手改也不参与 lint
     - lib/src/rust/**

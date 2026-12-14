@@ -60,10 +60,16 @@ impl NoteApi {
     pub const METHODS: &'static [&'static str] = &[
         "note.count",
         "note.list",
+        "note.get",
         "note.add",
+        "note.edit",
+        "note.rm",
         "note.tasks",
         "note.search",
         "note.task.add",
+        "note.task.toggle",
+        "note.notebooks",
+        "note.folders",
     ];
 
     /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
@@ -180,6 +186,133 @@ impl NoteApi {
                     Ok(t) => Ok(serde_json::json!({ "id": t.id, "title": t.title })),
                     Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
                 }
+            }
+            // ---- 以下是「桌面端 = 插件端」所必需的读写能力（D124）----
+            //
+            // 原来只有 count/list/add/tasks/search/task.add 六个，于是插件面板只能
+            // 「看列表 + 新增」；而桌面端曾经另起了一个 Tauri 壳去直连 core。
+            // 那份壳已删，界面回到 webui 之后，这六个不够用了 —— 读正文、改、删、
+            // 拿笔记本/文件夹树、勾任务，全都没有入口。
+            // 每条都只是 `core-note` 已有方法的薄包装，**不在这里加业务规则**。
+
+            // 读单条（含正文）。`note.list` 故意不带 content（列表只给稳定字段），
+            // 要正文就按 id 取 —— 免得列表把整库正文都搬一遍。
+            "note.get" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s,
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.get 需要 id")),
+                };
+                let view = core.read_as(&ctx);
+                match view.document(id) {
+                    Some(d) => Ok(serde_json::json!({
+                        "id": d.id,
+                        "title": d.title,
+                        "content": d.content,
+                        "notebookId": d.notebook_id,
+                        "folderId": d.folder_id,
+                        "favorite": d.is_favorite,
+                        "createdAt": d.created_at,
+                        "updatedAt": d.updated_at,
+                    })),
+                    None => Err(ApiError::new("NOT_FOUND", format!("没有这条笔记：{id}"))),
+                }
+            }
+            // 改一条：title / content 各自可选，但至少给一个。
+            // 两个都给时先改名再改正文 —— 顺序不影响结果，core 各自落盘一次。
+            "note.edit" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s,
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.edit 需要 id")),
+                };
+                let title = params.get("title").and_then(|v| v.as_str());
+                let content = params.get("content").and_then(|v| v.as_str());
+                if title.is_none() && content.is_none() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.edit 需要 title 或 content"));
+                }
+                let mut w = core.write_as(&ctx);
+                let mut last = None;
+                if let Some(t) = title {
+                    last = Some(
+                        w.rename_document(id, t.to_string())
+                            .map_err(|e| ApiError::new("WRITE_FAILED", e.to_string()))?,
+                    );
+                }
+                if let Some(c) = content {
+                    last = Some(
+                        w.update_document_content(id, c.to_string())
+                            .map_err(|e| ApiError::new("WRITE_FAILED", e.to_string()))?,
+                    );
+                }
+                let d = last.expect("上面已保证 title/content 至少一个");
+                Ok(serde_json::json!({ "id": d.id, "title": d.title, "updatedAt": d.updated_at }))
+            }
+            // 删除一条。注意：core 是**硬删**（`retain` 掉，没有回收站）——
+            // 所以界面上必须二次确认，而不是在这里假装成可撤销。
+            "note.rm" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s,
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.rm 需要 id")),
+                };
+                let mut w = core.write_as(&ctx);
+                w.delete_document(id)
+                    .map_err(|e| ApiError::new("WRITE_FAILED", e.to_string()))?;
+                Ok(serde_json::json!({ "ok": true, "id": id }))
+            }
+            // 笔记本列表：界面左栏的根。
+            "note.notebooks" => {
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .notebooks()
+                    .iter()
+                    .map(|n| {
+                        serde_json::json!({
+                            "id": n.id,
+                            "name": n.name,
+                            "color": n.color,
+                            "sortOrder": n.sort_order,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            // 某笔记本下、某父文件夹下的子文件夹。`parentId` 缺省 = 顶层。
+            // 层级上限由 core 管（3 层），这里不重复判断。
+            "note.folders" => {
+                let notebook_id = match params.get("notebookId").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.folders 需要 notebookId")),
+                };
+                let parent = params
+                    .get("parentId")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .child_folders(&notebook_id, parent)
+                    .iter()
+                    .map(|f| {
+                        serde_json::json!({
+                            "id": f.id,
+                            "name": f.name,
+                            "parentId": f.parent_id,
+                            "sortOrder": f.sort_order,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            // 勾选/取消任务。`done` 缺省 true（点一下就是完成）。
+            "note.task.toggle" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s,
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.task.toggle 需要 id")),
+                };
+                let done = params.get("done").and_then(|v| v.as_bool()).unwrap_or(true);
+                let mut w = core.write_as(&ctx);
+                let t = w
+                    .set_task_done(id, done)
+                    .map_err(|e| ApiError::new("WRITE_FAILED", e.to_string()))?;
+                Ok(serde_json::json!({ "id": t.id, "done": t.done }))
             }
             other => Err(ApiError::new("NO_METHOD", format!("未知方法: {other}"))),
         }
@@ -321,6 +454,12 @@ mod tests {
             missing_in_manifest.is_empty(),
             "METHODS 里有但 manifest 没声明：{missing_in_manifest:?}"
         );
-        assert_eq!(declared.len(), 6, "数量变了就顺手改这条，别让它悄悄涨");
+        assert_eq!(
+            declared.len(),
+            12,
+            "数量变了就顺手改这条，别让它悄悄涨。\
+             6 → 12 是 D124（桌面端=插件端，界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
+             下次再涨也请写清是哪一轮、为什么。"
+        );
     }
 }

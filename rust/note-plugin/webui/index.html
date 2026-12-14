@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<!--
+  LandcNote 的桌面界面 —— **桌面端就是插件端，这是唯一一份**（D124）。
+
+  它同时服务两个容器，靠容器宽度自适应，不是两份代码：
+    · 独立窗口（1024×720）：三栏（笔记本/文件夹树 | 文档列表 | 编辑区）
+    · 底部面板（约 280px 高、整宽）：单栏（列表 + 搜索 + 快速新增）
+
+  数据只走一条路：window.host.plugin.invoke(method, params) → { ok, data, error }。
+  界面里**不做业务判断**（没有排序规则、没有层级推导）—— 那些在 core-note 里已经有了，
+  这里重复一遍就会与 CLI / 移动端分叉。
+
+  桥不存在时必须报错而不是画空列表：「空列表」和「桥没接上」在界面上长得一样，
+  而后者是集成问题。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LandcNote</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --fg: #1f1f1f;
+    --dim: #6b6b6b;
+    --line: rgba(127, 127, 127, .22);
+    --bg: transparent;
+    --bg-soft: rgba(127, 127, 127, .06);
+    --accent: #3f6f6a;
+    --danger: #b3261e;
+    --radius: 8px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e6e6e6; --dim: #9a9a9a; --bg-soft: rgba(255,255,255,.06); --accent: #7fb3ac; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  /* #root 必须有高度：.app 的 height:100% 是相对它算的，
+     少了这行三栏只会占顶部一条（实测过：1024×720 时内容区约 200px 高）。 */
+  #root { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 13px/1.55 system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    overflow: hidden;
+  }
+  button {
+    font: inherit; color: inherit; background: transparent;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 3px 9px; cursor: pointer;
+  }
+  button:hover { background: var(--bg-soft); }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  button.danger { border-color: var(--danger); color: var(--danger); }
+  input[type="search"], input[type="text"], textarea {
+    font: inherit; color: inherit; background: transparent;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 4px 8px; outline: none; width: 100%;
+  }
+  textarea { resize: none; }
+  .dim { color: var(--dim); }
+  .err {
+    margin: 10px; padding: 9px 11px; white-space: pre-wrap;
+    color: var(--danger); background: rgba(179, 38, 30, .08);
+    border: 1px solid rgba(179, 38, 30, .3); border-radius: var(--radius);
+  }
+
+  /* ---- 骨架：默认给窄容器（底部面板）----
+     行高必须显式给：只设 height:100% 而列用 1fr 时，auto 行只取内容高度，
+     三栏会缩成顶部一条（实测过 1024×720 时内容区约 200px）。 */
+  .app {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+  }
+  .tree { display: none; border-right: 1px solid var(--line); overflow: auto; padding: 8px; }
+  .pane-list { display: flex; flex-direction: column; min-height: 0; }
+  .bar {
+    display: flex; gap: 6px; align-items: center;
+    padding: 7px 10px; border-bottom: 1px solid var(--line);
+  }
+  .bar .grow { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button.on { background: var(--bg-soft); border-color: var(--accent); color: var(--accent); }
+  .list { overflow: auto; padding: 4px 6px; }
+  .item {
+    padding: 6px 8px; border-radius: var(--radius); cursor: pointer;
+    display: flex; gap: 8px; align-items: baseline;
+  }
+  .item:hover { background: var(--bg-soft); }
+  .item.on { background: var(--bg-soft); box-shadow: inset 2px 0 0 var(--accent); }
+  .item .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .m { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .empty { padding: 14px 10px; color: var(--dim); }
+
+  /* 编辑器：窄容器里整页替换列表 */
+  .pane-edit { display: none; flex-direction: column; min-height: 0; }
+  .app.editing .pane-edit { display: flex; }
+  .app.editing .pane-list { display: none; }
+  .edit-head { display: flex; gap: 6px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  .edit-body { flex: 1; min-height: 0; padding: 10px 12px; overflow: auto; outline: none; }
+  /* 空态提示由 JS 给（未选中 / 选中但空白 是两件事）
+     —— 写死在 CSS 里会让「没选文档」也显示「空白笔记，直接写」。 */
+  .edit-body:empty::before { content: attr(data-ph); color: var(--dim); }
+  .confirm { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--danger); }
+
+  .tree-group { margin-bottom: 10px; }
+  .tree-group > .name { font-size: 11px; letter-spacing: .04em; color: var(--dim); padding: 2px 4px; }
+  .tree .item { padding: 3px 6px; }
+
+  /* ---- 宽容器（独立窗口）：三栏 ----
+     判据必须是**高度**，不是宽度：底部面板是「全窗宽 × 约 280 高」，
+     宽度和独立窗口一样够，按宽度判会把面板也切成三栏、每栏 100px 高。
+     实测过：1280×280 在 min-width 判据下会渲染成 190/260/830 的三栏。 */
+  @media (min-height: 420px) and (min-width: 760px) {
+    .app { grid-template-columns: 190px 260px 1fr; }
+    .tree { display: block; }
+    .app.editing .pane-list { display: flex; }
+    .pane-edit { display: flex; border-left: 1px solid var(--line); }
+    .edit-body { font-size: 14px; line-height: 1.75; padding: 16px 20px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------------- 桥 ----------------
+  var host = window.host;
+  if (!host || !host.plugin || typeof host.plugin.invoke !== 'function') {
+    render({
+      kind: 'bridge-missing',
+      message: '宿主桥未注入：window.host.plugin.invoke 不可用。\n' +
+               '这通常意味着页面不是经宿主打开的（例如直接用浏览器打开了这个文件）。'
+    });
+    return;
+  }
+
+  function call(method, params) {
+    return host.plugin.invoke(method, params || {}).then(function (env) {
+      if (!env || env.ok !== true) {
+        var e = (env && env.error) || {};
+        var err = new Error(e.message || ('调用 ' + method + ' 失败'));
+        err.code = e.code;
+        throw err;
+      }
+      return env.data;
+    });
+  }
+
+  // ---------------- 状态 ----------------
+  var S = {
+    mode: 'notes',          // notes | tasks
+    notebooks: [],
+    folders: {},            // key: notebookId + '/' + parentId
+    docs: [],
+    tasks: [],
+    current: null,          // 打开的文档（含 content）
+    query: '',
+    editing: false,
+    confirmingDelete: false,
+    saveTimer: null,
+  };
+
+  var root = document.getElementById('root');
+
+  // ---------------- 工具 ----------------
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function fmtTime(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    var now = new Date();
+    var sameDay = d.toDateString() === now.toDateString();
+    var hh = String(d.getHours()).padStart(2, '0');
+    var mm = String(d.getMinutes()).padStart(2, '0');
+    if (sameDay) return hh + ':' + mm;
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+  function fail(msg) {
+    // 显式失败：宁可红字，也不要一个「看起来没数据」的空列表。
+    root.innerHTML = '';
+    root.appendChild(el('div', 'err', msg));
+  }
+
+  // ---------------- 渲染 ----------------
+  function render(d) {
+    root.innerHTML = '';
+    if (d && d.kind === 'bridge-missing') {
+      root.appendChild(el('div', 'err', d.message));
+      return;
+    }
+    root.appendChild(buildShell());
+    paint();
+  }
+
+  function buildShell() {
+    var app = el('div', 'app' + (S.editing ? ' editing' : ''));
+
+    // 左：树
+    var tree = el('aside', 'tree');
+    tree.id = 'tree';
+    app.appendChild(tree);
+
+    // 中：列表
+    var listPane = el('section', 'pane-list');
+    var bar = el('div', 'bar');
+    var tabs = el('div', 'tabs');
+    var bNotes = el('button', S.mode === 'notes' ? 'on' : '', '笔记');
+    var bTasks = el('button', S.mode === 'tasks' ? 'on' : '', '待办');
+    bNotes.onclick = function () { S.mode = 'notes'; S.editing = false; paint(); };
+    bTasks.onclick = function () { S.mode = 'tasks'; S.editing = false; paint(); };
+    tabs.appendChild(bNotes);
+    tabs.appendChild(bTasks);
+    bar.appendChild(tabs);
+    bar.appendChild(el('div', 'grow'));
+
+    if (S.mode === 'notes') {
+      var bNew = el('button', 'primary', '新建');
+      bNew.onclick = createNote;
+      bar.appendChild(bNew);
+    } else {
+      var bNewTask = el('button', 'primary', '新建');
+      bNewTask.onclick = createTask;
+      bar.appendChild(bNewTask);
+    }
+    listPane.appendChild(bar);
+
+    var searchBar = el('div', 'bar');
+    var q = document.createElement('input');
+    q.type = 'search';
+    q.placeholder = '搜索标题与正文…';
+    q.value = S.query;
+    q.oninput = function () {
+      S.query = q.value;
+      clearTimeout(S._qTimer);
+      S._qTimer = setTimeout(runSearch, 220);
+    };
+    searchBar.appendChild(q);
+    listPane.appendChild(searchBar);
+
+    var list = el('div', 'list');
+    list.id = 'list';
+    listPane.appendChild(list);
+    app.appendChild(listPane);
+
+    // 右：编辑区
+    var edit = el('section', 'pane-edit');
+    edit.appendChild(buildEditHead());
+    var body = el('div', 'edit-body');
+    body.id = 'body';
+    body.contentEditable = 'true';
+    body.addEventListener('input', scheduleSave);
+    edit.appendChild(body);
+    app.appendChild(edit);
+
+    return app;
+  }
+
+  function buildEditHead() {
+    var head = el('div', 'edit-head');
+    // 窄容器里需要一个「返回列表」；宽容器里它也无害。
+    var back = el('button', '', '←');
+    back.onclick = function () { S.editing = false; S.current = null; paint(); };
+    head.appendChild(back);
+
+    var title = document.createElement('input');
+    title.type = 'text';
+    title.id = 'title';
+    title.placeholder = '标题';
+    title.oninput = scheduleSave;
+    head.appendChild(title);
+
+    var del = el('button', 'danger', '删除');
+    del.onclick = function () { S.confirmingDelete = true; paint(); };
+    head.appendChild(del);
+    return head;
+  }
+
+  // ---------------- 绘制 ----------------
+  function paint() {
+    var app = root.querySelector('.app');
+    if (!app) return;
+    app.className = 'app' + (S.editing ? ' editing' : '');
+
+    paintTree();
+    paintList();
+    paintEditor();
+  }
+
+  function paintTree() {
+    var tree = root.querySelector('#tree');
+    if (!tree) return;
+    tree.innerHTML = '';
+    S.notebooks.forEach(function (nb) {
+      var g = el('div', 'tree-group');
+      g.appendChild(el('div', 'name', nb.name));
+      var row = el('div', 'item');
+      row.appendChild(el('span', 't', '全部笔记'));
+      g.appendChild(row);
+      tree.appendChild(g);
+    });
+    if (!S.notebooks.length) tree.appendChild(el('div', 'empty', '还没有笔记本'));
+  }
+
+  function paintList() {
+    var list = root.querySelector('#list');
+    if (!list) return;
+    list.innerHTML = '';
+    var rows = S.mode === 'notes' ? S.docs : S.tasks;
+    if (!rows.length) {
+      list.appendChild(el('div', 'empty', S.mode === 'notes' ? '还没有笔记' : '还没有待办'));
+      return;
+    }
+    rows.forEach(function (it) {
+      var row = el('div', 'item');
+      if (S.mode === 'notes') {
+        if (S.current && S.current.id === it.id) row.className += ' on';
+        row.appendChild(el('span', 't', it.title || '(无标题)'));
+        row.appendChild(el('span', 'm', fmtTime(it.createdAt)));
+        row.onclick = function () { openDoc(it.id); };
+      } else {
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!it.done;
+        cb.onchange = function () { toggleTask(it, cb.checked); };
+        row.appendChild(cb);
+        var t = el('span', 't', it.title || '(无标题)');
+        if (it.done) t.style.textDecoration = 'line-through';
+        row.appendChild(t);
+      }
+      list.appendChild(row);
+    });
+  }
+
+  function paintEditor() {
+    var head = root.querySelector('.edit-head');
+    var body = root.querySelector('#body');
+    if (!head || !body) return;
+
+    // 删除确认条：插在标题栏下面（不用 window.confirm —— iframe 里常被拦）
+    var old = root.querySelector('.confirm');
+    if (old) old.remove();
+    if (S.confirmingDelete && S.current) {
+      var bar = el('div', 'confirm');
+      bar.appendChild(el('span', '', '删除「' + (S.current.title || '无标题') + '」？不可恢复。'));
+      var yes = el('button', 'danger', '确认删除');
+      yes.onclick = doDelete;
+      var no = el('button', '', '取消');
+      no.onclick = function () { S.confirmingDelete = false; paint(); };
+      bar.appendChild(yes);
+      bar.appendChild(no);
+      head.parentNode.insertBefore(bar, head.nextSibling);
+    }
+
+    var title = root.querySelector('#title');
+    if (!S.current) {
+      if (title) title.value = '';
+      body.dataset.docId = '';
+      body.dataset.ph = '从左侧选一条笔记';
+      body.innerHTML = '';
+      return;
+    }
+    if (title && title.value !== (S.current.title || '')) title.value = S.current.title || '';
+    body.dataset.ph = '（空白笔记，直接写）';
+    // content 是用户自己的富文本，按 HTML 渲染（这是编辑器该有的行为）。
+    if (!body.dataset.docId || body.dataset.docId !== S.current.id) {
+      body.innerHTML = S.current.content || '';
+      body.dataset.docId = S.current.id;
+    }
+  }
+
+  // ---------------- 动作 ----------------
+  function loadBase() {
+    return Promise.all([call('note.notebooks'), call('note.list'), call('note.tasks')])
+      .then(function (r) {
+        S.notebooks = (r[0] && r[0].items) || [];
+        S.docs = (r[1] && r[1].items) || [];
+        S.tasks = (r[2] && r[2].items) || [];
+      });
+  }
+
+  function runSearch() {
+    if (!S.query.trim()) {
+      return call('note.list').then(function (d) { S.docs = (d && d.items) || []; paintList(); });
+    }
+    return call('note.search', { query: S.query }).then(function (d) {
+      // 搜索结果是 hits（id/title），复用列表结构
+      S.docs = ((d && d.hits) || []).map(function (h) { return { id: h.id, title: h.title }; });
+      paintList();
+    }).catch(fail);
+  }
+
+  function openDoc(id) {
+    return call('note.get', { id: id }).then(function (doc) {
+      S.current = doc;
+      S.editing = true;
+      S.confirmingDelete = false;
+      paint();
+    }).catch(fail);
+  }
+
+  function createNote() {
+    return call('note.add', { title: '无标题', body: '' }).then(function (r) {
+      return loadBase().then(function () { return openDoc(r.id); });
+    }).catch(fail);
+  }
+
+  function createTask() {
+    var t = window.prompt ? window.prompt('任务标题') : null;
+    if (t == null || !String(t).trim()) return;
+    call('note.task.add', { title: String(t).trim() })
+      .then(function () { return call('note.tasks'); })
+      .then(function (d) { S.tasks = (d && d.items) || []; paintList(); })
+      .catch(fail);
+  }
+
+  function toggleTask(it, done) {
+    call('note.task.toggle', { id: it.id, done: done })
+      .then(function () { return call('note.tasks'); })
+      .then(function (d) { S.tasks = (d && d.items) || []; paintList(); })
+      .catch(fail);
+  }
+
+  function scheduleSave() {
+    if (!S.current) return;
+    clearTimeout(S.saveTimer);
+    S.saveTimer = setTimeout(save, 550);
+  }
+
+  function save() {
+    if (!S.current) return;
+    var title = (root.querySelector('#title') || {}).value;
+    var body = root.querySelector('#body');
+    var content = body ? body.innerHTML : '';
+    var patch = { id: S.current.id };
+    if (title != null && title !== S.current.title) patch.title = title;
+    if (content !== S.current.content) patch.content = content;
+    if (!patch.title && patch.content === undefined) return;
+
+    return call('note.edit', patch).then(function (r) {
+      S.current.title = r.title != null ? r.title : S.current.title;
+      S.current.content = patch.content !== undefined ? patch.content : S.current.content;
+      S.current.updatedAt = r.updatedAt;
+      // 列表标题跟着变，不必整表重拉
+      var row = S.docs.filter(function (d) { return d.id === S.current.id; })[0];
+      if (row && patch.title) { row.title = patch.title; paintList(); }
+    }).catch(function (e) {
+      // 保存失败必须说出来：静默失败等于让用户以为写进去了。
+      fail('保存失败：' + e.message);
+    });
+  }
+
+  function doDelete() {
+    if (!S.current) return;
+    var id = S.current.id;
+    return call('note.rm', { id: id }).then(function () {
+      S.current = null; S.editing = false; S.confirmingDelete = false;
+      return loadBase();
+    }).then(paint).catch(fail);
+  }
+
+  // ---------------- 启动 ----------------
+  loadBase().then(function () {
+    render({ kind: 'ok' });
+  }).catch(function (e) {
+    fail('加载失败：' + (e && e.message ? e.message : String(e)));
+  });
+})();
+</script>
+</body>
+</html>

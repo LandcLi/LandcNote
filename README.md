@@ -9,59 +9,65 @@
 - **全局搜索** - 搜索笔记和任务内容，带命中上下文
 - **云同步** - 支持个人云存储数据同步（预留接口）
 
-## 架构：一套 Rust core，多端复用
+## 架构：一套 Rust core，两份 UI
 
 领域逻辑（数据结构、层级限制、级联删除、自动标题、搜索）**只有一份实现**：`rust/core-note`。
-它不依赖 Flutter、不依赖 Tauri，任何宿主都能直接 `use core_note`。
+它不依赖 Flutter、不依赖任何 UI 框架，任何宿主都能直接 `use core_note`。
 
 ```
-                 ┌──────────────────────┐
-   Flutter  ────►│ rust/src (note_ffi)  │──┐
-   (Android)     │ flutter_rust_bridge  │  │
-                 └──────────────────────┘  │
-                                           ├──►┌───────────────┐
-                 ┌──────────────────────┐  │   │ rust/core-note│──► note.json
-    Tauri 2 ────►│ desktop/ (壳)        │──┘   │  领域核心      │
-   (Windows)     │ 直接依赖 core-note    │      └───────────────┘
-                 └──────────────────────┘              ▲
-                                                       │
-                 ┌──────────────────────┐              │
-    CLI      ───►│ rust/note-cli        │──────────────┘
-                 └──────────────────────┘
+                     ┌──────────────────────┐
+      Flutter  ─────►│ rust/src (note_ffi)  │──┐
+  (Android，移动端)  │ flutter_rust_bridge  │  │
+                     └──────────────────────┘  │
+                                               ├──►┌────────────────┐
+                     ┌──────────────────────┐  │   │ rust/core-note │──► note.json
+   插件 webui  ─────►│ rust/note-plugin     │──┘   │   领域核心      │
+ (桌面 ≡ 插件，一份) │  cdylib + webui/     │      └────────────────┘
+                     └──────────────────────┘             ▲
+                              ▲                           │
+                    装进 / 编入 LandcXiAnHost              │
+                   ①插件 zip   ②独立 exe                   │
+                     ┌──────────────────────┐             │
+        CLI      ───►│ rust/note-cli        │─────────────┘
+                     └──────────────────────┘
 ```
 
-意义：桌面端与移动端**共用同一套 core**，UI 各自实现，后端代码只有一份。
+意义：**桌面端和移动端都只有一份 UI**（D124）。桌面形态不产生界面代码，只产生打包结果：
+
+- **① 插件包**（`landc.note-*.zip`）装进 `LandcXiAnHost`，界面就是 `webui/index.html`
+- **② 独立 exe**（宿主 + 内嵌本插件）里，界面**还是同一份** `webui/index.html`
+
+同一份 `index.html` 服务两种容器，靠**容器高度**自适应：独立窗口（1024×720）三栏，
+底部面板（约 280 高）单栏。所以「桌面端有几个界面」有唯一答案：一个。
+
 两端的接口约定就是 `note.json` 这一个文件——用 Flutter 写一条笔记，
 `note-cli --db <同一路径> list` 立刻能读到。
 
-### 平台与载体（D121 / D122）
+### 平台与载体（D121 / D122 / D124）
 
-**桌面端只能是 Tauri，移动端只能是 Flutter**，不许交叉。
+| 端 | 唯一载体 | 代码位置 | 产物 |
+|---|---|---|---|
+| 移动：Android（iOS 未建壳） | **Flutter / Dart** | `lib/` + `android/` | APK |
+| 桌面：Windows | **插件 webui（HTML/JS）** | `rust/note-plugin/webui/index.html` | ① zip / ② exe |
 
-| 端 | 唯一载体 | 代码位置 |
-|---|---|---|
-| 移动：Android（iOS 未建壳） | **Flutter / Dart** | `lib/` + `android/` |
-| 桌面：Windows | **Tauri 2 / Rust + webview** | `desktop/` |
+**桌面端就是插件端**：宿主提供 webview 容器，插件提供界面。LandcNote 不再有自己的桌面壳。
+`windows/`（Flutter 桌面 runner）与 `desktop/`（Tauri 独立壳）**都已删除** ——
+它们让「桌面端有几个」没有唯一答案，而实际只需要一份 webui。
 
-Flutter 的桌面 runner（原 `windows/`）**已于 D122 删除**。它从没构建过，唯一作用是让
-「Flutter 也能做桌面」这句话悬在仓里，导致「桌面端有几个」没有唯一答案。
-现在仓里的平台目录只剩 `android/`；`flutter build windows` 会直接报「没有 windows 平台」，
-这是**预期**：桌面版走 `desktop/`（Tauri）。
+`flutter build windows` 在本仓会报「没有 windows 平台」，这是**预期**；桌面版走宿主。
 
 ### 目录
 
 ```
 rust/
-├── Cargo.toml          # workspace（note_ffi + core-note + note-cli）
+├── Cargo.toml          # workspace（note_ffi + core-note + note-plugin + note-cli + note-mcp）
 ├── core-note/          # ★ 领域核心：模型 / 存储 / 持久化 / 三向合并 / 搜索，纯 std
 ├── src/                # note_ffi：flutter_rust_bridge 绑定层（只做 DTO 转换）
+├── note-plugin/        # ★ 桌面端 ≡ 插件端：cdylib（12 个导出）+ webui/index.html（唯一界面）
+│   └── webui/index.html  # 一份界面服务两种容器：独立窗口三栏 / 底部面板单栏
 ├── note-cli/           # 命令行壳：调试与跨宿主验证
+├── note-mcp/           # MCP 服务：给 AI 用
 └── tests/ffi.rs        # FFI 层测试
-
-desktop/                # Tauri 2 桌面壳（独立 Cargo 项目，不拖慢 core 构建）
-├── src/main.rs         # 窗口 + 命令转发，零业务逻辑
-├── tauri.conf.json
-└── ui/index.html       # 极简前端（vanilla JS + __TAURI__.core.invoke）
 
 rust_builder/           # cargokit：Flutter 构建时自动编译 Rust
 tooling/gen-bindings.sh # 重新生成 frb 绑定
@@ -118,8 +124,8 @@ bash tooling/build-android.sh release
 # 运行
 flutter run -d <device>
 
-# 桌面端（走 gnu 工具链，不需要 MSVC）
-cd desktop && cargo run
+# 桌面端：不再有本仓自己的壳。出插件包（①）或独立 exe（②）都在契约仓：
+bash ../LandcClientFrame/tooling/build-artifacts.sh rust/note-plugin --release
 ```
 
 ### 关于绑定生成
@@ -132,14 +138,17 @@ cd desktop && cargo run
 
 ## 数据文件
 
-单个 JSON 文件，两端路径不同但结构一致：
+单个 JSON 文件，两个形态路径不同但结构一致：
 
 | 端 | 路径 |
 |---|---|
 | Android | `/data/data/forever.landc.landcnote/files/landc_note.json`（`getApplicationSupportDirectory()`） |
-| Windows（Tauri，产品桌面端） | `%APPDATA%\com.landc.note\note.json` |
+| 桌面（宿主内嵌插件） | `%APPDATA%\landc.xian.host\plugin-data\landc.note\notes\landc_note.json` |
 
 写入采用「临时文件 + `.bak` 轮换」；JSON 损坏时会另存 `.corrupt` 再报错，不会静默清空。
+
+> 桌面那份由**宿主代管**（插件只拿到 `data_dir`，不自己拼路径）：所以 ① 插件包和
+> ② 独立 exe 用的是同一个目录 —— 换成 ② 之后数据不会「消失」，它还在宿主的数据目录里。
 
 ## 许可证
 

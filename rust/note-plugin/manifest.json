@@ -6,7 +6,7 @@
   "author": "Landc",
   "license": "MIT",
   "platforms": ["win32", "darwin", "linux"],
-  "entry": "note_plugin.dll",
+  "entry": "webui/index.html",
   "binary": {
     "win32": "note_plugin.dll",
     "darwin": "libnote_plugin.dylib",
@@ -20,17 +20,23 @@
   "requires": {
     "note.count": "note:read",
     "note.list": "note:read",
-    "note.tasks": "task:read",
+    "note.get": "note:read",
+    "note.notebooks": "note:read",
+    "note.folders": "note:read",
     "note.search": "note:read",
+    "note.tasks": "task:read",
     "note.add": "note:write",
-    "note.task.add": "task:write"
+    "note.edit": "note:write",
+    "note.rm": "note:delete",
+    "note.task.add": "task:write",
+    "note.task.toggle": "task:write"
   },
   "panels": [
     {
       "id": "notes",
       "title": "笔记",
       "icon": "$(book)",
-      "entry": "webui/panel.html",
+      "entry": "webui/index.html",
       "defaultHeight": 240,
       "defaultVisible": true
     }
@@ -44,15 +50,45 @@
     },
     {
       "name": "note.list",
-      "description": "列出笔记（id / title / updated_at）",
+      "description": "列出笔记（不含正文）",
       "params": "无",
-      "returns": "{ items: [{ id, title, updated_at }] }"
+      "returns": "{ items: [{ id, title, notebookId, createdAt }] }"
+    },
+    {
+      "name": "note.get",
+      "description": "按 id 取一条笔记（含正文）",
+      "params": "{ id }",
+      "returns": "{ id, title, content, notebookId, folderId, favorite, createdAt, updatedAt }"
     },
     {
       "name": "note.add",
       "description": "新建一条笔记",
       "params": "{ title, body }",
       "returns": "{ id, title }"
+    },
+    {
+      "name": "note.edit",
+      "description": "改标题或正文（至少给一个）",
+      "params": "{ id, title?, content? }",
+      "returns": "{ id, title, updatedAt }"
+    },
+    {
+      "name": "note.rm",
+      "description": "删除一条笔记（硬删，无回收站）",
+      "params": "{ id }",
+      "returns": "{ ok, id }"
+    },
+    {
+      "name": "note.notebooks",
+      "description": "笔记本列表（界面左栏的根）",
+      "params": "无",
+      "returns": "{ items: [{ id, name, color, sortOrder }] }"
+    },
+    {
+      "name": "note.folders",
+      "description": "某笔记本下的子文件夹（parentId 缺省 = 顶层）",
+      "params": "{ notebookId, parentId? }",
+      "returns": "{ items: [{ id, name, parentId, sortOrder }] }"
     },
     {
       "name": "note.tasks",
@@ -67,8 +103,14 @@
       "returns": "{ id, title }"
     },
     {
+      "name": "note.task.toggle",
+      "description": "勾选/取消任务（done 缺省 true）",
+      "params": "{ id, done? }",
+      "returns": "{ id, done }"
+    },
+    {
       "name": "note.search",
-      "description": "按关键词搜索笔记标题",
+      "description": "按关键词搜索笔记标题与正文",
       "params": "{ query }",
       "returns": "{ hits: [{ id, title }] }"
     }
