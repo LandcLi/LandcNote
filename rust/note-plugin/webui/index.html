@@ -154,6 +154,7 @@
   // ---------------- 状态 ----------------
   var S = {
     mode: 'notes',          // notes | tasks
+    config: {},             // 宿主注入的配置（note.config）；设置页改的就是它
     notebooks: [],
     folders: {},            // key: notebookId + '/' + parentId
     docs: [],
@@ -279,7 +280,13 @@
     head.appendChild(title);
 
     var del = el('button', 'danger', '删除');
-    del.onclick = function () { S.confirmingDelete = true; paint(); };
+    del.onclick = function () {
+      // `confirmDelete` 关掉时直接删 —— core 是硬删，所以这个开关默认是开的；
+      // 想关的人明确知道自己在做什么（设置页里写着「没有回收站」）。
+      if (S.config.confirmDelete === false) { doDelete(); return; }
+      S.confirmingDelete = true;
+      paint();
+    };
     head.appendChild(del);
     return head;
   }
@@ -432,7 +439,11 @@
   function scheduleSave() {
     if (!S.current) return;
     clearTimeout(S.saveTimer);
-    S.saveTimer = setTimeout(save, 550);
+    // 延迟来自设置（宿主渲染的设置页写的 config.json），缺省 550ms。
+    // 读不到配置就退回缺省 —— 旧宿主没有 note.config 也不该让编辑保存不了。
+    var delay = Number(S.config.autoSaveMs);
+    if (!isFinite(delay) || delay <= 0) delay = 550;
+    S.saveTimer = setTimeout(save, delay);
   }
 
   function save() {
@@ -468,11 +479,18 @@
   }
 
   // ---------------- 启动 ----------------
-  loadBase().then(function () {
-    render({ kind: 'ok' });
-  }).catch(function (e) {
-    fail('加载失败：' + (e && e.message ? e.message : String(e)));
-  });
+  // 配置与数据一起拉：`defaultView` / `autoSaveMs` / `confirmDelete` 都来自它。
+  // 配置读失败不阻塞界面（旧宿主没有 note.config，或 config.json 坏了）——
+  // 那样只是回到缺省行为，而界面挂掉是不可接受的。
+  Promise.all([loadBase(), call('note.config').catch(function () { return {}; })])
+    .then(function (r) {
+      S.config = r[1] || {};
+      if (S.config.defaultView === 'tasks') S.mode = 'tasks';
+      render({ kind: 'ok' });
+    })
+    .catch(function (e) {
+      fail('加载失败：' + (e && e.message ? e.message : String(e)));
+    });
 })();
 </script>
 </body>

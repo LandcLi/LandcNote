@@ -32,6 +32,35 @@
     "note.task.add": "task:write",
     "note.task.toggle": "task:write"
   },
+  "settings": [
+    {
+      "key": "autoSaveMs",
+      "title": "自动保存延迟",
+      "description": "停止输入后多久把正文写进磁盘（毫秒）",
+      "type": "number",
+      "default": 550,
+      "min": 100,
+      "max": 5000
+    },
+    {
+      "key": "defaultView",
+      "title": "启动时先看",
+      "description": "打开界面时默认停在哪个标签",
+      "type": "select",
+      "default": "notes",
+      "options": [
+        { "value": "notes", "label": "笔记" },
+        { "value": "tasks", "label": "待办" }
+      ]
+    },
+    {
+      "key": "confirmDelete",
+      "title": "删除前二次确认",
+      "description": "关掉会一点就删 —— core 是硬删，没有回收站",
+      "type": "boolean",
+      "default": true
+    }
+  ],
   "panels": [
     {
       "id": "notes",
@@ -43,6 +72,12 @@
     }
   ],
   "exports": [
+    {
+      "name": "note.config",
+      "description": "宿主注入的配置（设置页改的就是这份）",
+      "params": "无",
+      "returns": "{ autoSaveMs?, defaultView?, confirmDelete?, ... }"
+    },
     {
       "name": "note.count",
       "description": "文档与笔记本数量",

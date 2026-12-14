@@ -48,17 +48,35 @@ impl std::error::Error for ApiError {}
 /// `plugin_init_v3`，那里报错信息更难看见）。
 pub struct NoteApi {
     dir: PathBuf,
+    /// 宿主注入的配置（`plugin_init_v3` 的 config_json）。
+    ///
+    /// 以前这个参数被忽略（`_config_json`），于是「设置」只能存在宿主里、插件读不到 ——
+    /// 设置页改了值，插件的实际行为不会变。D125 起把它接住：`note.config` 返回它，
+    /// 界面据此决定自动保存延迟等。模块导出（standalone）那条路没有宿主，构造时为空对象。
+    config: serde_json::Value,
 }
 
 impl NoteApi {
     pub fn new(dir: impl AsRef<Path>) -> Self {
-        Self { dir: dir.as_ref().to_path_buf() }
+        Self {
+            dir: dir.as_ref().to_path_buf(),
+            config: serde_json::Value::Object(Default::default()),
+        }
+    }
+
+    /// 带宿主配置的构造。宿主侧走这条（`plugin_init_v3` 已经把 config.json 读好了）。
+    pub fn with_config(dir: impl AsRef<Path>, config: serde_json::Value) -> Self {
+        Self {
+            dir: dir.as_ref().to_path_buf(),
+            config,
+        }
     }
 
     /// 本模块认的全部方法名。`manifest.json` 的 `exports` 必须与它逐项对齐
     /// （测试 `methods_match_manifest_exports` 钉的是**双向**包含）。
     pub const METHODS: &'static [&'static str] = &[
         "note.count",
+        "note.config",
         "note.list",
         "note.get",
         "note.add",
@@ -80,6 +98,10 @@ impl NoteApi {
         let ctx = AuthContext::local();
 
         match method {
+            // 宿主注入的配置，原样回。界面用它决定自动保存延迟、默认标签等 ——
+            // 设置页改的是同一份 config.json，所以这里读到的一定是最新值。
+            // 只读：写配置是宿主的事（设置页），插件不该绕过闸门改自己的配置。
+            "note.config" => Ok(self.config.clone()),
             // 概览：只回数量。用来验「读的是真库」，比回整棵树更容易读断言失败。
             "note.count" => {
                 let view = core.read_as(&ctx);
@@ -456,9 +478,10 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            12,
+            13,
             "数量变了就顺手改这条，别让它悄悄涨。\
-             6 → 12 是 D124（桌面端=插件端，界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
+             6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
+             12 → 13 是 D125（加 note.config，让设置真正生效）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
     }

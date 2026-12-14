@@ -39,6 +39,9 @@ use kit_plugin::abi::{write_out, HostCallFn, InvokeEnvelope};
 /// **不自己猜路径** —— 猜出来的目录在桌面上「碰巧对」、在手机上一定错。
 struct PluginCtx {
     data_dir: String,
+    /// 宿主注入的配置（config.json）。以前这个参数被忽略，于是「设置」只存在于宿主，
+    /// 插件行为不会随设置变化。D125 起接住它，`note.config` 返回给界面。
+    config: serde_json::Value,
     /// 保留宿主给的 bridge：现在不用，但 `plugin_init_v3` 的契约要求接住它。
     /// 留成字段而不是丢弃，是为了将来真要反向调宿主时不用改 ABI 形状。
     #[allow(dead_code)]
@@ -62,7 +65,7 @@ pub extern "C" fn plugin_init_v3(
     ctx: *mut c_void,
     host_call: HostCallFn,
     data_dir: *const c_char,
-    _config_json: *const c_char,
+    config_json: *const c_char,
 ) -> c_int {
     let dir = if data_dir.is_null() {
         String::new()
@@ -73,9 +76,19 @@ pub extern "C" fn plugin_init_v3(
         // 没有数据目录就不该假装能用：让宿主在加载阶段就失败，比运行时空指针好。
         return 1;
     }
+    // 配置读不出来不该让插件装不上：空对象 = 全用默认值，设置页仍能显示并写入。
+    let config = if config_json.is_null() {
+        serde_json::Value::Object(Default::default())
+    } else {
+        let raw = unsafe { CStr::from_ptr(config_json) }
+            .to_string_lossy()
+            .into_owned();
+        serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::Value::Object(Default::default()))
+    };
     if let Ok(mut g) = CTX.lock() {
         *g = Some(PluginCtx {
             data_dir: dir,
+            config,
             bridge: (ctx as usize, host_call),
         });
     }
@@ -86,9 +99,9 @@ fn dispatch(method: &str, params: &str) -> String {
     // 这里只做 C ABI 侧的三件事：取数据目录、把参数从字符串解析成 JSON、把结果包成信封。
     // **业务全在 `api::NoteApi` 里** —— 那是同一份实现的第二个出口（模块导出），
     // 第三方 Rust 程序直接 `use note_plugin::api::NoteApi`，不必伪造 init、不必管缓冲区。
-    let dir = match CTX.lock() {
+    let (dir, config) = match CTX.lock() {
         Ok(g) => match g.as_ref() {
-            Some(c) => c.data_dir.clone(),
+            Some(c) => (c.data_dir.clone(), c.config.clone()),
             None => return err("NOT_INITIALIZED", "还没有 plugin_init_v3"),
         },
         Err(_) => return err("INTERNAL", "插件状态锁被污染"),
@@ -97,7 +110,8 @@ fn dispatch(method: &str, params: &str) -> String {
         Ok(v) => v,
         Err(e) => return err("BAD_PARAMS", format!("参数不是合法 JSON：{e}")),
     };
-    match NoteApi::new(&dir).call(method, &params) {
+    // 带上宿主注入的 config：`note.config` 要把它原样回给界面（D125）。
+    match NoteApi::with_config(&dir, config).call(method, &params) {
         Ok(v) => ok(v),
         Err(e) => err(e.code, e.message),
     }
