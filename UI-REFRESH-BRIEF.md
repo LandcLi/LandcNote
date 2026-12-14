@@ -1,5 +1,10 @@
 # UI 美化交接说明
 
+> **2026-12-14 注（D124）**：`desktop/`（Tauri 独立壳）已删除 —— **桌面端 ≡ 插件端**，
+> 界面只有一份 `rust/note-plugin/webui/index.html`（宿主 webview 里跑，独立窗口三栏 / 底部面板单栏）。
+> 本文以下记录的是当时的形态；凡提到 `desktop/ui/index.html` 或 `landc-note-desktop.exe` 的地方，
+> 现在分别对应那份 webui 与「XiAnHost + 内嵌 note」的 ②形态产物。
+
 > 给接手视觉改造的人（或 agent）。读完这一页就能开工，不需要先读完全部文档。
 > 只讲三件事：**改哪里、不许碰哪里、怎么证明没改坏**。
 
@@ -89,7 +94,7 @@ Flutter 侧同理：能用 Material 自带组件解决的不要新增 pub 依赖
 ### 3.2 桌面端
 
 - `desktop/ui/index.html`，CSS / JS / HTML 都在里面。
-- 拆文件可以，前提是 `cd desktop && cargo run` 能正常起、`tauri.conf.json` 的
+- 拆文件可以，前提是改动 `rust/note-plugin/webui/index.html` 后宿主里能正常渲染、
   `frontendDist` 指向仍然正确。
 - 桌面端没有前端构建步骤，改完直接 `cargo run` 就能看效果。
 
@@ -162,7 +167,7 @@ cd rust && cargo run -p note-cli -- --db <同一个文件> list
 | 仓库 | `Z:\software\conding\project\repos\LandcNote`（SMB 网络盘） |
 | Flutter | `C:\dev\flutter\bin\flutter`（3.50.1 stable，不在 PATH） |
 | Rust | `CARGO_HOME=Z:\software\conding\tools\cargo`、`RUSTUP_HOME=Z:\software\conding\tools\sdk\rustup` |
-| 桌面端运行 | `cd desktop && cargo run`（gnu 工具链，不需要 MSVC） |
+| 桌面端运行 | 装 ① 插件包进 `LandcXiAnHost`，或跑 ② 独立 exe（D124：桌面端≡插件端，界面是 `rust/note-plugin/webui/index.html`） |
 | 已知坑 | `flutter analyze` 在 SMB 上卡死；删除走 safe-delete（不进回收站）；写 `.cmd` 必须纯 ASCII |
 
 ## 7. 交付

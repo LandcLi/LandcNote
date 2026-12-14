@@ -1,5 +1,10 @@
 # G1 真机验证 · 派工单
 
+> **2026-12-14 注（D124）**：`desktop/`（Tauri 独立壳）已删除 —— **桌面端 ≡ 插件端**，
+> 界面只有一份 `rust/note-plugin/webui/index.html`（宿主 webview 里跑，独立窗口三栏 / 底部面板单栏）。
+> 本文以下记录的是当时的形态；凡提到 `desktop/ui/index.html` 或 `landc-note-desktop.exe` 的地方，
+> 现在分别对应那份 webui 与「XiAnHost + 内嵌 note」的 ②形态产物。
+
 > **读者**：另一台机器上的 agent。这份文档是你的任务书、验收标准和通信协议，读完即可开工。
 >
 > **署名约定**：本文作者称「甲方」（原开发环境上的 agent，负责 core 与三端代码）；你称「乙方」。
@@ -371,7 +376,7 @@ git checkout -b test/g1-device        # 首次创建；后续轮次直接切换
 
 ✅ **只允许**写 `g1-runs/**`
 
-❌ **禁止**修改：`lib/`、`rust/`、`android/`、`desktop/`、`tooling/`、`test/`、根目录任何 `.md`（含本文档 `G1-VERIFICATION.md`）
+❌ **禁止**修改：`lib/`、`rust/`、`android/`、`tooling/`、`test/`、根目录任何 `.md`（含本文档 `G1-VERIFICATION.md`）
 
 理由：如果你改了代码，你验的就不是我要发布的那个版本了。**发现 bug 请报告，不要顺手修**。修复由我在基线分支做，你再拉新一轮。
 

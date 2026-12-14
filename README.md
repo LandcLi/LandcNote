@@ -83,10 +83,13 @@ lib/
 
 ## 开发环境
 
-- Flutter SDK >= 3.3.0（Dart 3.3+）
-- Rust 1.x（`x86_64-pc-windows-gnu` 即可，core 与 Tauri 桌面端都不需要 MSVC）
-- Android 构建需 NDK；**桌面端（Tauri，`desktop/`）**需要 MSVC + CMake + WebView2。
-  Flutter 这侧只有移动端：`windows/` 已删（D122），`flutter build windows` 不成立。
+- Flutter SDK >= 3.3.0（Dart 3.3+）—— 只用于移动端
+- Rust 1.x（`x86_64-pc-windows-gnu` 即可；`core-note` 与插件都不需要 MSVC）
+- Android 构建需 NDK
+- 桌面端**没有本仓自己的构建**（D124）：出 ① 插件包 / ② 独立 exe 都在契约仓
+  `bash ../LandcClientFrame/tooling/build-artifacts.sh rust/note-plugin`。
+  那条路对 ② 需要 MSVC + CMake + WebView2（Tauri 宿主的依赖，不是本仓的）。
+  `windows/` 已删（D122）、`desktop/` 已删（D124）：`flutter build windows` 在本仓不成立。
 
 > 当前进度、三宿主验证矩阵、已知缺口与设备回来后的复验步骤，见 [HANDOVER.md](HANDOVER.md)。
 >

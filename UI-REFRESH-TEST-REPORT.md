@@ -1,5 +1,10 @@
 # UI 刷新 · 双端测试报告
 
+> **2026-12-14 注（D124）**：`desktop/`（Tauri 独立壳）已删除 —— **桌面端 ≡ 插件端**，
+> 界面只有一份 `rust/note-plugin/webui/index.html`（宿主 webview 里跑，独立窗口三栏 / 底部面板单栏）。
+> 本文以下记录的是当时的形态；凡提到 `desktop/ui/index.html` 或 `landc-note-desktop.exe` 的地方，
+> 现在分别对应那份 webui 与「XiAnHost + 内嵌 note」的 ②形态产物。
+
 > 分支 `feat/ui-refresh` · 被测代码 HEAD `b83bf68` · 依据 `UI-REFRESH-TEST-PLAN.md` **v2**（2026-12-03，含 r4 增补的「危险色出现位置」判据）
 > 测试时间：v3 轮 2026-12-03 20:05–21:50；**v4 复测轮 2026-12-04 07:26–07:40**（GMT+8）· 报告版本 **v4（修复复验轮）**
 >

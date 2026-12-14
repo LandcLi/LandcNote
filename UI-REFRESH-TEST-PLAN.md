@@ -1,5 +1,10 @@
 # UI 刷新 · 测试指点（给测试同学）
 
+> **2026-12-14 注（D124）**：`desktop/`（Tauri 独立壳）已删除 —— **桌面端 ≡ 插件端**，
+> 界面只有一份 `rust/note-plugin/webui/index.html`（宿主 webview 里跑，独立窗口三栏 / 底部面板单栏）。
+> 本文以下记录的是当时的形态；凡提到 `desktop/ui/index.html` 或 `landc-note-desktop.exe` 的地方，
+> 现在分别对应那份 webui 与「XiAnHost + 内嵌 note」的 ②形态产物。
+
 > 对象：`feat/ui-refresh` 分支，commit `c2e4cdf`（`style(ui): 水墨丹青风格统一桌面端与移动端`）
 > 目的：验证 **UI 改动是否符合预期**，同时确认改动**没有破坏**简报里点名的红线。
 > 基线：`UI-REFRESH-BRIEF.md`。本文只讲"怎么测、怎么判通过"，不改任何代码。
