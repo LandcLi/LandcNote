@@ -156,7 +156,10 @@
     mode: 'notes',          // notes | tasks
     config: {},             // 宿主注入的配置（note.config）；设置页改的就是它
     notebooks: [],
-    folders: {},            // key: notebookId + '/' + parentId
+    folders: {},            // key: notebookId + '/' + parentId（顶层用 notebookId + '/'）
+    // 当前浏览范围：null = 全部（跨笔记本、跨层级）。
+    // 笔记本/文件夹都只能「看」，点不了的话多笔记本在界面上等于不存在（D132）。
+    scope: { notebookId: null, folderId: null },
     docs: [],
     tasks: [],
     current: null,          // 打开的文档（含 content）
@@ -306,12 +309,33 @@
     var tree = root.querySelector('#tree');
     if (!tree) return;
     tree.innerHTML = '';
+
+    // 顶：全部（跨笔记本、跨层级）
+    var all = el('div', 'item' + (S.scope.notebookId == null ? ' on' : ''));
+    all.appendChild(el('span', 't', '全部笔记'));
+    all.onclick = function () { setScope(null, null); };
+    tree.appendChild(all);
+
     S.notebooks.forEach(function (nb) {
       var g = el('div', 'tree-group');
       g.appendChild(el('div', 'name', nb.name));
-      var row = el('div', 'item');
-      row.appendChild(el('span', 't', '全部笔记'));
+
+      // 笔记本本身 = 该本全部（不分文件夹层级）
+      var row = el('div', 'item' + (S.scope.notebookId === nb.id && !S.scope.folderId ? ' on' : ''));
+      row.appendChild(el('span', 't', '全部'));
+      row.onclick = function () { setScope(nb.id, null); };
       g.appendChild(row);
+
+      // 顶层文件夹（note.folders 拉来的）。原来 S.folders 初始化了却没填，
+      // 文件夹里的笔记在界面上永远看不到 —— 现在有入口了。
+      var fs = S.folders[nb.id + '/'] || [];
+      fs.forEach(function (f) {
+        var fr = el('div', 'item' + (S.scope.folderId === f.id ? ' on' : ''));
+        fr.appendChild(el('span', 't', '▸ ' + f.name));
+        fr.onclick = function () { setScope(nb.id, f.id); };
+        g.appendChild(fr);
+      });
+
       tree.appendChild(g);
     });
     if (!S.notebooks.length) tree.appendChild(el('div', 'empty', '还没有笔记本'));
@@ -385,13 +409,43 @@
   }
 
   // ---------------- 动作 ----------------
+  /// 当前范围 → note.list 的参数。范围为空时不传，宿主侧= 全部。
+  function listParams() {
+    var p = {};
+    if (S.scope.notebookId) p.notebookId = S.scope.notebookId;
+    if (S.scope.folderId) p.folderId = S.scope.folderId;
+    return p;
+  }
+
+  /// 切换浏览范围：点笔记本 / 文件夹 / 「全部笔记」都走这里。
+  /// 树和列表一起重画 —— 高亮要跟着范围走。
+  function setScope(notebookId, folderId) {
+    S.scope = { notebookId: notebookId, folderId: folderId };
+    return call('note.list', listParams()).then(function (d) {
+      S.docs = (d && d.items) || [];
+      paintTree();
+      paintList();
+    });
+  }
+
+  /// 每个笔记本的顶层文件夹。只取一层（core 的层级上限是 3，界面先给顶层；
+  /// 子层展开属于「用起来再说」）。
+  function loadFolders() {
+    return Promise.all(S.notebooks.map(function (nb) {
+      return call('note.folders', { notebookId: nb.id }).then(function (d) {
+        S.folders[nb.id + '/'] = (d && d.items) || [];
+      }, function () { S.folders[nb.id + '/'] = []; });
+    }));
+  }
+
   function loadBase() {
-    return Promise.all([call('note.notebooks'), call('note.list'), call('note.tasks')])
+    return Promise.all([call('note.notebooks'), call('note.list', listParams()), call('note.tasks')])
       .then(function (r) {
         S.notebooks = (r[0] && r[0].items) || [];
         S.docs = (r[1] && r[1].items) || [];
         S.tasks = (r[2] && r[2].items) || [];
-      });
+      })
+      .then(loadFolders);
   }
 
   function runSearch() {

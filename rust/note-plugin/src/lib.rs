@@ -430,4 +430,58 @@ mod tests {
         );
         assert_ne!(rc, 0, "没有数据目录时必须让宿主加载失败");
     }
+
+    /// note.list 的三个范围：无参全量（**含文件夹里**）、按笔记本、按文件夹。
+    ///
+    /// 原来无参只列根级（`documents_in_folder(nb, None)`）—— 一有文件夹，
+    /// 里面的笔记在界面上永远看不到，而 core 里明明存着。
+    #[test]
+    fn list_scope_includes_folder_docs_and_filters() {
+        let _g = serial();
+        let dir = tmp("list_scope");
+        init(&dir);
+
+        let (nb1, nb2, folder);
+        // 注意路径：NoteApi 打开的是 `dir/notes/landc_note.json`，不是 dir/note.json ——
+        // 造到另一个文件里，接口那边读出来当然是空集。
+        let db = dir.join("notes").join("landc_note.json");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        {
+            let mut core = core_note::NoteCore::open(&db).expect("open");
+            let ctx = core_note::AuthContext::local();
+            let n1 = core.write_as(&ctx).create_notebook("工作".into(), None).expect("nb1");
+            let n2 = core.write_as(&ctx).create_notebook("生活".into(), None).expect("nb2");
+            let f = core.write_as(&ctx).create_folder(&n1.id, "项目A".into(), None).expect("folder");
+            core.write_as(&ctx).create_document(&n1.id, "根级".into(), "".into(), None).expect("d1");
+            core.write_as(&ctx).create_document(&n1.id, "文件夹里的".into(), "".into(), Some(f.id.clone())).expect("d2");
+            core.write_as(&ctx).create_document(&n2.id, "另一本".into(), "".into(), None).expect("d3");
+            nb1 = n1.id;
+            nb2 = n2.id;
+            folder = f.id;
+        }
+
+        // 无参 = 全部：三篇都在（含文件夹里的那篇 —— 这是修掉的 bug）
+        let all = invoke("note.list", "null");
+        let items = all["data"]["items"].as_array().expect("items");
+        assert_eq!(items.len(), 3, "无参必须列全，含文件夹里的：{all}");
+
+        // 按笔记本：只该本两篇
+        let by_nb = invoke("note.list", &serde_json::json!({ "notebookId": nb1 }).to_string());
+        let items = by_nb["data"]["items"].as_array().expect("items");
+        assert_eq!(items.len(), 2, "nb1 应有两篇：{by_nb}");
+        assert!(items.iter().all(|d| d["notebookId"] == nb1), "只能是 nb1 的");
+
+        // 按文件夹：只该文件夹里一篇
+        let by_folder = invoke(
+            "note.list",
+            &serde_json::json!({ "notebookId": nb1, "folderId": folder }).to_string(),
+        );
+        let items = by_folder["data"]["items"].as_array().expect("items");
+        assert_eq!(items.len(), 1, "文件夹里只有一篇：{by_folder}");
+        assert_eq!(items[0]["title"], "文件夹里的");
+
+        // 另一本只一篇
+        let nb2_list = invoke("note.list", &serde_json::json!({ "notebookId": nb2 }).to_string());
+        assert_eq!(nb2_list["data"]["items"].as_array().unwrap().len(), 1);
+    }
 }

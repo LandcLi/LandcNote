@@ -119,13 +119,28 @@ impl NoteApi {
                 }))
             }
             // 列表：只要稳定字段；格式化是壳的事，这里给原始值。
+            // 列文档。参数可选：
+            //   {notebookId}            → 该笔记本全部（不分文件夹层级）
+            //   {notebookId, folderId}  → 该文件夹里的
+            //   无参                    → 所有笔记本的、所有层级
+            //
+            // 这里**不是**「过滤」而是「改枚举口径」：原来无参只列
+            // `documents_in_folder(nb, None)`（根级），文件夹里的笔记在界面上
+            // 永远看不到 —— core 有、没有出口。一有文件夹用户就「丢笔记」。
             "note.list" => {
                 let view = core.read_as(&ctx);
-                let items: Vec<Value> = view
-                    .notebooks()
-                    .iter()
-                    .flat_map(|n| view.documents_in_folder(&n.id, None))
-                    .collect::<Vec<_>>()
+                let notebook_id = params.get("notebookId").and_then(|v| v.as_str());
+                let folder_id = params.get("folderId").and_then(|v| v.as_str());
+                let docs: Vec<_> = match (notebook_id, folder_id) {
+                    (Some(nb), Some(f)) => view.documents_in_folder(nb, Some(f.to_string())),
+                    (Some(nb), None) => view.documents_in_notebook(nb),
+                    _ => view
+                        .notebooks()
+                        .iter()
+                        .flat_map(|n| view.documents_in_notebook(&n.id))
+                        .collect(),
+                };
+                let items: Vec<Value> = docs
                     .into_iter()
                     .map(|d| {
                         serde_json::json!({
