@@ -171,6 +171,8 @@
     confirmTreeRm: null,
     // 编辑器的「移动」目标选择条（D136）：false | true
     moving: false,
+    // note.stats 的返回（D137）：null = 没有/没拉到
+    stats: null,
     docs: [],
     tasks: [],
     current: null,          // 打开的文档（含 content）
@@ -353,6 +355,15 @@
     if (!tree) return;
     tree.innerHTML = '';
 
+    // 统计一行（D137）：篇数 / 本数 / 未完成待办。没有 stats 的旧宿主直接不显示
+    if (S.stats) {
+      var st = S.stats;
+      var line = el('div', 'stats', (st.documents || 0) + ' 篇 · ' + (st.notebooks || 0) + ' 本'
+        + (st.openTasks ? ' · ' + st.openTasks + ' 待办' : ''));
+      line.style.cssText = 'font-size:12px;opacity:.55;padding:2px 12px 8px';
+      tree.appendChild(line);
+    }
+
     // 顶：全部（跨笔记本、跨层级）
     var all = el('div', 'item' + (S.scope.notebookId == null && !S.scope.special ? ' on' : ''));
     all.appendChild(el('span', 't', '全部笔记'));
@@ -380,20 +391,39 @@
       row.onclick = function () { setScope(nb.id, null); };
       g.appendChild(row);
 
-      // 顶层文件夹（note.folders 拉来的）。原来 S.folders 初始化了却没填，
-      // 文件夹里的笔记在界面上永远看不到 —— 现在有入口了。
-      var fs = S.folders[nb.id + '/'] || [];
-      fs.forEach(function (f) {
-        var fr = el('div', 'item' + (S.scope.folderId === f.id ? ' on' : ''));
-        fr.appendChild(el('span', 't', '▸ ' + f.name));
-        fr.onclick = function () { setScope(nb.id, f.id); };
-        g.appendChild(fr);
-      });
+      // 文件夹树（D137）：递归到 core 的层级上限，深度缩进。
+      // D132 只画顶层 —— 子文件夹在树里看不到，只能靠「全部」里翻。
+      paintFolderLevel(g, nb.id, null, 0);
 
       tree.appendChild(g);
     });
     if (!S.notebooks.length) tree.appendChild(el('div', 'empty', '还没有笔记本'));
     treeAddBar(tree);
+  }
+
+  /// 移动目标按钮（D137：全部层级，子层带 ↳ 前缀）。原来只列顶层。
+  function addMoveTargets(bar, nbId, parentId, depth) {
+    var fs = S.folders[nbId + '/' + (parentId || '')] || [];
+    fs.forEach(function (f) {
+      var fb = el('button', S.current && S.current.folderId === f.id ? 'on' : '', (depth > 0 ? '↳ ' : '') + f.name);
+      fb.onclick = function () { doMove(f.id); };
+      bar.appendChild(fb);
+      addMoveTargets(bar, nbId, f.id, depth + 1);
+    });
+  }
+
+  /// 递归画一层文件夹（D137）。子层从 S.folders[nbId + '/' + parentId] 取，
+  /// 由 loadFolderLevel 填好。深度用缩进表示（core 上限 3 层）。
+  function paintFolderLevel(g, nbId, parentId, depth) {
+    var fs = S.folders[nbId + '/' + (parentId || '')] || [];
+    fs.forEach(function (f) {
+      var fr = el('div', 'item' + (S.scope.folderId === f.id ? ' on' : ''));
+      if (depth > 0) fr.style.paddingLeft = (16 + depth * 14) + 'px';
+      fr.appendChild(el('span', 't', '▸ ' + f.name));
+      fr.onclick = function () { setScope(nbId, f.id); };
+      g.appendChild(fr);
+      paintFolderLevel(g, nbId, f.id, depth + 1);
+    });
   }
 
   /// 树底部操作栏（D133/D134）。
@@ -588,12 +618,7 @@
       var toRoot = el('button', S.current.folderId ? '' : 'on', '根（不归档）');
       toRoot.onclick = function () { doMove(null); };
       mbar.appendChild(toRoot);
-      var mfs = S.folders[(S.current.notebookId || '') + '/'] || [];
-      mfs.forEach(function (f) {
-        var fb = el('button', S.current.folderId === f.id ? 'on' : '', f.name);
-        fb.onclick = function () { doMove(f.id); };
-        mbar.appendChild(fb);
-      });
+      addMoveTargets(mbar, S.current.notebookId || '', null, 0);
       head.parentNode.insertBefore(mbar, head.nextSibling);
     }
     if (S.confirmingDelete && S.current) {
@@ -661,22 +686,40 @@
     });
   }
 
-  /// 每个笔记本的顶层文件夹。只取一层（core 的层级上限是 3，界面先给顶层；
-  /// 子层展开属于「用起来再说」）。
+  /// 每个笔记本的文件夹树（D137：递归到 core 的层级上限）。
+  /// key = notebookId + '/' + parentId（顶层 parentId 为空）；`note.folders` 只回一层，
+  /// 所以每拿到一层就对其子项再问一次 —— 没子项的立刻结束，不会空转。
   function loadFolders() {
     return Promise.all(S.notebooks.map(function (nb) {
-      return call('note.folders', { notebookId: nb.id }).then(function (d) {
-        S.folders[nb.id + '/'] = (d && d.items) || [];
-      }, function () { S.folders[nb.id + '/'] = []; });
+      return loadFolderLevel(nb.id, null);
     }));
   }
 
+  function loadFolderLevel(nbId, parentId) {
+    var params = { notebookId: nbId };
+    if (parentId) params.parentId = parentId;
+    return call('note.folders', params).then(function (d) {
+      var items = (d && d.items) || [];
+      S.folders[nbId + '/' + (parentId || '')] = items;
+      return Promise.all(items.map(function (f) { return loadFolderLevel(nbId, f.id); }));
+    }, function () {
+      S.folders[nbId + '/' + (parentId || '')] = [];
+    });
+  }
+
   function loadBase() {
-    return Promise.all([call('note.notebooks'), call('note.list', listParams()), call('note.tasks')])
+    return Promise.all([
+      call('note.notebooks'),
+      call('note.list', listParams()),
+      call('note.tasks'),
+      // 统计（D137）：读失败不阻塞界面（旧宿主没 note.stats）
+      call('note.stats').catch(function () { return null; }),
+    ])
       .then(function (r) {
         S.notebooks = (r[0] && r[0].items) || [];
         S.docs = (r[1] && r[1].items) || [];
         S.tasks = (r[2] && r[2].items) || [];
+        S.stats = r[3] || null;
       })
       .then(loadFolders);
   }
