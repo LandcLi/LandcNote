@@ -98,6 +98,7 @@ impl NoteApi {
         "note.recent",
         "note.stats",
         "note.favorite.toggle",
+        "note.move",
     ];
 
     /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
@@ -518,6 +519,25 @@ impl NoteApi {
                     Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
                 }
             }
+            // 移动文档（D136）：进某个文件夹，或 `folderId` 缺省/空 = 回根。
+            // 归属校验在 core（跨本文件夹会 Invalid）—— 插件只负责转参数、不重写规则。
+            "note.move" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.move 需要 id")),
+                };
+                let folder_id = params
+                    .get("folderId")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                match core.write_as(&ctx).move_document(&id, folder_id) {
+                    Ok(d) => Ok(serde_json::json!({
+                        "id": d.id, "folderId": d.folder_id, "notebookId": d.notebook_id,
+                    })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
             // 勾选/取消任务。`done` 缺省 true（点一下就是完成）。
             "note.task.toggle" => {
                 let id = match params.get("id").and_then(|v| v.as_str()) {
@@ -673,7 +693,7 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            23,
+            24,
             "数量变了就顺手改这条，别让它悄悄涨。\
              6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
              12 → 13 是 D125（加 note.config，让设置真正生效）；\
@@ -682,6 +702,7 @@ mod tests {
              15 → 19 是 D134（加 notebook/folder 的 rename 与 rm：建错了删不掉）；\
              19 → 23 是 D135（加 favorites / recent / stats / favorite.toggle：\
              笔记多了之后的「找回来」入口）；\
+             23 → 24 是 D136（加 note.move：文件夹建好了，笔记得放得进去）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
     }

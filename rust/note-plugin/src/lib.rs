@@ -357,6 +357,8 @@ mod tests {
             ("note.recent", "note:read"),
             ("note.stats", "note:read"),
             ("note.favorite.toggle", "note:write"),
+            // D136：移动文档是写（把笔记挪进/挪出文件夹）。
+            ("note.move", "note:write"),
         ] {
             let spec = requires
                 .get(name)
@@ -661,5 +663,76 @@ mod tests {
         let st = invoke("note.stats", "null");
         assert_eq!(st["data"]["documents"], 2, "stats 应报 2 篇：{st}");
         assert!(st["data"]["notebooks"].as_u64().unwrap() >= 1, "至少有默认笔记本");
+    }
+
+    /// 移动文档（D136）：进文件夹 / 回根 / 跨本文件夹被拒。
+    #[test]
+    fn move_document_to_folder_and_back() {
+        let _g = serial();
+        let dir = tmp("move_doc");
+        init(&dir);
+
+        let db = dir.join("notes").join("landc_note.json");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let (nb_a, fa, fb, doc_id);
+        {
+            let mut core = core_note::NoteCore::open(&db).unwrap();
+            let ctx = core_note::AuthContext::local();
+            let a = core.write_as(&ctx).create_notebook("A".into(), None).unwrap();
+            let b = core.write_as(&ctx).create_notebook("B".into(), None).unwrap();
+            let f_a = core.write_as(&ctx).create_folder(&a.id, "A夹".into(), None).unwrap();
+            let f_b = core.write_as(&ctx).create_folder(&b.id, "B夹".into(), None).unwrap();
+            let d = core
+                .write_as(&ctx)
+                .create_document(&a.id, "要移动的".into(), "".into(), None)
+                .unwrap();
+            nb_a = a.id;
+            fa = f_a.id;
+            fb = f_b.id;
+            doc_id = d.id;
+        }
+
+        // 进文件夹
+        let r = invoke(
+            "note.move",
+            &serde_json::json!({ "id": doc_id, "folderId": fa }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "move 进夹: {r}");
+        assert_eq!(r["data"]["folderId"], fa);
+        let in_f = invoke(
+            "note.list",
+            &serde_json::json!({ "notebookId": nb_a, "folderId": fa }).to_string(),
+        );
+        assert_eq!(
+            in_f["data"]["items"].as_array().unwrap().len(),
+            1,
+            "移动后夹里应有：{in_f}"
+        );
+
+        // 回根（folderId 缺省）
+        let r = invoke("note.move", &serde_json::json!({ "id": doc_id }).to_string());
+        assert_eq!(r["ok"], true, "move 回根: {r}");
+        let in_f = invoke(
+            "note.list",
+            &serde_json::json!({ "notebookId": nb_a, "folderId": fa }).to_string(),
+        );
+        assert_eq!(
+            in_f["data"]["items"].as_array().unwrap().len(),
+            0,
+            "回根后夹里不该有：{in_f}"
+        );
+        let all = invoke("note.list", &serde_json::json!({ "notebookId": nb_a }).to_string());
+        assert_eq!(
+            all["data"]["items"].as_array().unwrap().len(),
+            1,
+            "全量仍能看到（没丢）：{all}"
+        );
+
+        // 跨本文件夹：core 拒（Invalid），插件包成 WRITE_FAILED
+        let r = invoke(
+            "note.move",
+            &serde_json::json!({ "id": doc_id, "folderId": fb }).to_string(),
+        );
+        assert_eq!(r["ok"], false, "跨本移动必须拒：{r}");
     }
 }

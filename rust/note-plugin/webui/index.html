@@ -169,6 +169,8 @@
     // 删除必须二次确认 —— 删笔记本是级联，界面要先把后果说清再让用户点。
     renaming: null,
     confirmTreeRm: null,
+    // 编辑器的「移动」目标选择条（D136）：false | true
+    moving: false,
     docs: [],
     tasks: [],
     current: null,          // 打开的文档（含 content）
@@ -308,6 +310,20 @@
       });
     };
     head.appendChild(star);
+
+    // 移动（D136）：展开一个选择条（根 / 该本顶层文件夹）
+    var move = el('button', '', '移动');
+    move.onclick = function () {
+      if (!S.current) return;
+      S.moving = !S.moving;
+      // 移动要用到该本的文件夹列表：可能还没拉过（从「最近/收藏」打开的）
+      if (S.moving && !S.folders[(S.current.notebookId || '') + '/']) {
+        loadFolders().then(paint);
+      } else {
+        paint();
+      }
+    };
+    head.appendChild(move);
 
     var del = el('button', 'danger', '删除');
     del.onclick = function () {
@@ -564,6 +580,22 @@
     // 删除确认条：插在标题栏下面（不用 window.confirm —— iframe 里常被拦）
     var old = root.querySelector('.confirm');
     if (old) old.remove();
+
+    // 移动目标条（D136）：根 + 该本顶层文件夹。只列顶层 —— 子层展开还没做（D132）
+    if (S.moving && S.current) {
+      var mbar = el('div', 'confirm');
+      mbar.appendChild(el('span', '', '移到：'));
+      var toRoot = el('button', S.current.folderId ? '' : 'on', '根（不归档）');
+      toRoot.onclick = function () { doMove(null); };
+      mbar.appendChild(toRoot);
+      var mfs = S.folders[(S.current.notebookId || '') + '/'] || [];
+      mfs.forEach(function (f) {
+        var fb = el('button', S.current.folderId === f.id ? 'on' : '', f.name);
+        fb.onclick = function () { doMove(f.id); };
+        mbar.appendChild(fb);
+      });
+      head.parentNode.insertBefore(mbar, head.nextSibling);
+    }
     if (S.confirmingDelete && S.current) {
       var bar = el('div', 'confirm');
       bar.appendChild(el('span', '', '删除「' + (S.current.title || '无标题') + '」？不可恢复。'));
@@ -730,6 +762,19 @@
     return call('note.rm', { id: id }).then(function () {
       S.current = null; S.editing = false; S.confirmingDelete = false;
       return loadBase();
+    }).then(paint).catch(fail);
+  }
+
+  /// 移动当前文档（D136）：folderId 传 null = 回根。成功后重拉当前列表 ——
+  /// 在「文件夹」视图里移走它就该从列表里消失，在「全部/最近」里只是换个归属。
+  function doMove(folderId) {
+    if (!S.current) return;
+    var p = { id: S.current.id };
+    if (folderId) p.folderId = folderId;
+    return call('note.move', p).then(function (d) {
+      S.moving = false;
+      S.current.folderId = (d && d.folderId) || null;
+      return loadList();
     }).then(paint).catch(fail);
   }
 

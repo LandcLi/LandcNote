@@ -52,7 +52,8 @@
     "note.favorites": "note:read",
     "note.recent": "note:read",
     "note.stats": "note:read",
-    "note.favorite.toggle": "note:write"
+    "note.favorite.toggle": "note:write",
+    "note.move": "note:write"
   },
   "settings": [
     {
@@ -237,6 +238,12 @@
       "description": "切换收藏",
       "params": "{ id }",
       "returns": "{ id, favorite }"
+    },
+    {
+      "name": "note.move",
+      "description": "移动笔记到文件夹（folderId 缺省/空 = 回根）",
+      "params": "{ id, folderId? }",
+      "returns": "{ id, folderId, notebookId }"
     }
   ]
 }

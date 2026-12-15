@@ -72,6 +72,44 @@ fn delete_folder_non_recursive_keeps_documents() {
     assert_eq!(still_in_child[0].id, doc.id);
 }
 
+/// 移动文档：同本文件夹可以、跨本文件夹必须拒（D136）。
+///
+/// 跨本原本能成功 —— 文档的 notebook_id 不变、folder_id 指到别本的文件夹，
+/// 两个查询（documents_in_folder 要两列同时等）都不认它，列表里等于消失。
+#[test]
+fn move_document_rejects_foreign_folder_and_moves_within_notebook() {
+    let mut core = NoteCore::open(temp_path("move")).unwrap();
+    let a = core.create_notebook("A".into(), None).unwrap();
+    let b = core.create_notebook("B".into(), None).unwrap();
+    let fa = core.create_folder(&a.id, "A夹".into(), None).unwrap();
+    let fb = core.create_folder(&b.id, "B夹".into(), None).unwrap();
+    let doc = core
+        .create_document(&a.id, "笔记".into(), "".into(), None)
+        .unwrap();
+
+    // 同本：进文件夹 → 夹里可见；回根 → 根可见
+    let moved = core.move_document(&doc.id, Some(fa.id.clone())).unwrap();
+    assert_eq!(moved.folder_id.as_deref(), Some(fa.id.as_str()));
+    assert_eq!(
+        core.documents_in_folder(&a.id, Some(fa.id.clone())).len(),
+        1,
+        "移进文件夹后在夹里可见"
+    );
+    let back = core.move_document(&doc.id, None).unwrap();
+    assert_eq!(back.folder_id, None);
+    assert_eq!(
+        core.documents_in_folder(&a.id, None).len(),
+        1,
+        "移回根后在根列表可见"
+    );
+
+    // 跨本：拒，且不留下坏数据
+    let err = core.move_document(&doc.id, Some(fb.id.clone())).unwrap_err();
+    assert!(matches!(err, crate::CoreError::Invalid(_)), "跨本必须 Invalid：{err:?}");
+    let still = core.document(&doc.id).unwrap();
+    assert_eq!(still.folder_id, None, "被拒的移动不能改数据");
+}
+
 #[test]
 fn update_content_autofills_empty_title() {
     let mut core = NoteCore::open(temp_path("autotitle")).unwrap();

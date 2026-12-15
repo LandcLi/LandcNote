@@ -533,9 +533,27 @@ impl NoteStore {
     }
 
     pub fn move_document(&mut self, id: &str, folder_id: Option<String>) -> CoreResult<Document> {
+        // 归属校验：文档的笔记本是既定的；目标文件夹必须在**同一本**里。
+        // 不校验时传别本的 folder_id 也能成功，造出 notebook_id 与 folder_id
+        // 不一致的文档 —— 它不在任何 documents_in_folder 的结果里（那个查询
+        // 要两列同时等），列表里等于消失（D136）。
+        let doc_nb = self
+            .documents
+            .iter()
+            .find(|d| d.id == id)
+            .ok_or_else(|| CoreError::not_found("文档", id))?
+            .notebook_id
+            .clone();
         if let Some(fid) = folder_id.as_deref() {
-            if !self.folders.iter().any(|f| f.id == fid) {
-                return Err(CoreError::not_found("文件夹", fid));
+            let f = self
+                .folders
+                .iter()
+                .find(|f| f.id == fid)
+                .ok_or_else(|| CoreError::not_found("文件夹", fid))?;
+            if f.notebook_id != doc_nb {
+                return Err(CoreError::Invalid(format!(
+                    "文件夹 {fid} 不在文档 {id} 的笔记本里（跨本移动不是改 folder_id 能做的事）"
+                )));
             }
         }
         let doc = self
