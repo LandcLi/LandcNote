@@ -318,6 +318,10 @@ impl NoteCore {
         self.mutate(|s| s.move_document(id, folder_id))
     }
 
+    pub(crate) fn move_document_to_notebook(&mut self, id: &str, notebook_id: &str) -> CoreResult<Document> {
+        self.mutate(|s| s.move_document_to_notebook(id, notebook_id))
+    }
+
     pub(crate) fn delete_document(&mut self, id: &str) -> CoreResult<()> {
         self.mutate(|s| s.delete_document(id))
     }

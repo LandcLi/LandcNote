@@ -110,6 +110,38 @@ fn move_document_rejects_foreign_folder_and_moves_within_notebook() {
     assert_eq!(still.folder_id, None, "被拒的移动不能改数据");
 }
 
+/// 跨本移动（D138）：改 notebook_id、**清 folder_id**（旧本的夹不能留）、目标本要存在。
+#[test]
+fn move_document_to_notebook_resets_folder_and_requires_target() {
+    let mut core = NoteCore::open(temp_path("move_nb")).unwrap();
+    let a = core.create_notebook("A".into(), None).unwrap();
+    let b = core.create_notebook("B".into(), None).unwrap();
+    let fa = core.create_folder(&a.id, "A夹".into(), None).unwrap();
+    let doc = core
+        .create_document(&a.id, "跨本".into(), "".into(), Some(fa.id.clone()))
+        .unwrap();
+
+    // 先在 A 的文件夹里 → 移到 B：进 B 的根、旧夹清掉
+    let moved = core.move_document_to_notebook(&doc.id, &b.id).unwrap();
+    assert_eq!(moved.notebook_id, b.id);
+    assert_eq!(moved.folder_id, None, "跨本必须清 folder_id");
+    assert_eq!(
+        core.documents_in_folder(&b.id, None).len(),
+        1,
+        "在 B 根可见"
+    );
+    assert_eq!(
+        core.documents_in_folder(&a.id, Some(fa.id.clone())).len(),
+        0,
+        "A 夹里不该有"
+    );
+
+    // 目标本不存在 → NotFound，且文档不动
+    let err = core.move_document_to_notebook(&doc.id, "nope").unwrap_err();
+    assert!(matches!(err, crate::CoreError::NotFound(_)), "目标本不存在：{err:?}");
+    assert_eq!(core.document(&doc.id).unwrap().notebook_id, b.id);
+}
+
 #[test]
 fn update_content_autofills_empty_title() {
     let mut core = NoteCore::open(temp_path("autotitle")).unwrap();

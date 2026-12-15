@@ -263,6 +263,10 @@ impl WriteView<'_> {
         self.core.move_document(id, folder_id)
     }
 
+    pub fn move_document_to_notebook(&mut self, id: &str, notebook_id: &str) -> CoreResult<Document> {
+        self.core.move_document_to_notebook(id, notebook_id)
+    }
+
     pub fn delete_document(&mut self, id: &str) -> CoreResult<()> {
         self.core.delete_document(id)
     }

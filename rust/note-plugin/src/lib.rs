@@ -359,6 +359,12 @@ mod tests {
             ("note.favorite.toggle", "note:write"),
             // D136：移动文档是写（把笔记挪进/挪出文件夹）。
             ("note.move", "note:write"),
+            // D138：任务清单 —— 读是 task:read，增改删是 task:write（任务域里
+            // 统一写，和 task.toggle 一致；没有 task:delete 这个串）。
+            ("note.tasklists", "task:read"),
+            ("note.tasklist.add", "task:write"),
+            ("note.tasklist.rename", "task:write"),
+            ("note.tasklist.rm", "task:write"),
         ] {
             let spec = requires
                 .get(name)
@@ -734,5 +740,81 @@ mod tests {
             &serde_json::json!({ "id": doc_id, "folderId": fb }).to_string(),
         );
         assert_eq!(r["ok"], false, "跨本移动必须拒：{r}");
+    }
+
+    /// 任务清单多本（D138）：建清单 → 各加任务 → 按清单过滤 → 改名 → 删清单级联。
+    #[test]
+    fn task_lists_are_separate_and_rm_cascades() {
+        let _g = serial();
+        let dir = tmp("tasklists");
+        init(&dir);
+
+        let ls = invoke("note.tasklists", "null");
+        let items = ls["data"]["items"].as_array().unwrap();
+        assert!(!items.is_empty(), "至少有默认清单：{ls}");
+        let default_id = items[0]["id"].as_str().unwrap().to_string();
+
+        let r = invoke("note.tasklist.add", r#"{"name":"工作"}"#);
+        assert_eq!(r["ok"], true, "tasklist.add: {r}");
+        let work = r["data"]["id"].as_str().unwrap().to_string();
+
+        let t1 = invoke(
+            "note.task.add",
+            &serde_json::json!({ "title": "默认的事", "listId": default_id }).to_string(),
+        );
+        assert_eq!(t1["ok"], true);
+        let t2 = invoke(
+            "note.task.add",
+            &serde_json::json!({ "title": "工作的事", "listId": work }).to_string(),
+        );
+        assert_eq!(t2["ok"], true);
+
+        // 按清单过滤
+        let d_tasks = invoke(
+            "note.tasks",
+            &serde_json::json!({ "listId": default_id }).to_string(),
+        );
+        assert_eq!(
+            d_tasks["data"]["items"].as_array().unwrap().len(),
+            1,
+            "默认清单 1 条：{d_tasks}"
+        );
+        let w_tasks = invoke("note.tasks", &serde_json::json!({ "listId": work }).to_string());
+        assert_eq!(
+            w_tasks["data"]["items"].as_array().unwrap().len(),
+            1,
+            "工作清单 1 条：{w_tasks}"
+        );
+        assert_eq!(w_tasks["data"]["items"][0]["title"], "工作的事");
+
+        // 不传 listId = 全部（向后兼容）
+        let all = invoke("note.tasks", "null");
+        assert_eq!(
+            all["data"]["items"].as_array().unwrap().len(),
+            2,
+            "不过滤应 2 条：{all}"
+        );
+
+        // 改名
+        let r = invoke(
+            "note.tasklist.rename",
+            &serde_json::json!({ "id": work, "name": "工作二" }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "tasklist.rename: {r}");
+        let ls = invoke("note.tasklists", "null");
+        assert!(
+            ls["data"]["items"].as_array().unwrap().iter().any(|l| l["id"] == work && l["name"] == "工作二"),
+            "改名后列表里应是新名：{ls}"
+        );
+
+        // 删清单 → 级联删它下面的任务
+        let r = invoke("note.tasklist.rm", &serde_json::json!({ "id": work }).to_string());
+        assert_eq!(r["ok"], true, "tasklist.rm: {r}");
+        let all = invoke("note.tasks", "null");
+        assert_eq!(
+            all["data"]["items"].as_array().unwrap().len(),
+            1,
+            "删清单应级联清任务：{all}"
+        );
     }
 }

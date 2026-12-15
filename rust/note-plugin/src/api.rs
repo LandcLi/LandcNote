@@ -99,6 +99,10 @@ impl NoteApi {
         "note.stats",
         "note.favorite.toggle",
         "note.move",
+        "note.tasklists",
+        "note.tasklist.add",
+        "note.tasklist.rename",
+        "note.tasklist.rm",
     ];
 
     /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
@@ -187,9 +191,15 @@ impl NoteApi {
             }
             // 任务列表：只回稳定字段。这条与 `note-cli tasks --json` 同一个数据源。
             "note.tasks" => {
+                // listId 可选（D138）：不给 = 所有清单（向后兼容）；给 = 该清单。
+                let list_id = params
+                    .get("listId")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
                 let view = core.read_as(&ctx);
                 let items: Vec<Value> = view
-                    .tasks(None, None)
+                    .tasks(list_id, None)
                     .into_iter()
                     .map(|t| {
                         serde_json::json!({
@@ -216,12 +226,18 @@ impl NoteApi {
                 Ok(serde_json::json!({ "hits": hits }))
             }
             // 写任务：同样的 `WriteView::create_task`，归属规则与 CLI 一致。
+            // 新增待办（D138）：listId 可选 —— 不给用第一个清单（旧行为）。
             "note.task.add" => {
                 let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("");
                 if title.trim().is_empty() {
                     return Err(ApiError::new("BAD_PARAMS", "note.task.add 需要 title"));
                 }
-                let list = core.read_as(&ctx).task_lists().first().map(|l| l.id.clone());
+                let list = params
+                    .get("listId")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .or_else(|| core.read_as(&ctx).task_lists().first().map(|l| l.id.clone()));
                 match core.write_as(&ctx).create_task(
                     list,
                     title.to_string(),
@@ -519,23 +535,43 @@ impl NoteApi {
                     Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
                 }
             }
-            // 移动文档（D136）：进某个文件夹，或 `folderId` 缺省/空 = 回根。
-            // 归属校验在 core（跨本文件夹会 Invalid）—— 插件只负责转参数、不重写规则。
+            // 移动文档（D136/D138）：进某个文件夹、回根、或跨笔记本（移到该本根）。
+            // 同本归属校验与跨本清 folder_id 都在 core —— 插件只转参数、不重写规则。
             "note.move" => {
                 let id = match params.get("id").and_then(|v| v.as_str()) {
                     Some(s) if !s.is_empty() => s.to_string(),
                     _ => return Err(ApiError::new("BAD_PARAMS", "note.move 需要 id")),
                 };
+                let notebook_id = params
+                    .get("notebookId")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
                 let folder_id = params
                     .get("folderId")
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty())
                     .map(|s| s.to_string());
-                match core.write_as(&ctx).move_document(&id, folder_id) {
-                    Ok(d) => Ok(serde_json::json!({
-                        "id": d.id, "folderId": d.folder_id, "notebookId": d.notebook_id,
-                    })),
-                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                if let Some(nb) = notebook_id.as_deref() {
+                    if folder_id.is_some() {
+                        return Err(ApiError::new(
+                            "BAD_PARAMS",
+                            "note.move 的 notebookId 与 folderId 不能同时给（先跨本、再进夹）",
+                        ));
+                    }
+                    match core.write_as(&ctx).move_document_to_notebook(&id, nb) {
+                        Ok(d) => Ok(serde_json::json!({
+                            "id": d.id, "folderId": d.folder_id, "notebookId": d.notebook_id,
+                        })),
+                        Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                    }
+                } else {
+                    match core.write_as(&ctx).move_document(&id, folder_id) {
+                        Ok(d) => Ok(serde_json::json!({
+                            "id": d.id, "folderId": d.folder_id, "notebookId": d.notebook_id,
+                        })),
+                        Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                    }
                 }
             }
             // 勾选/取消任务。`done` 缺省 true（点一下就是完成）。
@@ -550,6 +586,70 @@ impl NoteApi {
                     .set_task_done(id, done)
                     .map_err(|e| ApiError::new("WRITE_FAILED", e.to_string()))?;
                 Ok(serde_json::json!({ "id": t.id, "done": t.done }))
+            }
+            // 任务清单（D138）：core 有 task_lists/create/rename/delete，插件没暴露 ——
+            // 界面只有一个默认清单，所有待办挤在一起。
+            //
+            // **delete 是级联**：该清单下的任务（含后代）一起删；删默认清单时第一个
+            // 顶上、删空 core 会 normalize 重建 —— 界面确认文案要说清级联。
+            "note.tasklists" => {
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .task_lists()
+                    .iter()
+                    .map(|l| {
+                        serde_json::json!({
+                            "id": l.id, "name": l.name, "color": l.color,
+                            "isDefault": l.is_default, "sortOrder": l.sort_order,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            "note.tasklist.add" => {
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.tasklist.add 需要 name"));
+                }
+                let color = params.get("color").and_then(|v| v.as_str()).map(|s| s.to_string());
+                match core.write_as(&ctx).create_task_list(name, color) {
+                    Ok(l) => Ok(serde_json::json!({ "id": l.id, "name": l.name })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            "note.tasklist.rename" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.tasklist.rename 需要 id")),
+                };
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.tasklist.rename 需要 name"));
+                }
+                match core.write_as(&ctx).rename_task_list(&id, name) {
+                    Ok(l) => Ok(serde_json::json!({ "id": l.id, "name": l.name })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            "note.tasklist.rm" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.tasklist.rm 需要 id")),
+                };
+                match core.write_as(&ctx).delete_task_list(&id) {
+                    Ok(()) => Ok(serde_json::json!({ "deleted": true })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
             }
             other => Err(ApiError::new("NO_METHOD", format!("未知方法: {other}"))),
         }
@@ -693,7 +793,7 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            24,
+            28,
             "数量变了就顺手改这条，别让它悄悄涨。\
              6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
              12 → 13 是 D125（加 note.config，让设置真正生效）；\
@@ -703,6 +803,8 @@ mod tests {
              19 → 23 是 D135（加 favorites / recent / stats / favorite.toggle：\
              笔记多了之后的「找回来」入口）；\
              23 → 24 是 D136（加 note.move：文件夹建好了，笔记得放得进去）；\
+             24 → 28 是 D138（加 tasklists / tasklist.add / .rename / .rm：\
+             任务清单只有默认一本、所有待办挤在一起；note.move 加 notebookId）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
     }

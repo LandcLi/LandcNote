@@ -566,6 +566,25 @@ impl NoteStore {
         Ok(doc.clone())
     }
 
+    /// 把文档移到另一个笔记本的**根**（D138）。
+    ///
+    /// 跨本必须清 `folder_id`：那个文件夹属于旧本，留着就是 D136 修掉的
+    /// 「两列不一致 → 任何查询都看不到」。目标本要存在。
+    pub fn move_document_to_notebook(&mut self, id: &str, notebook_id: &str) -> CoreResult<Document> {
+        if !self.notebooks.iter().any(|n| n.id == notebook_id) {
+            return Err(CoreError::not_found("笔记本", notebook_id));
+        }
+        let doc = self
+            .documents
+            .iter_mut()
+            .find(|d| d.id == id)
+            .ok_or_else(|| CoreError::not_found("文档", id))?;
+        doc.notebook_id = notebook_id.to_string();
+        doc.folder_id = None;
+        doc.updated_at = now_ms();
+        Ok(doc.clone())
+    }
+
     pub fn delete_document(&mut self, id: &str) -> CoreResult<()> {
         let before = self.documents.len();
         self.documents.retain(|d| d.id != id);

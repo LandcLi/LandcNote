@@ -53,7 +53,11 @@
     "note.recent": "note:read",
     "note.stats": "note:read",
     "note.favorite.toggle": "note:write",
-    "note.move": "note:write"
+    "note.move": "note:write",
+    "note.tasklists": "task:read",
+    "note.tasklist.add": "task:write",
+    "note.tasklist.rename": "task:write",
+    "note.tasklist.rm": "task:write"
   },
   "settings": [
     {
@@ -157,14 +161,14 @@
     },
     {
       "name": "note.tasks",
-      "description": "列出任务",
-      "params": "无",
+      "description": "待办（listId 缺省 = 所有清单）",
+      "params": "{ listId? }",
       "returns": "{ items: [{ id, title, done }] }"
     },
     {
       "name": "note.task.add",
       "description": "新建一条任务",
-      "params": "{ title }",
+      "params": "{ title, listId? }",
       "returns": "{ id, title }"
     },
     {
@@ -244,6 +248,30 @@
       "description": "移动笔记到文件夹（folderId 缺省/空 = 回根）",
       "params": "{ id, folderId? }",
       "returns": "{ id, folderId, notebookId }"
+    },
+    {
+      "name": "note.tasklists",
+      "description": "任务清单列表",
+      "params": "无",
+      "returns": "{ items: [{ id, name, color, isDefault, sortOrder }] }"
+    },
+    {
+      "name": "note.tasklist.add",
+      "description": "新建任务清单",
+      "params": "{ name, color? }",
+      "returns": "{ id, name }"
+    },
+    {
+      "name": "note.tasklist.rename",
+      "description": "重命名任务清单",
+      "params": "{ id, name }",
+      "returns": "{ id, name }"
+    },
+    {
+      "name": "note.tasklist.rm",
+      "description": "删除任务清单（级联：清单下的任务一起删）",
+      "params": "{ id }",
+      "returns": "{ deleted }"
     }
   ]
 }

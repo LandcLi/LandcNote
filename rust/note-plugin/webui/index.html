@@ -173,6 +173,12 @@
     moving: false,
     // note.stats 的返回（D137）：null = 没有/没拉到
     stats: null,
+    // 任务清单（D138）：清单列表 + 当前选中的清单（null = 全部）
+    taskLists: [],
+    taskListId: null,
+    addingTaskList: false,
+    renamingTaskList: false,
+    confirmTaskListRm: false,
     docs: [],
     tasks: [],
     current: null,          // 打开的文档（含 content）
@@ -263,6 +269,11 @@
     searchBar.appendChild(q);
     listPane.appendChild(searchBar);
 
+    // 任务清单栏（D138）：tasks 模式才显示；内容由 paintTaskListBar 重画
+    var tlb = el('div', 'bar');
+    tlb.id = 'tasklistbar';
+    listPane.appendChild(tlb);
+
     var list = el('div', 'list');
     list.id = 'list';
     listPane.appendChild(list);
@@ -347,6 +358,7 @@
 
     paintTree();
     paintList();
+    paintTaskListBar();
     paintEditor();
   }
 
@@ -410,6 +422,101 @@
       bar.appendChild(fb);
       addMoveTargets(bar, nbId, f.id, depth + 1);
     });
+  }
+
+  // ---------------- 任务清单（D138） ----------------
+  /// 清单栏：全部 / 各清单 / + 清单；选了某清单后 改名/删除。
+  /// 删除必须二次确认 —— **删除是级联的**（清单下的任务一起删，core 的
+  /// delete_task_list 就是这么做的）。
+  function paintTaskListBar() {
+    var bar = root.querySelector('#tasklistbar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    if (S.mode !== 'tasks') { bar.style.display = 'none'; return; }
+    bar.style.display = '';
+
+    if (S.addingTaskList || S.renamingTaskList) {
+      var inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = S.addingTaskList ? '清单名（回车）' : '新名字（回车）';
+      inp.onkeydown = function (e) {
+        if (e.key === 'Enter') {
+          var target = S.addingTaskList ? null : S.taskListId;
+          submitTaskList(inp.value, target);
+        }
+        if (e.key === 'Escape') { S.addingTaskList = false; S.renamingTaskList = false; paint(); }
+      };
+      bar.appendChild(inp);
+      setTimeout(function () { inp.focus(); }, 0);
+      return;
+    }
+
+    if (S.confirmTaskListRm) {
+      var yes = el('button', 'danger', '确认删清单（含任务）');
+      yes.onclick = function () {
+        var id = S.taskListId;
+        S.confirmTaskListRm = false;
+        call('note.tasklist.rm', { id: id }).then(function () {
+          S.taskListId = null;
+          return refreshTaskLists();
+        }).then(paint);
+      };
+      bar.appendChild(yes);
+      var no = el('button', '', '取消');
+      no.onclick = function () { S.confirmTaskListRm = false; paint(); };
+      bar.appendChild(no);
+      return;
+    }
+
+    var bAll = el('button', S.taskListId == null ? 'on' : '', '全部');
+    bAll.onclick = function () { setTaskList(null); };
+    bar.appendChild(bAll);
+    S.taskLists.forEach(function (l) {
+      var b = el('button', S.taskListId === l.id ? 'on' : '', l.name);
+      b.onclick = function () { setTaskList(l.id); };
+      bar.appendChild(b);
+    });
+    var bAdd = el('button', '', '+ 清单');
+    bAdd.onclick = function () { S.addingTaskList = true; paint(); };
+    bar.appendChild(bAdd);
+    if (S.taskListId) {
+      var bRn = el('button', '', '改名');
+      bRn.onclick = function () { S.renamingTaskList = true; paint(); };
+      bar.appendChild(bRn);
+      var bRm = el('button', 'danger', '删除');
+      bRm.onclick = function () { S.confirmTaskListRm = true; paint(); };
+      bar.appendChild(bRm);
+    }
+  }
+
+  /// 切清单 → 拉该清单的 tasks（null = 全部）
+  function setTaskList(id) {
+    S.taskListId = id;
+    var p = id ? call('note.tasks', { listId: id }) : call('note.tasks');
+    return p.then(function (d) {
+      S.tasks = (d && d.items) || [];
+      paint();
+    });
+  }
+
+  /// 建/改名清单（id=null 新建）
+  function submitTaskList(name, id) {
+    name = (name || '').trim();
+    S.addingTaskList = false;
+    S.renamingTaskList = false;
+    if (!name) { paint(); return; }
+    var p = id ? call('note.tasklist.rename', { id: id, name: name })
+               : call('note.tasklist.add', { name: name });
+    p.then(function () { return refreshTaskLists(); }).then(paint);
+  }
+
+  /// 拉清单 + 当前清单的任务（改名/删后要一起刷）；被删的清单不再选中
+  function refreshTaskLists() {
+    return call('note.tasklists').then(function (d) {
+      S.taskLists = (d && d.items) || [];
+      if (S.taskListId && !S.taskLists.some(function (l) { return l.id === S.taskListId; })) S.taskListId = null;
+      return S.taskListId ? call('note.tasks', { listId: S.taskListId }) : call('note.tasks');
+    }).then(function (d) { S.tasks = (d && d.items) || []; });
   }
 
   /// 递归画一层文件夹（D137）。子层从 S.folders[nbId + '/' + parentId] 取，
@@ -619,6 +726,14 @@
       toRoot.onclick = function () { doMove(null); };
       mbar.appendChild(toRoot);
       addMoveTargets(mbar, S.current.notebookId || '', null, 0);
+      // 其他笔记本（D138）：移到那本的根（core 会清 folder_id）
+      S.notebooks.forEach(function (nb) {
+        if (nb.id === (S.current && S.current.notebookId)) return;
+        // 先放一个分隔标记，视觉上区分「本内文件夹」和「别的本」
+        var b = el('button', '', '→ ' + nb.name);
+        b.onclick = function () { doMove(nb.id, true); };
+        mbar.appendChild(b);
+      });
       head.parentNode.insertBefore(mbar, head.nextSibling);
     }
     if (S.confirmingDelete && S.current) {
@@ -708,18 +823,22 @@
   }
 
   function loadBase() {
+    var tasksP = S.taskListId ? call('note.tasks', { listId: S.taskListId }) : call('note.tasks');
     return Promise.all([
       call('note.notebooks'),
       call('note.list', listParams()),
-      call('note.tasks'),
+      tasksP,
       // 统计（D137）：读失败不阻塞界面（旧宿主没 note.stats）
       call('note.stats').catch(function () { return null; }),
+      // 任务清单（D138）：旧宿主没 note.tasklists 也不阻塞
+      call('note.tasklists').catch(function () { return null; }),
     ])
       .then(function (r) {
         S.notebooks = (r[0] && r[0].items) || [];
         S.docs = (r[1] && r[1].items) || [];
         S.tasks = (r[2] && r[2].items) || [];
         S.stats = r[3] || null;
+        S.taskLists = (r[4] && r[4].items) || [];
       })
       .then(loadFolders);
   }
@@ -753,8 +872,11 @@
   function createTask() {
     var t = window.prompt ? window.prompt('任务标题') : null;
     if (t == null || !String(t).trim()) return;
-    call('note.task.add', { title: String(t).trim() })
-      .then(function () { return call('note.tasks'); })
+    var params = { title: String(t).trim() };
+    // 选了清单就加到那个清单（D138）；没选走默认（旧行为）
+    if (S.taskListId) params.listId = S.taskListId;
+    call('note.task.add', params)
+      .then(function () { return S.taskListId ? call('note.tasks', { listId: S.taskListId }) : call('note.tasks'); })
       .then(function (d) { S.tasks = (d && d.items) || []; paintList(); })
       .catch(fail);
   }
@@ -808,15 +930,20 @@
     }).then(paint).catch(fail);
   }
 
-  /// 移动当前文档（D136）：folderId 传 null = 回根。成功后重拉当前列表 ——
-  /// 在「文件夹」视图里移走它就该从列表里消失，在「全部/最近」里只是换个归属。
-  function doMove(folderId) {
+  /// 移动当前文档（D136/D138）：folderId 传 null = 回根；第二参 true 时 id 是
+  /// 目标笔记本（跨本移到那本的根）。成功后重拉当前列表 —— 在文件夹/跨本后
+  /// 它可能从当前列表消失，S.current 的归属也换成本宿主的回答。
+  function doMove(folderId, isNotebook) {
     if (!S.current) return;
     var p = { id: S.current.id };
-    if (folderId) p.folderId = folderId;
+    if (isNotebook) p.notebookId = folderId;
+    else if (folderId) p.folderId = folderId;
     return call('note.move', p).then(function (d) {
       S.moving = false;
-      S.current.folderId = (d && d.folderId) || null;
+      if (d) {
+        if (d.notebookId) S.current.notebookId = d.notebookId;
+        S.current.folderId = d.folderId || null;
+      }
       return loadList();
     }).then(paint).catch(fail);
   }
