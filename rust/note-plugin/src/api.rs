@@ -88,6 +88,7 @@ impl NoteApi {
         "note.task.toggle",
         "note.notebooks",
         "note.folders",
+        "note.notebook.options",
         "note.notebook.add",
         "note.folder.add",
         "note.notebook.rename",
@@ -175,11 +176,17 @@ impl NoteApi {
                     return Err(ApiError::new("BAD_PARAMS", "note.add 需要 title"));
                 }
                 let body = params.get("body").and_then(|v| v.as_str()).unwrap_or("");
-                let notebook = core
-                    .read_as(&ctx)
-                    .notebooks()
-                    .first()
-                    .map(|n| n.id.clone())
+                // D139：设置页「默认笔记本」（动态选项）优先；没设 / 指向已删的本 → 第一个（旧行为）。
+                let want = self
+                    .config
+                    .get("defaultNotebook")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                let view = core.read_as(&ctx);
+                let notebook = want
+                    .and_then(|id| view.notebooks().into_iter().find(|n| n.id == id).map(|n| n.id))
+                    .or_else(|| view.notebooks().first().map(|n| n.id.clone()))
                     .unwrap_or_else(|| "default".into());
                 match core
                     .write_as(&ctx)
@@ -362,6 +369,18 @@ impl NoteApi {
                             "sortOrder": f.sort_order,
                         })
                     })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            // D139：动态选项数据 —— 给设置页的 `optionsFrom` 用（value=笔记本 id、
+            // label=名字）。形状与静态 options 一致（SettingOption 的 value/label），
+            // 宿主拿到直接填回 item.options，前端不用改。
+            "note.notebook.options" => {
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .notebooks()
+                    .iter()
+                    .map(|n| serde_json::json!({ "value": n.id, "label": n.name }))
                     .collect();
                 Ok(serde_json::json!({ "items": items }))
             }
@@ -793,7 +812,7 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            28,
+            29,
             "数量变了就顺手改这条，别让它悄悄涨。\
              6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
              12 → 13 是 D125（加 note.config，让设置真正生效）；\
@@ -805,6 +824,7 @@ mod tests {
              23 → 24 是 D136（加 note.move：文件夹建好了，笔记得放得进去）；\
              24 → 28 是 D138（加 tasklists / tasklist.add / .rename / .rm：\
              任务清单只有默认一本、所有待办挤在一起；note.move 加 notebookId）；\
+             28 → 29 是 D139（加 note.notebook.options：设置页动态选项 optionsFrom 的数据源）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
     }

@@ -365,6 +365,8 @@ mod tests {
             ("note.tasklist.add", "task:write"),
             ("note.tasklist.rename", "task:write"),
             ("note.tasklist.rm", "task:write"),
+            // D139：动态选项数据源（读）。
+            ("note.notebook.options", "note:read"),
         ] {
             let spec = requires
                 .get(name)
@@ -815,6 +817,60 @@ mod tests {
             all["data"]["items"].as_array().unwrap().len(),
             1,
             "删清单应级联清任务：{all}"
+        );
+    }
+
+    /// D139：动态选项数据源 + defaultNotebook 设置真的改变 note.add 的去处。
+    #[test]
+    fn notebook_options_and_default_notebook_setting() {
+        let _g = serial();
+        let dir = tmp("nb_options");
+        init(&dir);
+
+        let db = dir.join("notes").join("landc_note.json");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let second;
+        {
+            let mut core = core_note::NoteCore::open(&db).unwrap();
+            let ctx = core_note::AuthContext::local();
+            let n = core.write_as(&ctx).create_notebook("工作".into(), None).unwrap();
+            second = n.id;
+        }
+
+        // 选项形状：value=id, label=name
+        let opts = invoke("note.notebook.options", "null");
+        let items = opts["data"]["items"].as_array().unwrap();
+        assert!(items.len() >= 2, "选项应含所有本：{opts}");
+        assert!(
+            items.iter().any(|it| it["value"] == second && it["label"] == "工作"),
+            "选项里应有工作本：{opts}"
+        );
+
+        // defaultNotebook 生效：新建的笔记进「工作」
+        let api = crate::api::NoteApi::with_config(
+            &dir,
+            serde_json::json!({ "defaultNotebook": second }),
+        );
+        let r = api
+            .call("note.add", &serde_json::json!({ "title": "设置生效的结果", "body": "" }))
+            .expect("add");
+        let id = r["id"].as_str().expect("id").to_string();
+        let got = invoke("note.get", &serde_json::json!({ "id": id }).to_string());
+        assert_eq!(
+            got["data"]["notebookId"], second,
+            "应进 defaultNotebook 指定的本：{got}"
+        );
+
+        // 没设 → 第一个（旧行为）
+        let api2 = crate::api::NoteApi::with_config(&dir, serde_json::json!({}));
+        let r2 = api2
+            .call("note.add", &serde_json::json!({ "title": "没设", "body": "" }))
+            .expect("add2");
+        let id2 = r2["id"].as_str().unwrap().to_string();
+        let got2 = invoke("note.get", &serde_json::json!({ "id": id2 }).to_string());
+        assert_ne!(
+            got2["data"]["notebookId"], second,
+            "没设不该进第二个本：{got2}"
         );
     }
 }
