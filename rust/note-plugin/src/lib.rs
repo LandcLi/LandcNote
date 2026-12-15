@@ -352,6 +352,11 @@ mod tests {
             ("note.notebook.rm", "note:delete"),
             ("note.folder.rename", "note:write"),
             ("note.folder.rm", "note:delete"),
+            // D135：收藏/最近/统计是读，切换收藏是写。
+            ("note.favorites", "note:read"),
+            ("note.recent", "note:read"),
+            ("note.stats", "note:read"),
+            ("note.favorite.toggle", "note:write"),
         ] {
             let spec = requires
                 .get(name)
@@ -612,5 +617,49 @@ mod tests {
             all["data"]["items"].as_array().unwrap().is_empty(),
             "删笔记本应级联清掉里面的笔记：{all}"
         );
+    }
+
+    /// 收藏 / 最近 / 统计（D135）。核心是 toggle 的语义：切一次是收、再切一次是取。
+    #[test]
+    fn favorites_recent_stats_and_toggle() {
+        let _g = serial();
+        let dir = tmp("fav_recent_stats");
+        init(&dir);
+
+        let a = invoke("note.add", r#"{"title":"第一篇","body":"x"}"#);
+        assert_eq!(a["ok"], true);
+        let _b = invoke("note.add", r#"{"title":"第二篇","body":"y"}"#);
+        assert_eq!(_b["ok"], true);
+        let id1 = a["data"]["id"].as_str().unwrap().to_string();
+
+        assert_eq!(
+            invoke("note.favorites", "null")["data"]["items"].as_array().unwrap().len(),
+            0,
+            "初始无收藏"
+        );
+
+        // toggle → 收藏；再 toggle → 取消
+        let t = invoke("note.favorite.toggle", &serde_json::json!({ "id": id1 }).to_string());
+        assert_eq!(t["ok"], true, "toggle: {t}");
+        assert_eq!(t["data"]["favorite"], true);
+        let favs = invoke("note.favorites", "null");
+        assert_eq!(favs["data"]["items"].as_array().unwrap().len(), 1);
+        assert_eq!(favs["data"]["items"][0]["id"], id1);
+
+        let t2 = invoke("note.favorite.toggle", &serde_json::json!({ "id": id1 }).to_string());
+        assert_eq!(t2["data"]["favorite"], false, "再切应取消");
+        assert_eq!(
+            invoke("note.favorites", "null")["data"]["items"].as_array().unwrap().len(),
+            0
+        );
+
+        // recent：limit 生效
+        let rec = invoke("note.recent", r#"{"limit":1}"#);
+        assert_eq!(rec["data"]["items"].as_array().unwrap().len(), 1, "limit=1 应只回一条：{rec}");
+
+        // stats：两篇文档
+        let st = invoke("note.stats", "null");
+        assert_eq!(st["data"]["documents"], 2, "stats 应报 2 篇：{st}");
+        assert!(st["data"]["notebooks"].as_u64().unwrap() >= 1, "至少有默认笔记本");
     }
 }

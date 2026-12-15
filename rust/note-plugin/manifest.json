@@ -48,7 +48,11 @@
     "note.notebook.rename": "note:write",
     "note.notebook.rm": "note:delete",
     "note.folder.rename": "note:write",
-    "note.folder.rm": "note:delete"
+    "note.folder.rm": "note:delete",
+    "note.favorites": "note:read",
+    "note.recent": "note:read",
+    "note.stats": "note:read",
+    "note.favorite.toggle": "note:write"
   },
   "settings": [
     {
@@ -209,6 +213,30 @@
       "description": "删除文件夹（默认保留内容：子文件夹与笔记提升到顶层；recursive=true 才级联删）",
       "params": "{ id, recursive? }",
       "returns": "{ deleted, recursive }"
+    },
+    {
+      "name": "note.favorites",
+      "description": "收藏的笔记",
+      "params": "无",
+      "returns": "{ items: [{ id, title, notebookId, createdAt }] }"
+    },
+    {
+      "name": "note.recent",
+      "description": "最近改动的笔记",
+      "params": "{ limit? }",
+      "returns": "{ items: [...] }"
+    },
+    {
+      "name": "note.stats",
+      "description": "数量统计",
+      "params": "无",
+      "returns": "{ notebooks, folders, documents, tasks, openTasks }"
+    },
+    {
+      "name": "note.favorite.toggle",
+      "description": "切换收藏",
+      "params": "{ id }",
+      "returns": "{ id, favorite }"
     }
   ]
 }

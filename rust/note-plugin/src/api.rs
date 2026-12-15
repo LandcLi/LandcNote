@@ -94,6 +94,10 @@ impl NoteApi {
         "note.notebook.rm",
         "note.folder.rename",
         "note.folder.rm",
+        "note.favorites",
+        "note.recent",
+        "note.stats",
+        "note.favorite.toggle",
     ];
 
     /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
@@ -460,6 +464,60 @@ impl NoteApi {
                     Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
                 }
             }
+            // 收藏 / 最近 / 统计（D135）。core 有 favorites / recent_documents / stats /
+            // toggle_favorite，插件没暴露 —— 笔记多了之后的「找回来」入口。
+            "note.favorites" => {
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .favorites()
+                    .iter()
+                    .map(|d| {
+                        serde_json::json!({
+                            "id": d.id, "title": d.title,
+                            "notebookId": d.notebook_id, "createdAt": d.created_at,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            "note.recent" => {
+                let limit = params
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .map(|n| n.min(200) as u32)
+                    .unwrap_or(20);
+                let view = core.read_as(&ctx);
+                let items: Vec<Value> = view
+                    .recent_documents(limit)
+                    .iter()
+                    .map(|d| {
+                        serde_json::json!({
+                            "id": d.id, "title": d.title,
+                            "notebookId": d.notebook_id, "createdAt": d.created_at,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "items": items }))
+            }
+            "note.stats" => {
+                let view = core.read_as(&ctx);
+                let s = view.stats();
+                Ok(serde_json::json!({
+                    "notebooks": s.notebooks, "folders": s.folders,
+                    "documents": s.documents, "tasks": s.tasks,
+                    "openTasks": s.open_tasks,
+                }))
+            }
+            "note.favorite.toggle" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.favorite.toggle 需要 id")),
+                };
+                match core.write_as(&ctx).toggle_favorite(&id) {
+                    Ok(d) => Ok(serde_json::json!({ "id": d.id, "favorite": d.is_favorite })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
             // 勾选/取消任务。`done` 缺省 true（点一下就是完成）。
             "note.task.toggle" => {
                 let id = match params.get("id").and_then(|v| v.as_str()) {
@@ -615,13 +673,15 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            19,
+            23,
             "数量变了就顺手改这条，别让它悄悄涨。\
              6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
              12 → 13 是 D125（加 note.config，让设置真正生效）；\
              13 → 15 是 D133（加 note.notebook.add / note.folder.add：\
              core 有 create、插件没接，用户在界面上建不了笔记本和文件夹）；\
              15 → 19 是 D134（加 notebook/folder 的 rename 与 rm：建错了删不掉）；\
+             19 → 23 是 D135（加 favorites / recent / stats / favorite.toggle：\
+             笔记多了之后的「找回来」入口）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
     }

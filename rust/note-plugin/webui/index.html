@@ -291,6 +291,24 @@
     title.oninput = scheduleSave;
     head.appendChild(title);
 
+    // 收藏星标（D135）：S.current.favorite 来自 note.get。
+    // 这个按钮是 buildShell 时建一次、之后由 paintEditor 按当前文档刷新的 ——
+    // 别指望在这里读到的 S.current 是"刚才那篇"（首次构建时它还是 null）。
+    var star = el('button', 'star', '☆');
+    star.title = '收藏';
+    star.onclick = function () {
+      if (!S.current) return;
+      call('note.favorite.toggle', { id: S.current.id }).then(function (d) {
+        S.current.favorite = !!(d && d.favorite);
+        // 正在看「收藏」时切换要立刻反映到列表：不在收藏里了就把它撤下来
+        if (S.scope.special === 'favorites' && !S.current.favorite) {
+          S.docs = S.docs.filter(function (x) { return x.id !== S.current.id; });
+        }
+        paint();
+      });
+    };
+    head.appendChild(star);
+
     var del = el('button', 'danger', '删除');
     del.onclick = function () {
       // `confirmDelete` 关掉时直接删 —— core 是硬删，所以这个开关默认是开的；
@@ -320,10 +338,21 @@
     tree.innerHTML = '';
 
     // 顶：全部（跨笔记本、跨层级）
-    var all = el('div', 'item' + (S.scope.notebookId == null ? ' on' : ''));
+    var all = el('div', 'item' + (S.scope.notebookId == null && !S.scope.special ? ' on' : ''));
     all.appendChild(el('span', 't', '全部笔记'));
-    all.onclick = function () { setScope(null, null); };
+    all.onclick = function () { setScope(null, null, null); };
     tree.appendChild(all);
+
+    // 收藏 / 最近（D135）：不是「范围」而是另一种枚举 —— 笔记多了之后的找回来入口
+    var fav = el('div', 'item' + (S.scope.special === 'favorites' ? ' on' : ''));
+    fav.appendChild(el('span', 't', '★ 收藏'));
+    fav.onclick = function () { setScope(null, null, 'favorites'); };
+    tree.appendChild(fav);
+
+    var rec = el('div', 'item' + (S.scope.special === 'recent' ? ' on' : ''));
+    rec.appendChild(el('span', 't', '◷ 最近'));
+    rec.onclick = function () { setScope(null, null, 'recent'); };
+    tree.appendChild(rec);
 
     S.notebooks.forEach(function (nb) {
       var g = el('div', 'tree-group');
@@ -548,6 +577,13 @@
     }
 
     var title = root.querySelector('#title');
+    // 星标按当前文档刷新（按钮本身是 buildShell 建的一次性节点）
+    var starBtn = root.querySelector('.edit-head .star');
+    if (starBtn) {
+      var favOn = !!(S.current && S.current.favorite);
+      starBtn.textContent = favOn ? '★' : '☆';
+      starBtn.className = 'star' + (favOn ? ' on' : '');
+    }
     if (!S.current) {
       if (title) title.value = '';
       body.dataset.docId = '';
@@ -573,12 +609,21 @@
     return p;
   }
 
-  /// 切换浏览范围：点笔记本 / 文件夹 / 「全部笔记」都走这里。
+  /// 按当前 scope 拉列表：收藏 / 最近 / 普通（全部·本·文件夹）。
+  /// 收藏与最近不是「范围」而是另一种枚举（D135）—— 它们不看 notebookId。
+  function loadList() {
+    var p;
+    if (S.scope.special === 'favorites') p = call('note.favorites');
+    else if (S.scope.special === 'recent') p = call('note.recent', { limit: 20 });
+    else p = call('note.list', listParams());
+    return p.then(function (d) { S.docs = (d && d.items) || []; });
+  }
+
+  /// 切换浏览范围：点笔记本 / 文件夹 / 「全部笔记」/ 收藏 / 最近 都走这里。
   /// 树和列表一起重画 —— 高亮要跟着范围走。
-  function setScope(notebookId, folderId) {
-    S.scope = { notebookId: notebookId, folderId: folderId };
-    return call('note.list', listParams()).then(function (d) {
-      S.docs = (d && d.items) || [];
+  function setScope(notebookId, folderId, special) {
+    S.scope = { notebookId: notebookId || null, folderId: folderId || null, special: special || null };
+    return loadList().then(function () {
       paintTree();
       paintList();
     });
