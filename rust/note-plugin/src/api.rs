@@ -88,6 +88,8 @@ impl NoteApi {
         "note.task.toggle",
         "note.notebooks",
         "note.folders",
+        "note.notebook.add",
+        "note.folder.add",
     ];
 
     /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
@@ -338,6 +340,53 @@ impl NoteApi {
                     .collect();
                 Ok(serde_json::json!({ "items": items }))
             }
+            // 建笔记本（D133）。core 早就有 create_notebook，但没暴露 ——
+            // 用户在界面上建不了新笔记本，只能改 json/用 CLI。这不是「缺一个
+            // 功能」，是「domain 有、出口没有」。
+            "note.notebook.add" => {
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.notebook.add 需要 name"));
+                }
+                let color = params
+                    .get("color")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                match core.write_as(&ctx).create_notebook(name, color) {
+                    Ok(nb) => Ok(serde_json::json!({ "id": nb.id, "name": nb.name })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            // 建文件夹（D133）。`parentId` 缺省 = 顶层；层级上限由 core 管。
+            // 与 note.folders 同参数形状，便于界面「在哪个文件夹下建」直接传同一个 id。
+            "note.folder.add" => {
+                let notebook_id = match params.get("notebookId").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.folder.add 需要 notebookId")),
+                };
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.folder.add 需要 name"));
+                }
+                let parent = params
+                    .get("parentId")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                match core.write_as(&ctx).create_folder(&notebook_id, name, parent) {
+                    Ok(f) => Ok(serde_json::json!({ "id": f.id, "name": f.name, "parentId": f.parent_id })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
             // 勾选/取消任务。`done` 缺省 true（点一下就是完成）。
             "note.task.toggle" => {
                 let id = match params.get("id").and_then(|v| v.as_str()) {
@@ -493,10 +542,12 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            13,
+            15,
             "数量变了就顺手改这条，别让它悄悄涨。\
              6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
              12 → 13 是 D125（加 note.config，让设置真正生效）；\
+             13 → 15 是 D133（加 note.notebook.add / note.folder.add：\
+             core 有 create、插件没接，用户在界面上建不了笔记本和文件夹）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
     }

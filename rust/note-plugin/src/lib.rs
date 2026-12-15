@@ -343,6 +343,10 @@ mod tests {
             ("note.search", "note:read"),
             ("note.add", "note:write"),
             ("note.task.add", "task:write"),
+            // D133：新建笔记本/文件夹属于笔记写 —— 写成 task:write 会让一张
+            // 「note:write 无 task」的票建不了本、而「task:write 无 note」的票能建。
+            ("note.notebook.add", "note:write"),
+            ("note.folder.add", "note:write"),
         ] {
             let spec = requires
                 .get(name)
@@ -483,5 +487,53 @@ mod tests {
         // 另一本只一篇
         let nb2_list = invoke("note.list", &serde_json::json!({ "notebookId": nb2 }).to_string());
         assert_eq!(nb2_list["data"]["items"].as_array().unwrap().len(), 1);
+    }
+
+    /// 建笔记本 / 建文件夹（D133）：core 有、插件原本没暴露 → 用户建不了。
+    ///
+    /// 走 ABI 而不是直接调 core：要验「插件真的把这两个方法接出来了」，
+    /// 并且建完的东西在 **note.notebooks / note.folders** 里真能读到。
+    #[test]
+    fn notebook_and_folder_add_then_visible() {
+        let _g = serial();
+        let dir = tmp("nb_folder_add");
+        init(&dir);
+
+        // 新建笔记本 → note.notebooks 里见
+        let created = invoke("note.notebook.add", r#"{"name":"新的本"}"#);
+        assert_eq!(created["ok"], true, "note.notebook.add 应当成功：{created}");
+        let nb_id = created["data"]["id"].as_str().expect("要回 id").to_string();
+        assert_eq!(created["data"]["name"], "新的本");
+
+        let nbs = invoke("note.notebooks", "null");
+        let found = nbs["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == nb_id);
+        assert!(found.is_some(), "note.notebooks 里应能看到刚建的本：{nbs}");
+
+        // 空的 name 要拒（不是建一个没名字的本）
+        let bad = invoke("note.notebook.add", r#"{"name":"  "}"#);
+        assert_eq!(bad["ok"], false);
+        assert_eq!(bad["error"]["code"], "BAD_PARAMS");
+
+        // 在这个本下建文件夹 → note.folders 里见
+        let f = invoke(
+            "note.folder.add",
+            &serde_json::json!({ "notebookId": nb_id, "name": "子文件夹" }).to_string(),
+        );
+        assert_eq!(f["ok"], true, "note.folder.add 应当成功：{f}");
+        assert_eq!(f["data"]["parentId"], serde_json::Value::Null, "顶层缺省");
+
+        let fs = invoke(
+            "note.folders",
+            &serde_json::json!({ "notebookId": nb_id }).to_string(),
+        );
+        let items = fs["data"]["items"].as_array().unwrap();
+        assert!(
+            items.iter().any(|x| x["name"] == "子文件夹"),
+            "note.folders 里应有刚建的：{fs}"
+        );
     }
 }

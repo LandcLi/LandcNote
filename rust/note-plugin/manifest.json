@@ -5,7 +5,12 @@
   "description": "笔记与待办：core-note 的宿主插件形态",
   "author": "Landc",
   "license": "MIT",
-  "platforms": ["win32", "darwin", "linux", "android"],
+  "platforms": [
+    "win32",
+    "darwin",
+    "linux",
+    "android"
+  ],
   "entry": "webui/index.html",
   "binary": {
     "win32": "note_plugin.dll",
@@ -16,9 +21,14 @@
   "abi": 3,
   "autoLoad": true,
   "presentation": "app",
-  "window": { "width": 1280, "height": 820 },
+  "window": {
+    "width": 1280,
+    "height": 820
+  },
   "permissions": {
-    "ui": ["panel"]
+    "ui": [
+      "panel"
+    ]
   },
   "requires": {
     "note.count": "note:read",
@@ -32,7 +42,9 @@
     "note.edit": "note:write",
     "note.rm": "note:delete",
     "note.task.add": "task:write",
-    "note.task.toggle": "task:write"
+    "note.task.toggle": "task:write",
+    "note.notebook.add": "note:write",
+    "note.folder.add": "note:write"
   },
   "settings": [
     {
@@ -51,8 +63,14 @@
       "type": "select",
       "default": "notes",
       "options": [
-        { "value": "notes", "label": "笔记" },
-        { "value": "tasks", "label": "待办" }
+        {
+          "value": "notes",
+          "label": "笔记"
+        },
+        {
+          "value": "tasks",
+          "label": "待办"
+        }
       ]
     },
     {
@@ -151,6 +169,18 @@
       "description": "按关键词搜索笔记标题与正文",
       "params": "{ query }",
       "returns": "{ hits: [{ id, title }] }"
+    },
+    {
+      "name": "note.notebook.add",
+      "description": "新建笔记本",
+      "params": "{ name, color? }",
+      "returns": "{ id, name }"
+    },
+    {
+      "name": "note.folder.add",
+      "description": "在笔记本（或某父文件夹）下新建文件夹",
+      "params": "{ notebookId, name, parentId? }",
+      "returns": "{ id, name, parentId }"
     }
   ]
 }

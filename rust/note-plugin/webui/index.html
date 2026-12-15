@@ -160,6 +160,11 @@
     // 当前浏览范围：null = 全部（跨笔记本、跨层级）。
     // 笔记本/文件夹都只能「看」，点不了的话多笔记本在界面上等于不存在（D132）。
     scope: { notebookId: null, folderId: null },
+    // 树底部的新建（D133）：null | 'notebook' | 'folder'。
+    // **不用 window.prompt**：Tauri 的 WebView 与 Flutter webview 对原生 dialog
+    // 的支持不一致（有的直接返回 null），用户点了没反应还查不出来。内联输入框两端都稳。
+    adding: null,
+    treeError: '',
     docs: [],
     tasks: [],
     current: null,          // 打开的文档（含 content）
@@ -339,6 +344,60 @@
       tree.appendChild(g);
     });
     if (!S.notebooks.length) tree.appendChild(el('div', 'empty', '还没有笔记本'));
+    treeAddBar(tree);
+  }
+
+  /// 树底部的新建栏（D133）。内联输入框 + 回车提交，不用原生 prompt。
+  /// 「+ 文件夹」要先有范围（选了笔记本才可以在它下面建）。
+  function treeAddBar(tree) {
+    var wrap = el('div', 'tree-add');
+    if (S.adding) {
+      var inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = S.adding === 'notebook' ? '笔记本名（回车）' : '文件夹名（回车）';
+      inp.onkeydown = function (e) {
+        if (e.key === 'Enter') submitAdd(inp.value);
+        if (e.key === 'Escape') { S.adding = null; paintTree(); }
+      };
+      wrap.appendChild(inp);
+      tree.appendChild(wrap);
+      setTimeout(function () { inp.focus(); }, 0);
+    } else {
+      var bNb = el('button', '', '+ 笔记本');
+      bNb.onclick = function () { S.adding = 'notebook'; S.treeError = ''; paintTree(); };
+      wrap.appendChild(bNb);
+      var bFolder = el('button', '', '+ 文件夹');
+      bFolder.onclick = function () {
+        if (!S.scope.notebookId) { S.treeError = '先选一个笔记本'; paintTree(); return; }
+        S.adding = 'folder';
+        S.treeError = '';
+        paintTree();
+      };
+      wrap.appendChild(bFolder);
+      tree.appendChild(wrap);
+      if (S.treeError) tree.appendChild(el('div', 'empty', S.treeError));
+    }
+  }
+
+  /// 提交新建。成功后把新数据拉回来重画树（本地猜一个 id 不如问宿主）。
+  function submitAdd(name) {
+    name = (name || '').trim();
+    var mode = S.adding;
+    S.adding = null;
+    if (!name) { paintTree(); return; }
+    var p;
+    if (mode === 'notebook') {
+      p = call('note.notebook.add', { name: name })
+        .then(function () { return call('note.notebooks'); })
+        .then(function (d) { S.notebooks = (d && d.items) || []; });
+    } else {
+      p = call('note.folder.add', { notebookId: S.scope.notebookId, name: name })
+        .then(function () { return loadFolders(); });
+    }
+    p.then(paintTree, function (e) {
+      S.treeError = (e && e.message) || String(e);
+      paintTree();
+    });
   }
 
   function paintList() {
