@@ -5,12 +5,13 @@
   "description": "笔记与待办：core-note 的宿主插件形态",
   "author": "Landc",
   "license": "MIT",
-  "platforms": ["win32", "darwin", "linux"],
+  "platforms": ["win32", "darwin", "linux", "android"],
   "entry": "webui/index.html",
   "binary": {
     "win32": "note_plugin.dll",
     "darwin": "libnote_plugin.dylib",
-    "linux": "libnote_plugin.so"
+    "linux": "libnote_plugin.so",
+    "android": "libnote_plugin.so"
   },
   "abi": 3,
   "autoLoad": true,
