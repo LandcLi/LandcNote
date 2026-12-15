@@ -44,7 +44,11 @@
     "note.task.add": "task:write",
     "note.task.toggle": "task:write",
     "note.notebook.add": "note:write",
-    "note.folder.add": "note:write"
+    "note.folder.add": "note:write",
+    "note.notebook.rename": "note:write",
+    "note.notebook.rm": "note:delete",
+    "note.folder.rename": "note:write",
+    "note.folder.rm": "note:delete"
   },
   "settings": [
     {
@@ -181,6 +185,30 @@
       "description": "在笔记本（或某父文件夹）下新建文件夹",
       "params": "{ notebookId, name, parentId? }",
       "returns": "{ id, name, parentId }"
+    },
+    {
+      "name": "note.notebook.rename",
+      "description": "重命名笔记本",
+      "params": "{ id, name }",
+      "returns": "{ id, name }"
+    },
+    {
+      "name": "note.notebook.rm",
+      "description": "删除笔记本（**级联**：里面的文件夹与笔记一起删）",
+      "params": "{ id }",
+      "returns": "{ deleted }"
+    },
+    {
+      "name": "note.folder.rename",
+      "description": "重命名文件夹",
+      "params": "{ id, name }",
+      "returns": "{ id, name }"
+    },
+    {
+      "name": "note.folder.rm",
+      "description": "删除文件夹（默认保留内容：子文件夹与笔记提升到顶层；recursive=true 才级联删）",
+      "params": "{ id, recursive? }",
+      "returns": "{ deleted, recursive }"
     }
   ]
 }

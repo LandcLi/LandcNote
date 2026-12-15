@@ -90,6 +90,10 @@ impl NoteApi {
         "note.folders",
         "note.notebook.add",
         "note.folder.add",
+        "note.notebook.rename",
+        "note.notebook.rm",
+        "note.folder.rename",
+        "note.folder.rm",
     ];
 
     /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
@@ -387,6 +391,75 @@ impl NoteApi {
                     Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
                 }
             }
+            // 重命名 / 删除笔记本与文件夹（D134）。core 有，插件没暴露 ——
+            // 建错了删不掉的尴尬缺口。
+            //
+            // 两个口径差异写在这里、也写进界面的确认文案：
+            //   note.notebook.rm  是**级联删**（notebooks/folders/documents 全清）
+            //   note.folder.rm    默认 **recursive=false**（文件夹没、子文件夹与文档
+            //                     提升到顶层 —— 不丢内容）。要连内容一起删传 recursive=true。
+            "note.notebook.rename" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.notebook.rename 需要 id")),
+                };
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.notebook.rename 需要 name"));
+                }
+                match core.write_as(&ctx).rename_notebook(&id, name) {
+                    Ok(n) => Ok(serde_json::json!({ "id": n.id, "name": n.name })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            "note.notebook.rm" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.notebook.rm 需要 id")),
+                };
+                match core.write_as(&ctx).delete_notebook(&id) {
+                    Ok(()) => Ok(serde_json::json!({ "deleted": true })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            "note.folder.rename" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.folder.rename 需要 id")),
+                };
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    return Err(ApiError::new("BAD_PARAMS", "note.folder.rename 需要 name"));
+                }
+                match core.write_as(&ctx).rename_folder(&id, name) {
+                    Ok(f) => Ok(serde_json::json!({ "id": f.id, "name": f.name })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
+            "note.folder.rm" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s.to_string(),
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.folder.rm 需要 id")),
+                };
+                let recursive = params
+                    .get("recursive")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                match core.write_as(&ctx).delete_folder(&id, recursive) {
+                    Ok(()) => Ok(serde_json::json!({ "deleted": true, "recursive": recursive })),
+                    Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
+                }
+            }
             // 勾选/取消任务。`done` 缺省 true（点一下就是完成）。
             "note.task.toggle" => {
                 let id = match params.get("id").and_then(|v| v.as_str()) {
@@ -542,12 +615,13 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            15,
+            19,
             "数量变了就顺手改这条，别让它悄悄涨。\
              6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
              12 → 13 是 D125（加 note.config，让设置真正生效）；\
              13 → 15 是 D133（加 note.notebook.add / note.folder.add：\
              core 有 create、插件没接，用户在界面上建不了笔记本和文件夹）；\
+             15 → 19 是 D134（加 notebook/folder 的 rename 与 rm：建错了删不掉）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
     }

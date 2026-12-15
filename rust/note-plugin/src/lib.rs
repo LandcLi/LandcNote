@@ -347,6 +347,11 @@ mod tests {
             // 「note:write 无 task」的票建不了本、而「task:write 无 note」的票能建。
             ("note.notebook.add", "note:write"),
             ("note.folder.add", "note:write"),
+            // D134：rename 是写、rm 是删 —— rm 写成 note:write 会让一张只读票能删本。
+            ("note.notebook.rename", "note:write"),
+            ("note.notebook.rm", "note:delete"),
+            ("note.folder.rename", "note:write"),
+            ("note.folder.rm", "note:delete"),
         ] {
             let spec = requires
                 .get(name)
@@ -534,6 +539,78 @@ mod tests {
         assert!(
             items.iter().any(|x| x["name"] == "子文件夹"),
             "note.folders 里应有刚建的：{fs}"
+        );
+    }
+
+    /// 改名与删除，以及**两种删除口径**（D134）。
+    ///
+    /// `folder.rm` 默认 non-recursive：文件夹没了但**内容不丢**（提升到顶层）；
+    /// `notebook.rm` 是级联删（core 的 delete_notebook 会把 folders/documents 全清）。
+    /// 这两条口径如果写反，界面上的「删除」就是用户以为只是删文件夹、实际删了笔记。
+    #[test]
+    fn rename_and_rm_notebook_and_folder_semantics() {
+        let _g = serial();
+        let dir = tmp("rename_rm");
+        init(&dir);
+
+        let db = dir.join("notes").join("landc_note.json");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let (nb, folder);
+        {
+            let mut core = core_note::NoteCore::open(&db).expect("open");
+            let ctx = core_note::AuthContext::local();
+            let n = core.write_as(&ctx).create_notebook("旧本".into(), None).unwrap();
+            let f = core.write_as(&ctx).create_folder(&n.id, "旧夹".into(), None).unwrap();
+            core.write_as(&ctx)
+                .create_document(&n.id, "夹里篇".into(), "".into(), Some(f.id.clone()))
+                .unwrap();
+            nb = n.id;
+            folder = f.id;
+        }
+
+        // 改名：笔记本、文件夹
+        let r = invoke(
+            "note.notebook.rename",
+            &serde_json::json!({ "id": nb, "name": "新本" }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "notebook.rename: {r}");
+        let nbs = invoke("note.notebooks", "null");
+        assert!(
+            nbs["data"]["items"].as_array().unwrap().iter().any(|n| n["id"] == nb && n["name"] == "新本"),
+            "改名后 note.notebooks 里应是新名：{nbs}"
+        );
+
+        let r = invoke(
+            "note.folder.rename",
+            &serde_json::json!({ "id": folder, "name": "新夹" }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "folder.rename: {r}");
+        let fs = invoke("note.folders", &serde_json::json!({ "notebookId": nb }).to_string());
+        assert!(
+            fs["data"]["items"].as_array().unwrap().iter().any(|f| f["id"] == folder && f["name"] == "新夹"),
+            "改名后 note.folders 里应是新名：{fs}"
+        );
+
+        // folder.rm 默认 non-recursive：文件夹没了、文档还在
+        let r = invoke("note.folder.rm", &serde_json::json!({ "id": folder }).to_string());
+        assert_eq!(r["ok"], true, "folder.rm: {r}");
+        assert_eq!(r["data"]["recursive"], false, "默认必须不是递归删");
+        let fs = invoke("note.folders", &serde_json::json!({ "notebookId": nb }).to_string());
+        assert!(fs["data"]["items"].as_array().unwrap().is_empty(), "文件夹应没了：{fs}");
+        let list = invoke("note.list", &serde_json::json!({ "notebookId": nb }).to_string());
+        assert_eq!(
+            list["data"]["items"].as_array().unwrap().len(),
+            1,
+            "删文件夹默认不能带走笔记：{list}"
+        );
+
+        // notebook.rm 级联：笔记跟着没了（界面的确认文案必须说清这一点）
+        let r = invoke("note.notebook.rm", &serde_json::json!({ "id": nb }).to_string());
+        assert_eq!(r["ok"], true, "notebook.rm: {r}");
+        let all = invoke("note.list", "null");
+        assert!(
+            all["data"]["items"].as_array().unwrap().is_empty(),
+            "删笔记本应级联清掉里面的笔记：{all}"
         );
     }
 }

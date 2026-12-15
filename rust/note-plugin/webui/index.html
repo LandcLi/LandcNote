@@ -165,6 +165,10 @@
     // 的支持不一致（有的直接返回 null），用户点了没反应还查不出来。内联输入框两端都稳。
     adding: null,
     treeError: '',
+    // 树上选中项的改名/删除（D134）：'notebook' | 'folder' | null。
+    // 删除必须二次确认 —— 删笔记本是级联，界面要先把后果说清再让用户点。
+    renaming: null,
+    confirmTreeRm: null,
     docs: [],
     tasks: [],
     current: null,          // 打开的文档（含 content）
@@ -347,36 +351,129 @@
     treeAddBar(tree);
   }
 
-  /// 树底部的新建栏（D133）。内联输入框 + 回车提交，不用原生 prompt。
-  /// 「+ 文件夹」要先有范围（选了笔记本才可以在它下面建）。
+  /// 树底部操作栏（D133/D134）。
+  ///
+  /// 四种状态，优先级从上到下：
+  ///   1. 重命名中 → 内联输入（同新建，不用原生 prompt）
+  ///   2. 删除确认中 → 一个写明后果的按钮（「含笔记」/「内容保留」）
+  ///   3. 普通 → + 笔记本 / + 文件夹；选中笔记本或文件夹时再挂「重命名 / 删除」
+  ///   4. 提示行（treeError）
   function treeAddBar(tree) {
     var wrap = el('div', 'tree-add');
-    if (S.adding) {
+    var nbSel = S.scope.notebookId;
+    var fSel = S.scope.folderId;
+
+    if (S.renaming) {
       var inp = document.createElement('input');
       inp.type = 'text';
-      inp.placeholder = S.adding === 'notebook' ? '笔记本名（回车）' : '文件夹名（回车）';
+      inp.placeholder = (S.renaming === 'notebook' ? '笔记本' : '文件夹') + '新名字（回车）';
       inp.onkeydown = function (e) {
-        if (e.key === 'Enter') submitAdd(inp.value);
-        if (e.key === 'Escape') { S.adding = null; paintTree(); }
+        if (e.key === 'Enter') submitRename(inp.value);
+        if (e.key === 'Escape') { S.renaming = null; S.treeError = ''; paintTree(); }
       };
       wrap.appendChild(inp);
       tree.appendChild(wrap);
       setTimeout(function () { inp.focus(); }, 0);
-    } else {
-      var bNb = el('button', '', '+ 笔记本');
-      bNb.onclick = function () { S.adding = 'notebook'; S.treeError = ''; paintTree(); };
-      wrap.appendChild(bNb);
-      var bFolder = el('button', '', '+ 文件夹');
-      bFolder.onclick = function () {
-        if (!S.scope.notebookId) { S.treeError = '先选一个笔记本'; paintTree(); return; }
-        S.adding = 'folder';
-        S.treeError = '';
-        paintTree();
-      };
-      wrap.appendChild(bFolder);
-      tree.appendChild(wrap);
-      if (S.treeError) tree.appendChild(el('div', 'empty', S.treeError));
+      return;
     }
+
+    if (S.confirmTreeRm) {
+      // 文案必须写清后果：删笔记本是级联、删文件夹默认保留内容（D134 两种口径）
+      var label = S.confirmTreeRm === 'notebook' ? '确认删本（含笔记）' : '确认删夹（内容保留）';
+      var bYes = el('button', '', label);
+      bYes.onclick = commitTreeRm;
+      wrap.appendChild(bYes);
+      var bNo = el('button', '', '取消');
+      bNo.onclick = function () { S.confirmTreeRm = null; paintTree(); };
+      wrap.appendChild(bNo);
+      tree.appendChild(wrap);
+      return;
+    }
+
+    var bNb = el('button', '', '+ 笔记本');
+    bNb.onclick = function () { S.adding = 'notebook'; S.treeError = ''; paintTree(); };
+    wrap.appendChild(bNb);
+    var bFolder = el('button', '', '+ 文件夹');
+    bFolder.onclick = function () {
+      if (!S.scope.notebookId) { S.treeError = '先选一个笔记本'; paintTree(); return; }
+      S.adding = 'folder';
+      S.treeError = '';
+      paintTree();
+    };
+    wrap.appendChild(bFolder);
+
+    if (fSel) {
+      var bRn = el('button', '', '重命名');
+      bRn.onclick = function () { S.renaming = 'folder'; S.treeError = ''; paintTree(); };
+      wrap.appendChild(bRn);
+      var bRm = el('button', '', '删除');
+      bRm.onclick = function () { S.confirmTreeRm = 'folder'; S.treeError = ''; paintTree(); };
+      wrap.appendChild(bRm);
+    } else if (nbSel) {
+      var bRn2 = el('button', '', '重命名');
+      bRn2.onclick = function () { S.renaming = 'notebook'; S.treeError = ''; paintTree(); };
+      wrap.appendChild(bRn2);
+      var bRm2 = el('button', '', '删除');
+      bRm2.onclick = function () { S.confirmTreeRm = 'notebook'; S.treeError = ''; paintTree(); };
+      wrap.appendChild(bRm2);
+    }
+
+    tree.appendChild(wrap);
+    if (S.treeError) tree.appendChild(el('div', 'empty', S.treeError));
+  }
+
+  /// 提交重命名。成功后重拉树（名字以宿主为准）。
+  function submitRename(name) {
+    name = (name || '').trim();
+    var mode = S.renaming;
+    S.renaming = null;
+    if (!name) { paintTree(); return; }
+    var p;
+    if (mode === 'notebook') {
+      p = call('note.notebook.rename', { id: S.scope.notebookId, name: name })
+        .then(function () { return call('note.notebooks'); })
+        .then(function (d) { S.notebooks = (d && d.items) || []; });
+    } else {
+      p = call('note.folder.rename', { id: S.scope.folderId, name: name })
+        .then(function () { return loadFolders(); });
+    }
+    p.then(paintTree, function (e) {
+      S.treeError = (e && e.message) || String(e);
+      paintTree();
+    });
+  }
+
+  /// 真正执行删除。删完把 scope 收回安全位置：删的是笔记本就回「全部笔记」，
+  /// 删的是文件夹就回到该笔记本的全部 —— 不能让 scope 指着已经不存在的东西。
+  function commitTreeRm() {
+    var mode = S.confirmTreeRm;
+    S.confirmTreeRm = null;
+    var p;
+    if (mode === 'notebook') {
+      p = call('note.notebook.rm', { id: S.scope.notebookId })
+        .then(function () {
+          S.scope = { notebookId: null, folderId: null };
+          return call('note.list', listParams()).then(function (d) { S.docs = (d && d.items) || []; });
+        })
+        .then(function () { return call('note.notebooks'); })
+        .then(function (d) { S.notebooks = (d && d.items) || []; })
+        .then(function () {
+          // 删掉的本，其文件夹缓存也清掉（否则按键残留）
+          S.folders = {};
+          return loadFolders();
+        });
+    } else {
+      p = call('note.folder.rm', { id: S.scope.folderId })
+        .then(function () {
+          S.scope = { notebookId: S.scope.notebookId, folderId: null };
+          return call('note.list', listParams()).then(function (d) { S.docs = (d && d.items) || []; });
+        })
+        .then(function () { return loadFolders(); });
+    }
+    p.then(paintTree, function (e) {
+      S.treeError = (e && e.message) || String(e);
+      paintTree();
+    });
   }
 
   /// 提交新建。成功后把新数据拉回来重画树（本地猜一个 id 不如问宿主）。
