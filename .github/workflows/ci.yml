@@ -32,7 +32,7 @@ jobs:
       # 动作：改这个 sha + 重跑。缺点写在 KITTING-PLAN 里：本仓库还不能单独 clone 构建。
       #
       # 目标路径由 path 依赖算出来：`<ws>/rust/core-note` 往上三层就是 `<ws>/..`。
-      # 仓库是公开的，匿名 clone 即可（与下面 ticket-e2e 取 LandcPermission 同法）。
+      # 仓库是公开的，匿名 clone 即可。
       - name: 取共享库 LandcClientFrame（公开仓库，钉到 sha）
         run: |
           git clone --filter=blob:none https://github.com/LandcLi/LandcClientFrame "$GITHUB_WORKSPACE/../LandcClientFrame"
@@ -73,12 +73,9 @@ jobs:
         working-directory: .
         run: bash tooling/one-file-check.sh --fast
 
-      # 上面两步**不产出可直接执行的二进制**：`cargo test` 建的是测试用的 harness
-      # （在 `target/debug/deps/` 里），`target/debug/note-cli` 是 `cargo build` 的产物。
-      # 此前这一步靠缓存里上一次 `cargo build` 留下的旧二进制「碰巧」成立，
-      # 2026-11-29 缓存键一变（rustc 升级 → 冷缓存）立刻红：找不到 note-cli。
-      # 本机用干净 target 目录跑 `cargo test --workspace` 实测复现过：确实没有这个文件。
-      - name: 构建 CLI / MCP 二进制
+      # `cargo test` 只建测试 harness（`target/debug/deps/`），可执行产物是 `cargo build` 的事。
+      # D143：note-cli / note-mcp 已删 —— 这里 build workspace（core-note / note-plugin / note_ffi）。
+      - name: 构建 workspace（core-note / note-plugin / note_ffi）
         working-directory: rust
         run: cargo build --workspace --locked
 
@@ -93,120 +90,6 @@ jobs:
       - name: 插件包（打包 + 自检）
         working-directory: .
         run: bash tooling/pack-plugin.sh --online --out "$RUNNER_TEMP/landc.note.zip"
-
-      # 契约层：把 note-cli / note-mcp 真跑起来比对字节。
-      # Rust 单元测试验不到这句话 —— 它只拿得到纯函数的返回值，
-      # 而 05 落地表第 5/6 步的验收是「两个进程的输出逐字节相同」。
-      # 用 --no-build：上一步已经把两个 bin 建好了。
-      - name: CLI / MCP 契约（逐字节）
-        working-directory: .
-        run: |
-          bash tooling/cli-contract.sh --no-build
-          bash tooling/mcp-contract.sh --no-build
-
-      # 上面那两条是「我自己拼 JSON-RPC 喂 stdin」——只能证明我以为的协议通。
-      # 这一步换官方 SDK 当客户端：它会真的协商协议版本、发 initialized 通知、
-      # 用 spec 的 schema 校验 tools/list、把 tools/call 的返回按类型收下。
-      # 第一次跑就抓到两件我自己看不见的事：参数多给了会一路被丢掉（模型以为
-      # 过滤了、其实拿了全部），以及 initialize 在回声客户端要的协议版本。
-      - name: MCP 真实客户端（官方 SDK）
-        working-directory: .
-        run: |
-          cd tooling/mcp-client
-          npm ci --no-audit --no-fund
-          cd ../..
-          node tooling/mcp-client/verify.mjs
-
-  ticket-e2e:
-    name: 票据端到端（真控制平面）
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-
-      # 同 rust job：core-note 的 kit 依赖是 path 依赖，干净 runner 上必须显式取。
-      # 这个 job 要 `cargo build` 出 note-cli，少了它整条 job 连编译都过不去。
-      - name: 取共享库 LandcClientFrame（公开仓库，钉到 sha）
-        run: |
-          git clone --filter=blob:none https://github.com/LandcLi/LandcClientFrame "$GITHUB_WORKSPACE/../LandcClientFrame"
-          git -C "$GITHUB_WORKSPACE/../LandcClientFrame" checkout 649779d4c48c15fbc0e5683d23663c8594bcd147
-
-      # **方向决定要不要凭证。** 这个 job 住在 LandcNote（私有），它去 clone
-      # LandcPermission（公开）—— 匿名可 clone，零 secret。
-      # 反过来把门禁放在 Permission 那边，就要一个能读私有仓库的 PAT，
-      # 也就是多一个会过期、会失效、会让 CI 某天忽然红的凭证。
-      # 脚本自己住在 Permission（它要两边产物），所以这里得把它取下来跑。
-      - name: 取控制平面（公开仓库，匿名 clone）
-        run: git clone --depth 1 https://github.com/LandcLi/LandcPermission "$RUNNER_TEMP/LandcPermission"
-
-      # Go 版本以控制平面的 go.mod 为准，不在本文件里再写一个数字：
-      # 写死就会出现「Permission 升到 1.27、这里还是 1.26」这种只在 CI 复现的怪事。
-      - name: 读控制平面的 Go 版本
-        run: |
-          v=$(awk '/^go /{print $2}' "$RUNNER_TEMP/LandcPermission/go.mod")
-          echo "GO_VERSION=$v" >> "$GITHUB_ENV"
-          echo "控制平面要求 Go $v"
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-
-      # clone 到的是控制平面的**默认分支**，不是我这边的本地改动。
-      # 也就是说这个 job 有一部分代码不在本仓库里 —— 那部分没推上去时，
-      # 失败原因会表现为「找不到 LandcNote 仓库」，离真相很远。
-      # 这里先把它变成一句人话。
-      - name: 确认控制平面的脚本支持外部路径
-        run: |
-          if ! grep -q LANDCNOTE_NOTE_REPO "$RUNNER_TEMP/LandcPermission/tooling/e2e-ticket.sh"; then
-            echo "::error::clone 到的 LandcPermission 里 e2e-ticket.sh 还不支持 LANDCNOTE_NOTE_REPO（那个改动还没推到控制平面的默认分支）"
-            exit 1
-          fi
-
-      # 两步分开是为了让日志可读：cargo 冷缓存要几分钟，混在 e2e 输出里
-      # 会淹没那 45 条断言。
-      - name: 预取 Rust 依赖
-        working-directory: rust
-        run: cargo fetch --locked
-
-      - name: 票据端到端（53 项）
-        run: |
-          # CARGO_FLAGS 覆盖脚本默认的 --offline：干净的 runner 上没有 cargo 缓存。
-          # 用 --locked 而不是留空 —— 依赖版本要跟 Cargo.lock 完全一致，否则
-          # 「本机绿、CI 红」会变成「同一份代码昨天绿、今天红」。
-          LANDCNOTE_NOTE_REPO="$GITHUB_WORKSPACE" CARGO_FLAGS=--locked \
-            bash "$RUNNER_TEMP/LandcPermission/tooling/e2e-ticket.sh"
-
-      # 一键部署脚本（阶跃 2 出口条件五：别人能跑起来）。
-      #
-      # 为什么放在这里而不是只写文档：这个脚本咬着配置字段名（`private_key_file`、
-      # `revocation_file`、`sso_base_url`），代码改了字段名而脚本没跟，
-      # 症状是「部署到一半才报错」—— 那属于「写了但不生效」，只能靠每次跑一遍挡住。
-      # fakesso 只在这里充当「一个能自省的 SSO」，签发断言不在这里做（e2e 那步做了）。
-      - name: 一键部署脚本（起得来、发公钥、停得掉）
-        working-directory: ${{ runner.temp }}/LandcPermission
-        run: |
-          set -uo pipefail
-          go build -o /tmp/fakesso ./tests/e2e/fakesso
-          /tmp/fakesso -addr 127.0.0.1:18099 >/tmp/sso.log 2>&1 &
-          sleep 2
-          bash tooling/deploy-local.sh --sso http://127.0.0.1:18099 \
-            --port 18098 --dir /tmp/deploy-smoke | tee /tmp/deploy.log
-          # 断言「真的起来了」：公钥文件非空且是 64 个 hex（单把时）。
-          test -s /tmp/deploy-smoke/pubkey.txt
-          grep -Eq '^[0-9a-f]{64}(,[0-9a-f]{64})*$' /tmp/deploy-smoke/pubkey.txt
-          # 幂等：再跑一次不能换掉私钥（换钥匙 = 旧票全废，不该是部署的副作用）
-          before=$(md5sum /tmp/deploy-smoke/ticket.key | cut -d' ' -f1)
-          bash tooling/deploy-local.sh --sso http://127.0.0.1:18099 \
-            --port 18098 --dir /tmp/deploy-smoke >/tmp/deploy2.log
-          after=$(md5sum /tmp/deploy-smoke/ticket.key | cut -d' ' -f1)
-          test "$before" = "$after" || { echo "::error::重复部署换了私钥，旧票会全部作废"; exit 1; }
-          bash tooling/deploy-local.sh --dir /tmp/deploy-smoke --stop
 
   flutter:
     name: Flutter 静态检查
