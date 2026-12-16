@@ -18,9 +18,10 @@
 //! 不是「打开一次、复用连接」：每次调用仍是开一次库（与 CLI/MCP 同构，D003 的
 //! 三向合并语义靠这个）。也没有事件/订阅、没有流式读。要那些得先有跨进程的需求。
 
-use core_note::{AuthContext, NoteCore};
+use core_note::{AuthContext, HostIo, NoteCore};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// 业务错误。`code` 是稳定标识（进信封给 C ABI 侧），`message` 只给人看。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +49,9 @@ impl std::error::Error for ApiError {}
 /// `plugin_init_v3`，那里报错信息更难看见）。
 pub struct NoteApi {
     dir: PathBuf,
+    /// D145：`Some` = 存储走宿主 `host_call` 的 fs（插件在宿主里时）；`None` = 本地 fs
+    /// （tests / 模块导出 / 无宿主的 Rust 调用方）。
+    host: Option<Arc<dyn HostIo>>,
     /// 宿主注入的配置（`plugin_init_v3` 的 config_json）。
     ///
     /// 以前这个参数被忽略（`_config_json`），于是「设置」只能存在宿主里、插件读不到 ——
@@ -60,14 +64,22 @@ impl NoteApi {
     pub fn new(dir: impl AsRef<Path>) -> Self {
         Self {
             dir: dir.as_ref().to_path_buf(),
+            host: None,
             config: serde_json::Value::Object(Default::default()),
         }
+    }
+
+    /// D145：接上宿主的 host_call（`plugin_init_v3` 的 bridge）—— 存储改走 `fs.read/write/stat`。
+    pub fn with_host(mut self, host: Arc<dyn HostIo>) -> Self {
+        self.host = Some(host);
+        self
     }
 
     /// 带宿主配置的构造。宿主侧走这条（`plugin_init_v3` 已经把 config.json 读好了）。
     pub fn with_config(dir: impl AsRef<Path>, config: serde_json::Value) -> Self {
         Self {
             dir: dir.as_ref().to_path_buf(),
+            host: None,
             config,
         }
     }
@@ -108,7 +120,7 @@ impl NoteApi {
 
     /// 唯一入口：按方法名分派。`plugin_invoke` 与第三方 Rust 程序走同一条。
     pub fn call(&self, method: &str, params: &Value) -> Result<Value, ApiError> {
-        let mut core = open(&self.dir)?;
+        let mut core = open(&self.dir, self.host.as_ref())?;
         // 插件在宿主进程内被调用时身份就是宿主（D095 第 3 条）；
         // 第三方 Rust 程序调本模块同理 —— 它是本地库，不是远端服务。
         let ctx = AuthContext::local();
@@ -709,7 +721,13 @@ impl NoteApi {
 
 /// 打开本地笔记库。每次调用开一次 —— 与 CLI 同构（每条命令一次），
 /// 这样「多一个宿主」不会改变文件锁与合并的语义。
-fn open(dir: &Path) -> Result<NoteCore, ApiError> {
+fn open(dir: &Path, host: Option<&Arc<dyn HostIo>>) -> Result<NoteCore, ApiError> {
+    // D145：在宿主里 → 存储走 `host_call` 的 fs（相对插件数据目录，同一份 notes/landc_note.json）。
+    // 没有宿主（测试 / 模块导出的 Rust 调用方）→ 本地 fs。
+    if let Some(h) = host {
+        return NoteCore::open_host(h.clone(), "notes/landc_note.json")
+            .map_err(|e| ApiError::new("IO", format!("打开笔记库失败（host fs）：{e}")));
+    }
     let db = dir.join("notes").join("landc_note.json");
     if let Some(parent) = db.parent() {
         std::fs::create_dir_all(parent)

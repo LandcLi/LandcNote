@@ -19,6 +19,7 @@ pub mod store;
 pub mod subject;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub use error::{CoreError, CoreResult};
 pub use merge::{Conflict, ConflictKind, MergeReport, Side};
@@ -33,7 +34,23 @@ pub use subject::{AuthContext, ReadView, WriteView};
 ///
 /// 同时持有「上一次与磁盘对齐时的快照」（`base`）。落盘前会先看磁盘有没有被别人改过，
 /// 改过就先做三方合并再写 —— 桌面端开着时用 CLI 加一条任务，两边的改动都不会丢。
-#[derive(Debug)]
+/// 宿主 `host_call` 的最小通道（D145）。
+///
+/// core-note 不认识 host-core —— 只认识「给 (ns, op, params) 返回信封里的 data」这一个形状。
+/// 由 note-plugin 把 ABI 的 `HostCallFn` 适配成它（解信封、管缓冲区）。
+///
+/// 约定：`fs.read` / `fs.write` / `fs.stat` 的 path 是**相对宿主插件数据目录**的路径
+/// （宿主 `host_call` 的 fs 沙箱）；本 crate 不拼绝对路径、不自己建目录。
+pub trait HostIo: Send + Sync {
+    /// 调 `ns.op`，返回**成功时的 data**（信封已拆）；失败给人话。
+    fn call(
+        &self,
+        ns: &str,
+        op: &str,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, String>;
+}
+
 pub struct NoteCore {
     store: NoteStore,
     path: PathBuf,
@@ -43,6 +60,20 @@ pub struct NoteCore {
     last_report: MergeReport,
     /// 上次落盘后文件的（长度, 修改时间）：只用来低成本判断「磁盘被别人改过没有」。
     stamp: Option<persist::FileStamp>,
+    /// D145：`Some` = 走宿主 `host_call`（fs）读写；`None` = 本地 fs（kit-store，默认/测试）。
+    host: Option<Arc<dyn HostIo>>,
+    /// host 模式的变化判据 `(size, mtimeMs)`（来自 host `fs.stat`）。
+    host_stamp: Option<(u64, i64)>,
+}
+
+impl std::fmt::Debug for NoteCore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NoteCore")
+            .field("path", &self.path)
+            .field("host", &self.host.is_some())
+            .field("store", &self.store)
+            .finish()
+    }
 }
 
 impl NoteCore {
@@ -77,6 +108,49 @@ impl NoteCore {
             base,
             last_report: MergeReport::default(),
             stamp,
+            host: None,
+            host_stamp: None,
+        })
+    }
+
+    /// 以**宿主 `host_call`** 为 IO 打开资料库（D145）：读写经 `fs.read`/`fs.write`/`fs.stat`，
+    /// `rel` 是相对宿主插件数据目录的路径（如 `notes/landc_note.json`）。
+    ///
+    /// 语义对照 [`open`]：文件不存在 → 初始化默认库并立刻写回（host `fs.write` 是原子写）。
+    /// 与本地模式的区别（host fs 没有这些原语，写在这里别当成「一样」）：
+    /// - **没有跨进程写锁**（host fs 无 O_EXCL）—— 写前仍「读盘 → 三方合并」，但那不是锁；
+    /// - **没有 `.bak` 轮换、没有损坏改名**（坏 JSON → 报 `Decode` 错、不覆盖，
+    ///   不会悄悄 bootstrap 出一个空库把内容冲掉）。
+    pub fn open_host(host: Arc<dyn HostIo>, rel: impl Into<String>) -> CoreResult<Self> {
+        let path = PathBuf::from(rel.into());
+        let rel_s = rel_of(&path);
+        let mut store: NoteStore = match host_read_text(host.as_ref(), &rel_s)? {
+            Some(text) => {
+                if text.trim().is_empty() {
+                    return Err(CoreError::Decode("笔记库为空（疑似写入中断）".into()));
+                }
+                let v: serde_json::Value =
+                    serde_json::from_str(&text).map_err(|e| CoreError::Decode(e.to_string()))?;
+                serde_json::from_value(v)?
+            }
+            None => {
+                let store = <NoteStore as persist::PersistStore>::bootstrap();
+                let text = serde_json::to_string_pretty(&serde_json::to_value(&store)?)?;
+                host_write_text(host.as_ref(), &rel_s, &text)?;
+                store
+            }
+        };
+        store.normalize();
+        let base = serde_json::to_value(&store)?;
+        let st = host_stamp(host.as_ref(), &rel_s);
+        Ok(Self {
+            store,
+            path,
+            base,
+            last_report: MergeReport::default(),
+            stamp: None,
+            host: Some(host),
+            host_stamp: st,
         })
     }
 
@@ -98,6 +172,9 @@ impl NoteCore {
     /// 流程固定为：拿锁 → 读磁盘快照 → 与 `base` 比对 → 变了就三方合并
     /// （合并结果回写到内存，所以本进程的读视图也立刻包含对方的新增）→ 原子写 → 更新基准。
     pub fn save(&mut self) -> CoreResult<MergeReport> {
+        if let Some(host) = self.host.clone() {
+            return self.save_via_host(host.as_ref());
+        }
         let _lock = persist::WriteLock::acquire(&self.path)?;
 
         let local = serde_json::to_value(&self.store)?;
@@ -173,6 +250,59 @@ impl NoteCore {
         Ok(report)
     }
 
+    /// D145：host 模式的落盘 —— 读盘（host fs）→ 三方合并 → 写（host fs.write 原子）。
+    ///
+    /// 没有锁（host fs 无 O_EXCL）：调用方（宿主）本身是串行的；跨进程并发时
+    /// 「读-并-写」之间仍有窗口。这是 host 模式与本地模式（WriteLock）的真实差别。
+    fn save_via_host(&mut self, host: &dyn HostIo) -> CoreResult<MergeReport> {
+        let rel = rel_of(&self.path);
+        let local = serde_json::to_value(&self.store)?;
+        let mut report = MergeReport::default();
+        if let Some(text) = host_read_text(host, &rel)? {
+            if let Ok(disk) = serde_json::from_str::<serde_json::Value>(&text) {
+                if disk != self.base {
+                    let (mut merged, rep): (NoteStore, MergeReport) =
+                        merge::merge_stores(&self.base, &local, &disk)?;
+                    merged.normalize();
+                    self.store = merged;
+                    report = rep;
+                }
+            }
+            // 坏盘（parse 失败）按「读不到快照」处理：跳过合并直接写。
+        }
+        let text = serde_json::to_string_pretty(&serde_json::to_value(&self.store)?)?;
+        host_write_text(host, &rel, &text)?;
+        self.base = serde_json::to_value(&self.store)?;
+        self.host_stamp = host_stamp(host, &rel);
+        self.last_report = report.clone();
+        Ok(report)
+    }
+
+    /// D145：host 模式的刷新 —— stat 的 `(size, mtimeMs)` 变了才读盘比较。
+    fn refresh_via_host(&mut self, host: &dyn HostIo) -> CoreResult<bool> {
+        let rel = rel_of(&self.path);
+        let now = host_stamp(host, &rel);
+        if now.is_none() || now == self.host_stamp {
+            return Ok(false);
+        }
+        let Some(text) = host_read_text(host, &rel)? else {
+            self.host_stamp = host_stamp(host, &rel);
+            return Ok(false);
+        };
+        let disk: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| CoreError::Decode(e.to_string()))?;
+        if disk == self.base {
+            self.host_stamp = now;
+            return Ok(false);
+        }
+        let mut store: NoteStore = serde_json::from_value(disk)?;
+        store.normalize();
+        self.store = store;
+        self.base = serde_json::to_value(&self.store)?;
+        self.host_stamp = host_stamp(host, &rel);
+        Ok(true)
+    }
+
     /// 磁盘被别的进程改过就重载，返回是否真的重载了。
     ///
     /// 因为每次写操作都立即落盘，内存里不会有「还没保存」的改动，重载是安全的。
@@ -181,6 +311,9 @@ impl NoteCore {
     ///
     /// 先用文件指纹短路：文件没变就直接返回，不读文件、不碰锁。
     pub fn refresh(&mut self) -> CoreResult<bool> {
+        if let Some(host) = self.host.clone() {
+            return self.refresh_via_host(host.as_ref());
+        }
         let now = persist::file_stamp(&self.path);
         if now.is_none() || now == self.stamp {
             return Ok(false);
@@ -459,3 +592,47 @@ impl NoteCore {
 
 #[cfg(test)]
 mod tests;
+
+// ---------- D145：host_call 模式的 IO 辅助（相对路径、信封已拆的 data） ----------
+
+fn rel_of(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn host_call_err(what: &str, e: String) -> CoreError {
+    CoreError::Io(format!("host_call {what}: {e}"))
+}
+
+/// 读文本：不存在 → None；失败 → Err。
+fn host_read_text(host: &dyn HostIo, rel: &str) -> CoreResult<Option<String>> {
+    let stat = host
+        .call("fs", "stat", &serde_json::json!({ "path": rel }))
+        .map_err(|e| host_call_err("fs.stat", e))?;
+    if !stat.get("exists").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return Ok(None);
+    }
+    let got = host
+        .call("fs", "read", &serde_json::json!({ "path": rel }))
+        .map_err(|e| host_call_err("fs.read", e))?;
+    Ok(Some(
+        got.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+    ))
+}
+
+fn host_write_text(host: &dyn HostIo, rel: &str, text: &str) -> CoreResult<()> {
+    host.call("fs", "write", &serde_json::json!({ "path": rel, "text": text }))
+        .map_err(|e| host_call_err("fs.write", e))?;
+    Ok(())
+}
+
+/// 变化判据：`(size, mtimeMs)`（host `fs.stat`；D145 给它加了 mtime）。
+fn host_stamp(host: &dyn HostIo, rel: &str) -> Option<(u64, i64)> {
+    let stat = host.call("fs", "stat", &serde_json::json!({ "path": rel })).ok()?;
+    if !stat.get("exists").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    Some((
+        stat.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+        stat.get("mtimeMs").and_then(|v| v.as_i64()).unwrap_or(0),
+    ))
+}

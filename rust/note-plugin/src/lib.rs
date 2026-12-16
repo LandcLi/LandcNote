@@ -17,8 +17,10 @@
 //!
 //! # 与宿主的耦合只有 ABI
 //!
-//! 宿主给的 `host_call` 这里**不调用**：Note 的读写在本地库上完成，不需要反向
-//! 调宿主的 `fs`/`kv`。这也说明「票」暂时不在插件路径上 —— 见 D095。
+//! 宿主给的 `host_call`：**D145 起存储走它** —— `plugin_invoke` 时若 probe 成功
+//!（真宿主，不是 embedded/standalone 的 stub），`NoteApi` 接上 `PluginHost`（HostIo），
+//! `NoteCore::open_host` 用宿主的 `fs.read/write/stat` 读写 `notes/landc_note.json`。
+//! 没有宿主（模块导出 / 测试 / embedded / standalone）仍走本地 fs。
 
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_void};
@@ -44,8 +46,90 @@ struct PluginCtx {
     config: serde_json::Value,
     /// 保留宿主给的 bridge：现在不用，但 `plugin_init_v3` 的契约要求接住它。
     /// 留成字段而不是丢弃，是为了将来真要反向调宿主时不用改 ABI 形状。
-    #[allow(dead_code)]
     bridge: (usize, HostCallFn),
+}
+
+/// D145：把 ABI 的 `HostCallFn`（C 函数指针）适配成 `core_note::HostIo`。
+///
+/// 协议与宿主 `host_call_trampoline` 一致：方法名 `ns.op` + 参数 JSON 进，
+/// 信封 `{ok,data|error}` 出；缓冲区不够返回所需字节数（含 NUL），扩容重调一次。
+struct PluginHost {
+    ctx: usize,
+    call: HostCallFn,
+}
+
+// `HostCallFn` 是 C 函数指针。这里按「宿主调用同步、单线程串行（同一把 CTX 锁内）」
+// 的约定声明 Send/Sync。
+unsafe impl Send for PluginHost {}
+unsafe impl Sync for PluginHost {}
+
+impl PluginHost {
+    /// 宿主给的是**真** `host_call` 还是 stub（null / no-op —— 编译期内嵌与 standalone 都是 stub）？
+    ///
+    /// 探测用 always-allowed 的 `core.ping`：真宿主回 `{ok,data}`；stub 返回 0（空）→ 解析失败。
+    /// 非真宿主时必须走本地 fs（D145），否则 embedded/standalone 两条路打不开库。
+    fn probe(&self) -> bool {
+        if self.call as usize == 0 {
+            return false;
+        }
+        <Self as core_note::HostIo>::call(self, "core", "ping", &serde_json::Value::Null).is_ok()
+    }
+}
+
+impl core_note::HostIo for PluginHost {
+    fn call(
+        &self,
+        ns: &str,
+        op: &str,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let method = std::ffi::CString::new(format!("{ns}.{op}")).map_err(|e| e.to_string())?;
+        let p = std::ffi::CString::new(params.to_string()).map_err(|e| e.to_string())?;
+        let mut buf: Vec<u8> = vec![0u8; 4096];
+        let r = unsafe {
+            (self.call)(
+                self.ctx as *mut c_void,
+                method.as_ptr(),
+                p.as_ptr(),
+                buf.as_mut_ptr() as *mut c_char,
+                buf.len(),
+            )
+        };
+        let r = if r > buf.len() {
+            if r > 64 * 1024 * 1024 {
+                return Err(format!("host_call 结果过大（{r} 字节）"));
+            }
+            buf.resize(r, 0);
+            let r2 = unsafe {
+                (self.call)(
+                    self.ctx as *mut c_void,
+                    method.as_ptr(),
+                    p.as_ptr(),
+                    buf.as_mut_ptr() as *mut c_char,
+                    buf.len(),
+                )
+            };
+            if r2 > buf.len() {
+                return Err("host_call 缓冲区二次不足".into());
+            }
+            r2
+        } else {
+            r
+        };
+        let end = if r > 0 && buf[r - 1] == 0 { r - 1 } else { r };
+        let v: serde_json::Value = serde_json::from_slice(&buf[..end])
+            .map_err(|e| format!("host_call 回的不是 JSON：{e}"))?;
+        if v.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+            Ok(v.get("data").cloned().unwrap_or(serde_json::Value::Null))
+        } else {
+            let e = v.get("error").cloned().unwrap_or_default();
+            Err(format!(
+                "{}: {}",
+                e.get("code").and_then(|x| x.as_str()).unwrap_or("ERROR"),
+                e.get("message").and_then(|x| x.as_str()).unwrap_or("host_call 失败")
+            ))
+        }
+    }
 }
 
 static CTX: Mutex<Option<PluginCtx>> = Mutex::new(None);
@@ -99,9 +183,9 @@ fn dispatch(method: &str, params: &str) -> String {
     // 这里只做 C ABI 侧的三件事：取数据目录、把参数从字符串解析成 JSON、把结果包成信封。
     // **业务全在 `api::NoteApi` 里** —— 那是同一份实现的第二个出口（模块导出），
     // 第三方 Rust 程序直接 `use note_plugin::api::NoteApi`，不必伪造 init、不必管缓冲区。
-    let (dir, config) = match CTX.lock() {
+    let (dir, config, bridge) = match CTX.lock() {
         Ok(g) => match g.as_ref() {
-            Some(c) => (c.data_dir.clone(), c.config.clone()),
+            Some(c) => (c.data_dir.clone(), c.config.clone(), (c.bridge.0, c.bridge.1)),
             None => return err("NOT_INITIALIZED", "还没有 plugin_init_v3"),
         },
         Err(_) => return err("INTERNAL", "插件状态锁被污染"),
@@ -111,7 +195,16 @@ fn dispatch(method: &str, params: &str) -> String {
         Err(e) => return err("BAD_PARAMS", format!("参数不是合法 JSON：{e}")),
     };
     // 带上宿主注入的 config：`note.config` 要把它原样回给界面（D125）。
-    match NoteApi::with_config(&dir, config).call(method, &params) {
+    // D145：存储走宿主的 host_call（fs.read/write/stat）—— 经 PluginHost 适配成 HostIo。
+    // 先 probe：stub（embedded / standalone）或 null → 本地 fs，不然那两条路打不开库。
+    let api = NoteApi::with_config(&dir, config);
+    let ph = PluginHost { ctx: bridge.0, call: bridge.1 };
+    let api = if ph.probe() {
+        api.with_host(std::sync::Arc::new(ph))
+    } else {
+        api
+    };
+    match api.call(method, &params) {
         Ok(v) => ok(v),
         Err(e) => err(e.code, e.message),
     }
@@ -177,22 +270,88 @@ mod tests {
         d
     }
 
+    /// 测试用 mini 宿主的数据目录（fake_host_call 从它取路径）。
+    static HOST_DIR: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
     /// 以宿主的方式初始化：`data_dir` 一定是个存在的目录。
     fn init(dir: &std::path::Path) {
+        *HOST_DIR.lock().unwrap() = Some(dir.to_path_buf());
         let c = CString::new(dir.to_string_lossy().as_bytes()).unwrap();
         let rc = plugin_init_v3(std::ptr::null_mut(), fake_host_call, c.as_ptr(), std::ptr::null());
         assert_eq!(rc, 0, "plugin_init_v3 应当成功");
     }
 
-    /// 这个 spike 不反向调宿主，所以这里只用来占位（ABI 要求传进来）。
+    /// D145 测试用 mini 宿主：按 `HOST_DIR` 在 std::fs 上应答 `fs.stat/read/write`，
+    /// 形状与宿主 `host_call_trampoline` 一致（信封 `{ok,data|error}` + 缓冲区协议）。
     unsafe extern "C" fn fake_host_call(
         _ctx: *mut c_void,
-        _method: *const c_char,
-        _params: *const c_char,
-        _out: *mut c_char,
-        _out_len: usize,
+        method: *const c_char,
+        params: *const c_char,
+        out: *mut c_char,
+        out_len: usize,
     ) -> usize {
-        0
+        let m = if method.is_null() { "" } else { CStr::from_ptr(method).to_str().unwrap_or("") };
+        let p = if params.is_null() { "" } else { CStr::from_ptr(params).to_str().unwrap_or("") };
+        let pv: serde_json::Value =
+            serde_json::from_str(if p.is_empty() { "null" } else { p }).unwrap_or(serde_json::Value::Null);
+        let (ns, op) = m.split_once('.').unwrap_or(("", m));
+        let dir = HOST_DIR.lock().unwrap().clone().unwrap_or_default();
+        let path_of = |v: &serde_json::Value| {
+            dir.join(v.get("path").and_then(|x| x.as_str()).unwrap_or(""))
+        };
+        let res: Result<serde_json::Value, String> = match (ns, op) {
+            ("core", "ping") => Ok(serde_json::json!({ "pong": true })),
+            ("fs", "stat") => {
+                let path = path_of(&pv);
+                let meta = std::fs::metadata(&path);
+                let mtime_ms = meta
+                    .as_ref()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                Ok(serde_json::json!({
+                    "exists": meta.is_ok(),
+                    "isFile": meta.as_ref().map(|m| m.is_file()).unwrap_or(false),
+                    "isDir": meta.as_ref().map(|m| m.is_dir()).unwrap_or(false),
+                    "size": meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                    "mtimeMs": mtime_ms,
+                }))
+            }
+            ("fs", "read") => std::fs::read_to_string(path_of(&pv))
+                .map(|t| serde_json::json!({ "text": t, "size": t.len() }))
+                .map_err(|e| e.to_string()),
+            ("fs", "write") => {
+                let path = path_of(&pv);
+                let text = pv.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                (|| -> Result<(), String> {
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    // 与宿主 hostcall 的原子写同语义（tmp + rename）；这里不 fsync。
+                    let mut tmp = path.as_os_str().to_os_string();
+                    tmp.push(".tmp");
+                    let tmp = std::path::PathBuf::from(tmp);
+                    std::fs::write(&tmp, text.as_bytes()).map_err(|e| e.to_string())?;
+                    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+                })()
+                .map(|_| serde_json::json!({ "written": true, "size": text.len() }))
+            }
+            other => Err(format!("fake_host_call 未实现：{other:?}")),
+        };
+        let env = match res {
+            Ok(d) => serde_json::json!({ "ok": true, "data": d }),
+            Err(e) => serde_json::json!({ "ok": false, "error": { "code": "ERR", "message": e } }),
+        };
+        let bytes = env.to_string().into_bytes();
+        let needed = bytes.len() + 1;
+        if out.is_null() || out_len < needed {
+            return needed;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), out as *mut u8, bytes.len());
+        *out.add(bytes.len()) = 0;
+        needed
     }
 
     /// 走 ABI 而不是直接调 `dispatch`：既然要证「宿主能驱动」，就从最外层进。

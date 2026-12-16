@@ -28,6 +28,9 @@
   "permissions": {
     "ui": [
       "panel"
+    ],
+    "fs": [
+      "own_data_dir"
     ]
   },
   "requires": {
