@@ -27,7 +27,7 @@ fn temp_path(name: &str) -> std::path::PathBuf {
 ///
 /// 这条链就是阶跃 1 出口条件二要求的那条链，只是换成了 API 形态。
 #[test]
-fn full_flow_through_ticket_entry() {
+fn full_flow_through_view_entry() {
     let mut core = NoteCore::open(temp_path("flow")).unwrap();
     let ctx = AuthContext::local();
 

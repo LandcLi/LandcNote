@@ -13,32 +13,17 @@
 //! `--db` 是「打开或创建」：路径不存在会先建一个空库（只读命令也一样），
 //! 所以不要拿它探测文件在不在。
 //!
-//! # 带票运行
+//! # 身份（D140）
 //!
-//! ```text
-//! note-cli --db ./note.json --pubkey <64 hex[,64 hex...]|@文件> --revocations ./revocations.txt \
-//!          --ticket <base64url.base64url> tasks --json
-//! ```
-//!
-//! 不给 `--ticket` 时是本地系统身份（全权），这是产品语义：单机可离线用。
-//! 给了票就只剩票里的能力，且每条命令开头查一次撤销表 —— 不缓存。
-//!
-//! # 票里的 `created_after` 会真的过滤结果
-//!
-//! 带 `note:read?created_after=-30d` 的票，读到的集合比不带票少 —— 越界的单条读
-//! 返回「找不到」（与不存在同形，不告诉你「有但你不能看」），`search` 与 `stats`
-//! 同口径。读命令的覆盖口径是「票覆盖其中任意一样就放行，没给的那部分显示为空」：
-//! 否则一张只读笔记的票连 `stats` 都跑不了，票就成了废纸。
-//! 写命令相反，缺一条就是不能写（拒得干脆）。见 `Gate`。
+//! 个人工作台里只有**本地全权身份**（`AuthContext::local()`）—— 单机可离线用。
+//! 票（`--ticket/--pubkey/--revocations/--as`）已清。`LANDCNOTE_LOCAL_OWNER` 可把
+//! 写入归属改成本机某个主体（D054）。
 
 use std::process::ExitCode;
 
-use core_note::ticket::ed25519::KeyRing;
-use core_note::ticket::res;
-use core_note::ticket::ReadScope;
 use core_note::{
-    verify_ticket, Action, AuthContext, CoreError, Denied, Document, FileRevocations, Folder,
-    NoteCore, Notebook, ReadBounds, ReadView, Resource, SearchKind, Task, TaskList, TaskPriority,
+    AuthContext, CoreError, Document, Folder, NoteCore, Notebook, ReadView, SearchKind, Task,
+    TaskList, TaskPriority,
 };
 use serde_json::{json, Value};
 
@@ -52,25 +37,12 @@ use serde_json::{json, Value};
 /// | 3 | 用法错误：命令不认识、参数缺失、要 `--yes` 没给 |
 const EXIT_OK: u8 = 0;
 const EXIT_ERR: u8 = 1;
-/// 只由 `Denied` 产生。**业务错误永远不会用这个码**（D015）。
-const EXIT_DENIED: u8 = 2;
 const EXIT_USAGE: u8 = 3;
 
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     // `--json` 是全局开关，允许出现在任意位置。
     let (json, raw) = take_switch(&raw, "--json");
-    let (ticket, raw) = take_option(&raw, "--ticket");
-    let (pubkey, raw) = take_option(&raw, "--pubkey");
-    let (revocations, raw) = take_option(&raw, "--revocations");
-    // 调用方指定的追踪 id。**协议上 `request_id` 是「两端日志对齐」用的，
-    // 那它就该由请求方给**；数据平面自己造一个，对齐就只能靠时间戳猜。
-    // 不给时仍自己生成（桌面端、手工命令走这条路，行为不变）。
-    let (request_id, raw) = take_option(&raw, "--request-id");
-    // 本次调用声称代表谁（05 要素二的 `on_behalf_of` 入口）。
-    // 不给时以票声明的身份行事 —— 票本身就是真相，`--as` 是**额外的**声明，
-    // 用来把「调用方以为代的是谁」与「票上写的是谁」对齐。
-    let (act_as, raw) = take_option(&raw, "--as");
 
     let (db, rest) = match parse_db(&raw) {
         Some(v) => v,
@@ -80,13 +52,10 @@ fn main() -> ExitCode {
         }
     };
 
-    // 票先验，再开库。顺序有意：一张无效的票不该先碰一次磁盘。
-    let ctx = match build_ctx(ticket, pubkey, revocations, act_as, &db) {
+    // D140：票已清 —— 本地全权身份（归属可由 LANDCNOTE_LOCAL_OWNER 改）。
+    let ctx = match local_ctx(std::env::var("LANDCNOTE_LOCAL_OWNER").ok()) {
         Ok(c) => c,
-        Err(Fail::Usage(m)) => return finish(Outcome::Usage(m), json, request_id.as_deref(), None),
-        Err(Fail::Denied(d)) => {
-            return finish(Outcome::Denied(d), json, request_id.as_deref(), None)
-        }
+        Err(m) => return finish(Outcome::Usage(m), json),
     };
 
     let mut core = match NoteCore::open(&db) {
@@ -96,10 +65,6 @@ fn main() -> ExitCode {
 
     let outcome = run(&mut core, &rest, json, &ctx);
 
-    // 「这次能看见什么」必须在**跑完命令之后**求：`bounds` 的锚点是调用时刻，
-    // 与 `run` 里那次求值同源（同一毫秒都不一定，但 `-Nd` 的粒度是天，无影响）。
-    let meta = visible_meta(ctx.read_bounds(&res::all(), now_ms()));
-
     // 落盘时若发现磁盘被别人（桌面端、另一个终端）改过，把合并结果说清楚，
     // 免得用户看到「怎么突然多了几条」时以为是 bug。
     // --json 时必须闭嘴：stdout 只允许一个 JSON 对象，多一行提示就 diff 不过。
@@ -108,7 +73,7 @@ fn main() -> ExitCode {
         eprintln!("已与磁盘合并：{}", merge.summary());
     }
 
-    finish(outcome, json, request_id.as_deref(), meta)
+    finish(outcome, json)
 }
 
 /// 一条命令的结果。
@@ -122,25 +87,16 @@ enum Outcome {
     Data { text: Vec<String>, data: Value },
     /// 业务错误
     Err { kind: &'static str, msg: String },
-    /// 权限拒绝（退出码 2）。只由票这一条链路产生，业务错误永远不会落在这里。
-    Denied(Denied),
     /// 用法错误（退出码 3，与「权限拒绝」严格分开）
     Usage(String),
 }
 
-fn finish(out: Outcome, json: bool, request_id: Option<&str>, meta: Option<Value>) -> ExitCode {
+fn finish(out: Outcome, json: bool) -> ExitCode {
     match out {
         Outcome::Done => ExitCode::from(EXIT_OK),
         Outcome::Data { text, data } => {
             if json {
-                // `meta` 只在**票真的缩小了可见范围**时出现（见 `visible_meta`）。
-                // 不加票时它恒为 `None`，所以无票输出与改造前逐字节相同 ——
-                // CLI/MCP 契约脚本的逐字节基线不用改。
-                let mut v = json!({"ok": true, "data": data});
-                if let Some(m) = meta {
-                    v["meta"] = m;
-                }
-                print_json(&v);
+                print_json(&json!({"ok": true, "data": data}));
             } else {
                 for line in text {
                     println!("{line}");
@@ -151,34 +107,11 @@ fn finish(out: Outcome, json: bool, request_id: Option<&str>, meta: Option<Value
         Outcome::Err { kind, msg } => {
             if json {
                 // 错误也写 stdout：让 MCP 只读一个流，`cmp` 才能逐字节比对。
-                //
-                // 错误也带 `meta`：一张只覆盖 `task:read` 的票跑 `tasks` 会以
-                // 「（无清单）」失败 —— 真正的因是 `task_lists` 不可见。
-                // 不带 meta 的话，「看不到清单」和「真的没有清单」是同一句话。
-                let mut v = json!({"ok": false, "error": {"kind": kind, "message": msg}});
-                if let Some(m) = meta {
-                    v["meta"] = m;
-                }
-                print_json(&v);
+                print_json(&json!({"ok": false, "error": {"kind": kind, "message": msg}}));
             } else {
                 eprintln!("{msg}");
             }
             ExitCode::from(EXIT_ERR)
-        }
-        Outcome::Denied(d) => {
-            let d = with_request_id(d, request_id);
-            let msg = d.to_string();
-            if json {
-                // `denied` 是协议层形状（05 要素四），由 CLI 原样透出；
-                // MCP 将来逐字节转发它，不重新包装。
-                print_json(&json!({
-                    "ok": false,
-                    "error": { "kind": "denied", "denied": d, "message": msg }
-                }));
-            } else {
-                eprintln!("拒绝：{msg}");
-            }
-            ExitCode::from(EXIT_DENIED)
         }
         Outcome::Usage(msg) => {
             if json {
@@ -192,21 +125,6 @@ fn finish(out: Outcome, json: bool, request_id: Option<&str>, meta: Option<Value
     }
 }
 
-/// 把调用方指定的 `request_id` 盖到拒绝回执上。
-///
-/// **只动这一个字段**：`reason` / `retryable` 一个字都不改，所以
-/// 「MCP 与 CLI 对同一请求返回逐字节相同」不再是「除 request_id 外相同」——
-/// 两边给同一个 id，就是真的逐字节。
-///
-/// 这也是把 `request_id` 从「数据平面的自增标记」纠正成「请求方给的追踪号」：
-/// 05 要素四写它是「便于两端日志对齐」，那两端就该是**同一个值**，
-/// 各自生成一个根本对不齐，只能靠时间戳猜。
-fn with_request_id(mut d: Denied, rid: Option<&str>) -> Denied {
-    if let Some(id) = rid {
-        d.request_id = id.to_string();
-    }
-    d
-}
 
 /// 打开资料库就失败时的出口。此时还没有 core，走不了 `Outcome`。
 fn fatal(json: bool, kind: &'static str, msg: &str) -> ExitCode {
@@ -223,116 +141,12 @@ fn print_json(v: &Value) {
     println!("{v}");
 }
 
-/// 把「这次调用能看见什么」写进输出的 `meta`。
-///
-/// # 它修的是什么
-///
-/// 2026-11-30 的真实对话里，一张带 `created_after=-30d` 的票挡掉了 10 月那两条，
-/// 模型看到 3 条就答「你的待办有 3 条」。**数据没错，对世界的描述不完整** ——
-/// 模型不知道自己视野被缩小，于是把「我能看到 3 条」说成「一共 3 条」。
-/// 这是「成功但答错」的温和版：退出码 0、JSON 合法、只是答案错。
-///
-/// 判据因此不是「多给一个字段」，而是**模型有没有可能知道**。所以给两样东西：
-/// 结构化的 `visible_range`（可被脚本逐项断言）+ 一句 `note`（模型会照抄进回答）。
-///
-/// # 为什么无票时整个 `meta` 都不出现
-///
-/// `is_unbounded()` 为真 = 与不带票看到的完全一致，此时 `meta` 只是噪声，
-/// 而且会让「CLI 与 MCP 逐字节相同」的既有基线全部要重写。
-/// 只在**约束真的生效**时加，无票输出与改造前逐字节相同。
-/// # 为什么写相对窗口（`-30d`）而不是绝对时间戳
-///
-/// 第一版写的是绝对时间（`since 2026-11-01 09:17`），结果 `mcp-contract.sh`
-/// 偶发假红：`floor = now - 30d` 随调用时刻漂移，两次 CLI 调用跨过一次整分钟，
-/// 格式化出来的字节就不同 —— 而「MCP 与 CLI 逐字节相同」正是这条契约的核心。
-///
-/// **这不是测试不够宽容，是字段选错了。** 一个「每次调用都在变」的值放在
-/// 被逐字节比对的输出里，等于把时钟写进了契约。相对形式既稳定，又更接近
-/// 用户能听懂的说法（「我只能看到最近 30 天」）。
-fn visible_meta(bounds: ReadBounds) -> Option<Value> {
-    if bounds.is_unbounded() {
-        return None;
-    }
-    let mut range = serde_json::Map::new();
-    // 按天数归并：一张票里五个资源通常共用同一个 `-Nd`，逐项写五遍是噪声。
-    let mut since: Vec<(u32, Vec<&str>)> = Vec::new();
-    let mut denied: Vec<&str> = Vec::new();
-    for (key, scope) in [
-        // 键名是**对外契约**（`--json` 的 `visible_range`、MCP 的逐字节比对），
-        // 迁移时一个字都没改；改的只是怎么从 bounds 里取 —— kit 的 ReadBounds
-        // 按资源名存，所以这里显式传名字。
-        ("notebooks", bounds.scope(res::notebook())),
-        ("folders", bounds.scope(res::folder())),
-        ("documents", bounds.scope(res::note())),
-        ("tasks", bounds.scope(res::task())),
-        ("task_lists", bounds.scope(res::task_list())),
-    ] {
-        let text = match scope {
-            ReadScope::All => "all".to_string(),
-            ReadScope::Denied => {
-                denied.push(key);
-                "denied".to_string()
-            }
-            ReadScope::Since { days, .. } => {
-                match since.iter_mut().find(|(d, _)| *d == days) {
-                    Some((_, keys)) => keys.push(key),
-                    None => since.push((days, vec![key])),
-                }
-                format!("-{days}d")
-            }
-        };
-        range.insert(key.to_string(), Value::String(text));
-    }
-
-    let mut parts: Vec<String> = Vec::new();
-    for (days, keys) in &since {
-        parts.push(format!("{} 只覆盖最近 {} 天", keys.join("/"), days));
-    }
-    if !denied.is_empty() {
-        parts.push(format!(
-            "{} 完全不可见（票里没有这项读权限）",
-            denied.join("/")
-        ));
-    }
-    let note = format!(
-        "本票缩小了可见范围（窗口按调用时刻往前算）：{}。范围外的记录不会出现在结果里，\
-         也不代表不存在 —— 回答时请说「我能看到 N 条」，而不是「一共 N 条」。",
-        parts.join("；")
-    );
-
-    Some(json!({ "visible_range": Value::Object(range), "note": note }))
-}
-
 fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> Outcome {
     let Some(cmd) = rest.first().map(|s| s.as_str()) else {
         print_all(core.read_as(ctx));
         return Outcome::Done;
     };
     let tail = &rest[1..];
-
-    // 覆盖检查在命令入口做**一次**（不是每条记录一次）。05 要素三定的粒度。
-    // 位置在 match 之前，所以新增命令时只要在 `requirements` 里写一行就不会漏 ——
-    // 漏写的后果由 `cli-contract.sh` 里那条「未知命令映射」断言兜住。
-    if let Some(gate) = requirements(cmd) {
-        match gate {
-            Gate::All(reqs) => {
-                for (resource, action) in reqs {
-                    if let Err(d) = ctx.allows(Resource::new(*resource), *action) {
-                        return Outcome::Denied(d);
-                    }
-                }
-            }
-            // 读命令：票覆盖其中**任意一样**就放行，没给的那部分由视图层返回空。
-            // 一条都不覆盖才拒 —— 否则「只有 note:read 的票」连搜索都用不了，
-            // 而票的本意是「限定范围」，不是「要么全有要么全无」。
-            Gate::Any(reqs) => {
-                if reqs.iter().all(|(r, a)| ctx.allows(Resource::new(*r), *a).is_err()) {
-                    let (r, a) = reqs[0];
-                    return Outcome::Denied(ctx.allows(Resource::new(r), a).unwrap_err());
-                }
-            }
-        }
-    }
 
     match cmd {
         // ---------- 读 ----------
@@ -712,7 +526,7 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> O
                 return Outcome::Usage("note-rm 需要文档 id".into());
             };
             // 少了 --yes 属于「命令没构成完整意图」→ 用法错误（3）。
-            // 不归 2：2 要留给票据的 Denied，否则将来验「删不掉」时分不清
+            // 不归 3（用法错误）：删不掉是业务错误
             // 「权限拦住了」和「人忘了加 --yes」。
             if !p.flag("--yes") {
                 return Outcome::Usage(format!("note-rm 会不可逆地删除 {id}；确认请加 --yes"));
@@ -948,57 +762,8 @@ fn run(core: &mut NoteCore, rest: &[String], json: bool, ctx: &AuthContext) -> O
     }
 }
 
-/// 全局开关里**带值**的那三个（`--ticket` / `--pubkey` / `--revocations`）。
-///
-/// 与 `take_switch` 分开写，因为它们的值可能很长、也可能以 `-` 开头，
-/// 「出现即摘走」那套只适用于 `--json` 这种不带值的开关。
-fn take_option(args: &[String], name: &str) -> (Option<String>, Vec<String>) {
-    let mut found = None;
-    let mut rest = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == name {
-            if let Some(v) = args.get(i + 1) {
-                found = Some(v.clone());
-                i += 2;
-                continue;
-            }
-            // 缺值不在这里报：留给后面的用法检查，错因才具体。
-            rest.push(args[i].clone());
-            i += 1;
-            continue;
-        }
-        if let Some(v) = args[i].strip_prefix(&format!("{name}=")) {
-            found = Some(v.to_string());
-            i += 1;
-            continue;
-        }
-        rest.push(args[i].clone());
-        i += 1;
-    }
-    (found, rest)
-}
 
-/// 票链路上的两种失败。D015：用法错误（3）与权限拒绝（2）不能混。
-///
-/// `Debug` 是为了让测试能 `expect_err` 并打印 —— 这不是给用户看的输出
-/// （用户看到的是 `fatal()` 拼出来的 JSON/text），两边不共用格式。
-#[derive(Debug)]
-enum Fail {
-    Usage(String),
-    Denied(Denied),
-}
 
-/// `@文件` 间接值。票是一百多个字符，shell 里贴容易掉字符，
-/// 而掉一个字符的表现是「签名验证失败」，很容易被误判成密钥问题。
-fn indirect(v: &str) -> Result<String, String> {
-    match v.strip_prefix('@') {
-        None => Ok(v.to_string()),
-        Some(path) => std::fs::read_to_string(path)
-            .map(|s| s.trim().to_string())
-            .map_err(|e| format!("读 {path} 失败：{e}")),
-    }
-}
 
 /// 本地系统身份：归属主体可以经 `LANDCNOTE_LOCAL_OWNER` 改。
 ///
@@ -1007,160 +772,22 @@ fn indirect(v: &str) -> Result<String, String> {
 ///
 /// 空值按**用法错误**处理，不静默退回 `u-1`：`LANDCNOTE_LOCAL_OWNER=` 这种写法多半是
 /// 脚本里少填了一个变量，静默退回会让数据悄悄归到另一个人名下 —— 而那种错只有在
-/// 「某张票看不到自己的数据」时才会被发现，排查方向还会先被引到权限上。
-fn local_ctx(owner_env: Option<String>) -> Result<AuthContext, Fail> {
+/// 「另一个主体看不到自己的数据」时才会被发现，排查方向还会先被引到归属上。
+fn local_ctx(owner_env: Option<String>) -> Result<AuthContext, String> {
     match owner_env {
         None => Ok(AuthContext::local()),
         Some(raw) => {
             let who = raw.trim();
             if who.is_empty() {
-                return Err(Fail::Usage(
+                return Err(
                     "LANDCNOTE_LOCAL_OWNER 设了但为空：不给就按 u-1，给就要给一个主体 id".into(),
-                ));
+                );
             }
             Ok(AuthContext::local_as(who))
         }
     }
 }
 
-/// 把三个开关变成本次调用的身份。
-///
-/// 「每命令一次」的撤销查询就发生在 `AuthContext::from_ticket` 里 ——
-/// 只要造 ctx 就得查，宿主没有「忘记查」的余地。
-fn build_ctx(
-    ticket: Option<String>,
-    pubkey: Option<String>,
-    revocations: Option<String>,
-    act_as: Option<String>,
-    db: &str,
-) -> Result<AuthContext, Fail> {
-    let Some(raw) = ticket else {
-        // 没带票 = 本地系统身份（全权）。这不是「票没做完先放行」，是 05 要素二
-        // `Subject.ticket` 对 System 内部调用可为空；见 `ticket.rs` 模块文档。
-        //
-        // `--as` 只能配 `--ticket`：系统身份没有「别人」可代，接受它等于让
-        // `--as` 变成「随便改名字」。这是**参数用法**错误（3），不是权限拒绝（2）。
-        if let Some(who) = act_as {
-            return Err(Fail::Usage(format!(
-                "--as {who} 只能配 --ticket 用：不带票时是本地系统身份，没有「代谁」这回事"
-            )));
-        }
-        // 本地宿主写进去的记录归谁（D054）。默认 `u-1`；设了 `LANDCNOTE_LOCAL_OWNER`
-        // 就改成那个主体 —— 这是 `AuthContext::local_as` 的 CLI 入口。
-        //
-        // **它只改归属，不改可见性**：没有票时仍是系统身份（`is_system()` 为真），
-        // 读过滤不过滤，`--json` 看到的条数与之前一样。所以一个设置项不会变成
-        // 隐形的读权限开关。
-        //
-        // 为什么需要它：归属隔离之后，「agent 代 u-42 干活」的票**只该看到 u-42 的
-        // 数据**。若本地写的一律归 u-1，那张票在这台机器上一条也读不到 —— 这不是
-        // 隔离的缺陷，是「这台机器上的本地身份是谁」没被表达出来。
-        return local_ctx(std::env::var("LANDCNOTE_LOCAL_OWNER").ok());
-    };
-
-    let raw = indirect(&raw).map_err(Fail::Usage)?;
-    if raw.trim().is_empty() {
-        return Err(Fail::Usage("--ticket 是空的".into()));
-    }
-
-    let pubkey = pubkey
-        .ok_or_else(|| Fail::Usage("带 --ticket 必须同时给 --pubkey（数据平面只持公钥）".into()))?;
-    let pubkey = indirect(&pubkey).map_err(Fail::Usage)?;
-    let verifier = KeyRing::from_text(&pubkey)
-        .map_err(|e| Fail::Usage(format!("--pubkey 不合法：{e}")))?;
-
-    let verified =
-        verify_ticket(raw.trim(), &verifier, core_note::ticket::now_secs()).map_err(Fail::Denied)?;
-
-    // 撤销表：命令行优先，其次环境变量。**不去猜默认路径** —— 猜错就等于放行。
-    let path = revocations
-        .or_else(|| std::env::var("LANDC_REVOCATIONS").ok())
-        .ok_or_else(|| {
-            Fail::Usage(format!(
-                "带 --ticket 必须能查撤销表：给 --revocations <文件> 或设 LANDC_REVOCATIONS\
-                 （不会自动猜 {db} 旁边的文件）"
-            ))
-        })?;
-
-    let ctx = AuthContext::from_ticket(verified, &FileRevocations::new(path)).map_err(Fail::Denied)?;
-
-    // 主体对齐**放在撤销检查之后**：票都废了就不必再谈「代谁」，
-    // 先报 Revoked 比先报 SubjectMismatch 对调用方有用（前者让它别再试，后者让它改参数）。
-    if let Some(who) = act_as {
-        let who = indirect(&who).map_err(Fail::Usage)?;
-        let who = who.trim();
-        if who.is_empty() {
-            return Err(Fail::Usage("--as 是空的".into()));
-        }
-        ctx.assert_acting_as(who).map_err(Fail::Denied)?;
-    }
-    Ok(ctx)
-}
-
-/// 命令 → 需要的能力。**命令粒度**，不是记录粒度（05 明确不做按记录授权）。
-///
-/// 返回多条时全部都要满足。`None` 只表示「不做检查」（帮助、以及认不出的命令 ——
-/// 后者交给 `match` 报「未知命令」的 3，不能在这里被拒成 2）。
-///
-/// 新增命令时这里必须同步加一行；`tooling/cli-contract.sh` 有一条断言专门盯这个漏。
-/// 命令入口的覆盖检查口径。
-///
-/// 这里的分野是本轮才看清的：**读命令与写命令的「没覆盖」语义不同**。
-/// 写命令缺一条就是不能写（拒得干脆）；读命令缺一样只意味着「那部分你看不到」，
-/// 整条命令拒掉反而让票变成废纸（`note:read` 的票连搜都搜不了）。
-/// 一条「资源名 : 动作」要求。
-///
-/// 资源用**名字**而不是 `Resource`：`Resource` 迁移后是开放名（内部 `String`），
-/// 构造不出 `const`；而这张表必须能在编译期定下来（漏写一条命令就编译不过，
-/// 靠的就是它是 `const` + `match` 的穷尽性）。名字在用到时再包成 `Resource`。
-type Req = (&'static str, Action);
-
-#[derive(Clone, Copy)]
-enum Gate {
-    /// 每一条都必须覆盖。写/删用。
-    All(&'static [Req]),
-    /// 覆盖任意一条即可，未覆盖的资源由视图层返回空。读用。
-    Any(&'static [Req]),
-}
-
-fn requirements(cmd: &str) -> Option<Gate> {
-    use Action::{Delete, Read, Write};
-    use core_note::ticket::res::{FOLDER, NOTE, NOTEBOOK, TASK, TASK_LIST};
-
-    const READ_ALL: &[Req] = &[
-        (NOTEBOOK, Read),
-        (FOLDER, Read),
-        (NOTE, Read),
-        (TASK_LIST, Read),
-        (TASK, Read),
-    ];
-
-    Some(match cmd {
-        // 打印整棵树 / 全库统计 / 不带 --kind 的搜索：票给到哪几样就显示哪几样。
-        // 一条都不给才拒（`Gate::Any` 的语义）。
-        "list" | "stats" => Gate::Any(READ_ALL),
-        // 导出与 list/stats 同口径：票给到哪几样就导出哪几样。要求「全给」的话，
-        // 只读笔记的票就永远导不出数据 —— 而「注销前把自己的数据带走」恰恰是
-        // 只读场景。缺的那几样由 `meta.visible_range` 说明，不静默。
-        "export" => Gate::Any(READ_ALL),
-        "show" => Gate::All(&[(NOTE, Read)]),
-        "search" => Gate::Any(&[(NOTE, Read), (TASK, Read)]),
-        "tasks" => Gate::All(&[(TASK, Read)]),
-        "lists" => Gate::All(&[(TASK_LIST, Read)]),
-
-        "add" | "note-edit" | "note-rename" => Gate::All(&[(NOTE, Write)]),
-        "note-rm" => Gate::All(&[(NOTE, Delete)]),
-
-        // `task` 是待弃用的「新建任务」，是写不是读。
-        "task" | "task-add" | "task-done" | "task-update" => Gate::All(&[(TASK, Write)]),
-        "task-rm" => Gate::All(&[(TASK, Delete)]),
-
-        "list-add" | "list-rename" => Gate::All(&[(TASK_LIST, Write)]),
-        "list-rm" => Gate::All(&[(TASK_LIST, Delete)]),
-
-        _ => return None,
-    })
-}
 
 /// `--json` 等全局开关：出现即摘走（不论位置）。
 fn take_switch(args: &[String], name: &str) -> (bool, Vec<String>) {
@@ -1811,19 +1438,10 @@ fn usage() -> String {
      \n\
      \x20全局:\n\
      \x20 --json                  只输出一个 JSON 对象 {ok, data|error}，别的什么都不输出\n\
-     \x20 --ticket <票|@文件>     带票运行：能力受票约束，每条命令查一次撤销表\n\
-     \x20                        票里的 created_after 会过滤读结果（越界 = 看不见）\n\
-     \x20 --pubkey <hex[,hex...]|@文件> 验签公钥。带 --ticket 时必须给\n\
-     \x20   轮换期给多把（逗号或换行分隔），任一把验通即可 —— 旧票不必等过期\n\
-     \x20 --revocations <文件>    撤销表（一行一个 nonce）。也可用 LANDC_REVOCATIONS\n\
-     \x20 --request-id <串>       指定拒绝回执里的 request_id（默认自己生成）\n\
-     \x20 --as <主体 id|@文件>    声称本次代表谁（只能配 --ticket 用）。\n\
-     \x20                        票里 id 或 on_behalf_of 之一必须等于它，否则拒（2）。\n\
-     \x20                        它不扩权：要代别的身份，得去控制平面签一张新票\n\
      \x20 -h, --help              本说明\n\
      \n\
-     \x20不带 --ticket 时是本地系统身份（全权）：单机可离线用，这是产品语义。\n\
-     \x20退出码: 0 成功 | 1 业务错误 | 2 权限拒绝 | 3 用法错误\n\
+     \x20本地身份（全权）：单机可离线用，这是产品语义。\n\
+     \x20退出码: 0 成功 | 1 业务错误 | 3 用法错误\n\
      \x20环境变量 LANDCNOTE_DB 可指定默认资料库路径。\n\
      \x20注意：--db 指向不存在的路径会先建一个空库（打开或创建），\n\
      \x20只读命令（list/search/stats）也一样，别用它探测文件在不在。"
@@ -1834,28 +1452,18 @@ fn usage() -> String {
 mod tests {
     use super::*;
 
-    /// `LANDCNOTE_LOCAL_OWNER` 只该挪「写进去归谁」，不该动「能看见什么」。
-    ///
-    /// 这条断言的意义在**边界**：一个环境变量如果同时改了读过滤，它就成了隐形的
-    /// 提权开关。三个分支都要钉住（不给 / 给了 / 给了空）。
+    /// `LANDCNOTE_LOCAL_OWNER` 只挪「写进去归谁」（D140：票清后无读过滤可谈）。
     #[test]
     fn local_owner_env_only_moves_write_attribution() {
         let def = local_ctx(None).expect("不设就是默认身份");
         assert_eq!(def.owner(), core_note::DEFAULT_LOCAL_OWNER);
-        assert!(def.is_system(), "不设时必须还是系统身份");
-        assert!(def.owner_filter().is_none(), "系统身份读过滤必须仍是「不过滤」");
 
         let moved = local_ctx(Some("u-42".into())).expect("给了主体就用它");
         assert_eq!(moved.owner(), "u-42");
-        assert!(moved.is_system(), "改了归属也**不是**带票身份");
-        assert!(
-            moved.owner_filter().is_none(),
-            "设了归属若同时开始过滤读，这个变量就成了提权开关"
-        );
 
         // 空值是用法错误：静默退回 u-1 会让数据悄悄归到别人名下。
         let err = local_ctx(Some("   ".into())).expect_err("空值必须报错");
-        assert!(matches!(err, Fail::Usage(_)), "空值属于参数用法问题，不是权限拒绝");
+        assert!(err.contains("LANDCNOTE_LOCAL_OWNER"), "要说清是哪个变量：{err}");
     }
 
     #[test]
@@ -1978,39 +1586,4 @@ mod tests {
         assert!(parse_priority(Some("超高")).is_err());
     }
 
-    /// `meta.visible_range` 是「模型知不知道自己的视野被缩小」的唯一出口，
-    /// 两条边界都要钉住：
-    /// - 无约束时**一个字段都不加**（否则 CLI/MCP 的逐字节基线全废）；
-    /// - 有约束时**五个资源都点名**（只写受限的那几个，模型会以为其余的不可见）；
-    /// - 窗口写**相对形式**（`-30d`）而不是绝对时间：后者随调用时刻漂移，
-    ///   会把「逐字节相同」变成一条随时可能假红的契约。
-    #[test]
-    fn visible_meta_only_when_constrained() {
-        assert!(visible_meta(ReadBounds::default()).is_none(), "无票不该出现 meta");
-
-        // kit 的 `ReadBounds` 字段是私有的（按资源名存），要手写就得走 `manual`；
-        // 而 `manual` 与 `from_caps` 同一条规矩：**没列出来的资源算 `Denied`**，
-        // 不是「全给」。所以这里五个名字全列 —— 这不只是语法要求，它把
-        // 「漏写一个名字会怎样」摆在测试里：漏了就是「那条通道完全不可见」，
-        // 一个很显眼的错，而不是静默漏权。
-        let bounds = ReadBounds::manual([
-            (res::note(), ReadScope::Denied),
-            (res::task(), ReadScope::Since { floor: 1_764_000_000_000, days: 30 }),
-            (res::notebook(), ReadScope::All),
-            (res::folder(), ReadScope::All),
-            (res::task_list(), ReadScope::All),
-        ]);
-        let m = visible_meta(bounds).expect("有约束就必须给 meta");
-        assert_eq!(m["visible_range"]["tasks"], json!("-30d"));
-        assert_eq!(m["visible_range"]["documents"], json!("denied"));
-        assert_eq!(m["visible_range"]["notebooks"], json!("all"));
-        assert_eq!(m["visible_range"]["folders"], json!("all"));
-        assert_eq!(m["visible_range"]["task_lists"], json!("all"));
-
-        let note = m["note"].as_str().unwrap();
-        assert!(note.contains("tasks 只覆盖最近 30 天"), "note={note}");
-        assert!(note.contains("documents 完全不可见"), "note={note}");
-        // 这句话是给模型照抄的：只给窗口、不给口径，等于还是让它自己猜
-        assert!(note.contains("我能看到"), "note={note}");
-    }
 }

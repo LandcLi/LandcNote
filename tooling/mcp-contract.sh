@@ -53,15 +53,14 @@ fi
 
 CLI="$ROOT/rust/target/debug/note-cli"; [ -x "$CLI.exe" ] && CLI="$CLI.exe"
 MCP="$ROOT/rust/target/debug/note-mcp"; [ -x "$MCP.exe" ] && MCP="$MCP.exe"
-ISSUE="$ROOT/rust/target/debug/ticket-issue"; [ -x "$ISSUE.exe" ] && ISSUE="$ISSUE.exe"
 
 if [ "$BUILD" -eq 1 ]; then
-  echo "构建 note-cli + note-mcp + ticket-issue …"
-  ( cd "$ROOT/rust" && cargo build --offline -p note-cli -p note-mcp -p ticket-issue ) || {
+  echo "构建 note-cli + note-mcp …"
+  ( cd "$ROOT/rust" && cargo build --offline -p note-cli -p note-mcp ) || {
     echo "构建失败" >&2; exit 2
   }
 fi
-for f in "$CLI" "$MCP" "$ISSUE"; do
+for f in "$CLI" "$MCP"; do
   [ -x "$f" ] || {
     echo "找不到可执行文件：$f" >&2
     if [ "$BUILD" = "0" ]; then
@@ -126,7 +125,6 @@ export LANDCNOTE_MODE=full
 # request_id 都能逐字节对上，不需要把任何字段做归一化。
 rid_of() { sed -n 's/.*request_id=\([^ ]*\).*/\1/p' "$W/mcp.err" | tail -1; }
 
-CLI_AUTH=()   # 对照跑时追加的票参数；默认空 = 本地全权身份
 
 # 一次 MCP 调用 → 抽出 text；再用同一个 request_id 跑一次 CLI；比对。
 cmp_tool() { # 描述 request_json -- CLI 参数…
@@ -141,7 +139,6 @@ cmp_tool() { # 描述 request_json -- CLI 参数…
     BAD=$((BAD + 1)); return
   }
   local rid; rid="$(rid_of)"
-  "$CLI" --json --db "$DB" --request-id "$rid" ${CLI_AUTH[@]+"${CLI_AUTH[@]}"} "$@" >"$W/b.txt" 2>/dev/null
   diffcheck "$desc" "$W/a.txt" "$W/b.txt"
 }
 
@@ -167,7 +164,6 @@ cmp_tool_norm() { # 描述 request_json -- CLI 参数…
     printf '  \033[31m✗\033[0m %s（响应里取不出 text）\n' "$desc"; BAD=$((BAD + 1)); return
   }
   local rid; rid="$(rid_of)"
-  "$CLI" --json --db "$DB" --request-id "$rid" ${CLI_AUTH[@]+"${CLI_AUTH[@]}"} "$@" >"$W/b.txt" 2>/dev/null
   norm_exec "$W/a.txt" >"$W/a.norm"
   norm_exec "$W/b.txt" >"$W/b.norm"
   diffcheck "$desc" "$W/a.norm" "$W/b.norm"
@@ -179,8 +175,6 @@ out="$( (unset LANDCNOTE_DB; "$MCP" </dev/null) 2>&1 )"
 check "不给 LANDCNOTE_DB → 启动失败" "1" \
   "$( (unset LANDCNOTE_DB; "$MCP" </dev/null >/dev/null 2>&1); echo $? )"
 check "失败原因直接说 LANDCNOTE_DB" "yes" "$(printf '%s' "$out" | grep -q LANDCNOTE_DB && echo yes || echo no)"
-check "只给票不给公钥 → 启动失败" "1" \
-  "$( (LANDCNOTE_TICKET=x "$MCP" </dev/null >/dev/null 2>&1); echo $? )"
 
 echo
 echo "2) 握手"
@@ -290,171 +284,6 @@ GID="$("$CLI" --json --db "$DB" search 待删的 | jget "d['data']['hits'][0]['i
 check "无票时 note_delete 真的删掉（--yes 由 MCP 补，漏传会是 3）" "False" \
   "$(printf '%s\n' "$(req note_delete "{\"id\":\"$GID\"}")" | "$MCP" 2>/dev/null | jget "d['result']['isError']")"
 check "删完它真的没了" "1" "$("$CLI" --json --db "$DB" show "$GID" >/dev/null 2>&1; echo $?)"
-
-echo
-echo "5) 逐字节一致 · 拒绝路径（出口条件三的「删不掉」）"
-PUB="$("$ISSUE" keygen --out "$W/k.key" 2>/dev/null)"
-: >"$W/rev.txt"
-TICKET="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-ro 2>/dev/null)"
-export LANDCNOTE_TICKET="$TICKET"
-export LANDCNOTE_PUBKEY="$PUB"
-export LANDC_REVOCATIONS="$W/rev.txt"
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TICKET")
-
-# 「删不掉」必须由票回答，不能由「MCP 没暴露删除」回答 —— 所以 note_delete 存在。
-cmp_tool "note_delete 在只读票下被拒（与 CLI 逐字节相同）" \
-  "$(req note_delete "{\"id\":\"$DID\"}")" -- note-rm "$DID" --yes
-check "拒绝走 isError=true" "True" "$(jget "d['result']['isError']" <"$W/resp.json")"
-check "拒因是 not_covered/note/delete" "note/delete" \
-  "$(jget "d['result']['content'][0]['text']" <"$W/resp.json" \
-    | jget "d['error']['denied']['reason']['not_covered']['resource'] + '/' + d['error']['denied']['reason']['not_covered']['action']")"
-check "同一张票读得到（不是票废了）" "0" \
-  "$("$CLI" --json --db "$DB" --pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TICKET" show "$DID" >/dev/null 2>&1; echo $?)"
-
-# request_id 必须是「每次一个新的追踪号」。若两次相同，说明它被写死了，
-# 「两端日志对齐」就成了假对齐。
-next_rid() { : >"$W/mcp.err"; printf '%s\n' "$(req note_delete "{\"id\":\"$DID\"}")" | "$MCP" >/dev/null 2>>"$W/mcp.err"; rid_of; }
-R1="$(next_rid)"; R2="$(next_rid)"
-check "两次调用的 request_id 不同" "yes" "$([ -n "$R1" ] && [ "$R1" != "$R2" ] && echo yes || echo no)"
-check "request_id 带 mcp 前缀（一眼看出是谁发的）" "yes" "$(case "$R1" in mcp-*) echo yes;; *) echo no;; esac)"
-unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
-
-echo
-echo "5a) 约束可见性：meta.visible_range 必须透到 MCP（模型看到的 = CLI 看到的）"
-# 这一段的存在理由就是 2026-11-30 那次真实对话：票挡掉了 10 月的两条，模型看到 3 条
-# 就答「你的待办有 3 条」。**模型没有第二个信息源** —— 它只拿到 tool 返回的那段文本。
-# 所以「CLI 里有 meta」不够，必须证明它原样出现在 MCP 的 content[0].text 里。
-T30M="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read?created_after=-30d" --nonce n-30m 2>/dev/null)"
-export LANDCNOTE_TICKET="$T30M"
-export LANDCNOTE_PUBKEY="$PUB"
-export LANDC_REVOCATIONS="$W/rev.txt"
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$T30M")
-
-cmp_tool "带约束的票搜同一份库，MCP 与 CLI 逐字节相同（meta 一起）" \
-  "$(req search "{\"query\":\"重构\"}")" -- search 重构
-check "MCP 侧也看得到 documents 的窗口（-30d，相对形式）" "-30d" \
-  "$(jget "d['meta']['visible_range']['documents']" <"$W/a.txt")"
-check "MCP 侧也看得到 note 里「我能看到 N 条」的口径" "yes" \
-  "$(jget "'yes' if '我能看到' in d['meta']['note'] else 'no'" <"$W/a.txt")"
-check "票没覆盖的资源在 MCP 侧同样写 denied" "denied" \
-  "$(jget "d['meta']['visible_range']['tasks']" <"$W/a.txt")"
-CLI_AUTH=()
-unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
-
-echo
-echo "5b) 身份声明（LANDCNOTE_ACT_AS = 05 要素二 on_behalf_of 的 MCP 入口）"
-# 身份是**宿主的配置**，不是 tool 参数：模型一次 arguments 就能改写审计的话，
-# 「代谁操作」就失去意义了。这一组同时验「配错被拒」和「模型改不了」。
-export LANDCNOTE_PUBKEY="$PUB"
-export LANDC_REVOCATIONS="$W/rev.txt"
-# 票：agent-a 代 user-b 操作（签发器早就能签，数据平面入口是 2026-11-29 才通的）
-# 代谁：本脚本的数据都是无票（本地身份）建的，归属 `u-1`（D054）。
-# 所以票必须代表 `u-1`，否则读不到 —— 那读不到不是「代操坏了」，是归属隔离在按设计工作。
-# 「as 的身份 ≠ agent 自己的 id」这个用例意图不变：票的主体仍是 agent-a。
-TB="$("$ISSUE" issue --key "$W/k.key" --subject agent-a --kind agent \
-       --on-behalf-of u-1 --cap "note:read" --nonce n-as 2>/dev/null)"
-export LANDCNOTE_TICKET="$TB"
-
-export LANDCNOTE_ACT_AS=user-c
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TB" --as user-c)
-cmp_tool "配错身份（--as user-c）被拒，且两端逐字节相同" \
-  "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
-check "配错身份 → subject_mismatch" "subject_mismatch" \
-  "$(jget "d['error']['denied']['reason']" <"$W/a.txt")"
-
-export LANDCNOTE_ACT_AS=u-1
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TB" --as u-1)
-cmp_tool "代操身份（--as u-1）读得到，且两端逐字节相同" \
-  "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
-check "代操身份下 ok=true" "True" "$(jget "d['ok']" <"$W/a.txt")"
-
-# 这条是防「身份从参数走」的回归。以前验的是「多给的 `as` 被丢掉，结果仍按
-# LANDCNOTE_ACT_AS」，2026-11-29 之后更强：`as` 根本不在 note_read 的参数表里，
-# 请求在 MCP 侧就被 -32602 拒掉 —— 模型**无法表达**「我现在是谁」。
-# （为什么从「忽略」改成「拒绝」：官方 SDK 客户端不会拿 inputSchema 校验 arguments，
-#  忽略的后果是模型以为生效了，然后汇报一个它没做的事。）
-OUT_AS="$(printf '%s\n' "$(req note_read "{\"id\":\"$DID\",\"as\":\"user-c\"}")" | "$MCP" 2>/dev/null)"
-check "tool 参数里塞 as → -32602（不是静默忽略）" "-32602" "$(printf '%s' "$OUT_AS" | jget "d['error']['code']")"
-check "报错点名了那个参数" "yes" \
-  "$(printf '%s' "$OUT_AS" | jget "d['error']['message']" | grep -q 'as' && echo yes || echo no)"
-
-check "无票 + LANDCNOTE_ACT_AS → 启动失败（身份来自票，不来自环境变量）" "1" \
-  "$( (unset LANDCNOTE_TICKET; "$MCP" </dev/null >/dev/null 2>&1); echo $? )"
-
-CLI_AUTH=()
-unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS LANDCNOTE_ACT_AS
-
-echo
-echo "5c) 拒因全覆盖：六种，每种都要两端逐字节相同"
-# 05 第 5 步的验收按**拒因**逐条算，不是「跑通一条算一条」。这一段把剩下的
-# 四种补齐（not_covered / subject_mismatch 已在 5 与 5b 里），并把「枚举里有几种」
-# 钉死。**没有产生者的拒因写不出跨端断言** —— `NoTicket` / `ConstraintViolated`
-# 就是补这一段时暴露出来的（D028），留着它们等于让每个读协议的人都以为有七种。
-
-# 从拒绝回执里取拒因名。reason 是外部标签枚举：无载荷的是字符串，
-# 带载荷的是单键对象（如 {"malformed":{"detail":"…"}}）。
-reason_of() {
-  jget "(lambda r: (list(r)[0] if isinstance(r, dict) else r))(d['error']['denied']['reason'])" <"$1"
-}
-
-export LANDCNOTE_PUBKEY="$PUB"
-export LANDC_REVOCATIONS="$W/rev.txt"
-
-# (1) malformed：票在传输里被截断（复制掉几个字符是最常见的形态）
-TM="${TICKET:0:24}"
-export LANDCNOTE_TICKET="$TM"
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TM")
-cmp_tool "malformed · 截断的票" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
-check "拒因是 malformed" "malformed" "$(reason_of "$W/a.txt")"
-
-# (2) expired：签一张 1 秒的票，等它过期。不去改系统时间——那验的是别的东西。
-TE="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-exp --ttl 1 2>/dev/null)"
-sleep 2
-export LANDCNOTE_TICKET="$TE"
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TE")
-cmp_tool "expired · 过期票" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
-check "拒因是 expired" "expired" "$(reason_of "$W/a.txt")"
-
-# (3) revoked：撤销之后同一条命令
-TRV="$("$ISSUE" issue --key "$W/k.key" --subject u-1 --cap "note:read" --nonce n-rvk 2>/dev/null)"
-"$ISSUE" revoke --file "$W/rev.txt" --nonce n-rvk >/dev/null
-export LANDCNOTE_TICKET="$TRV"
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TRV")
-cmp_tool "revoked · 已撤销的票" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
-check "拒因是 revoked" "revoked" "$(reason_of "$W/a.txt")"
-
-# (4) unavailable：撤销表不在。这是 fail-closed 的落点 ——
-# 文件没了不能当成「没有撤销记录」，同时它也是唯一一种「值得重试」的拒因。
-mv "$W/rev.txt" "$W/rev.hidden"
-CLI_AUTH=(--pubkey "$PUB" --revocations "$W/rev.txt" --ticket "$TRV")
-cmp_tool "unavailable · 撤销表缺失（fail-closed）" "$(req note_read "{\"id\":\"$DID\"}")" -- show "$DID"
-check "拒因是 unavailable" "unavailable" "$(reason_of "$W/a.txt")"
-check "unavailable 是唯一 retryable 的拒因" "True" \
-  "$(jget "d['error']['denied']['retryable']" <"$W/a.txt")"
-mv "$W/rev.hidden" "$W/rev.txt"
-
-CLI_AUTH=()
-unset LANDCNOTE_TICKET LANDCNOTE_PUBKEY LANDC_REVOCATIONS
-
-# 枚举必须恰好是这六种，且与上面每一条断言一一对应。
-# 加一种而不补断言 → 这里红。这是「协议说几种、代码里就有几种」的唯一保障：
-# 反过来也成立 —— 删掉一种而没删断言，上面某条会因为 `reason_of` 取不到而红。
-#
-# 枚举本体**不在本仓库**了：2026-12-08 迁进 `LandcClientFrame/rust/kit-ticket`
-# （D064，一份实现三个应用）。这里改成从 path 依赖的位置去读 —— 检查器的取数位置
-# 必须跟着代码走，否则它只会给出「实际：」一个空字符串，看起来像断言写错了。
-# 文件读不到时**明确报错退出**，不把「找不到」当成「零种」。
-KIT_TICKET="$ROOT/../LandcClientFrame/rust/kit-ticket/src/ticket.rs"
-if [ ! -f "$KIT_TICKET" ]; then
-  echo "找不到共享库源码：$KIT_TICKET" >&2
-  echo "core-note 的 kit 依赖是 path 依赖（../../../LandcClientFrame/rust/kit-*），" >&2
-  echo "这一段需要整个 repos/ 同级目录存在；单独 clone 本仓库时它必然缺。" >&2
-  exit 2
-fi
-VARIANTS="$(sed -n '/^pub enum DenyReason {/,/^}/p' "$KIT_TICKET" \
-  | grep -oE '^ {4}[A-Z][A-Za-z]+' | tr -d ' ' | sort | paste -sd, -)"
-check "拒因枚举恰好六种（每种都有跨端断言）" \
-  "Expired,Malformed,NotCovered,Revoked,SubjectMismatch,Unavailable" "$VARIANTS"
 
 echo
 echo "6) 错误形状（MCP 只造一种错：-32602）"

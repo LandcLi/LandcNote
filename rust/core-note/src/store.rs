@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::model::*;
-use crate::ticket::{res, ReadBounds, ReadScope};
 
 pub fn now_ms() -> i64 {
     #[cfg(test)]
@@ -1003,38 +1002,14 @@ impl NoteStore {
 
     // ---------- 搜索 ----------
 
+    /// 搜索（D140：票清后无读范围/归属过滤 —— 全量匹配）。
     pub fn search(&self, query: &str, notebook_id: Option<&str>) -> Vec<SearchHit> {
-        self.search_from(query, notebook_id, ReadScope::All, ReadScope::All, None)
-    }
-
-    /// 带读范围的搜索。范围是 [`ReadScope`]，不是 `Option<i64>` ——
-    /// 「票不覆盖」（连一条都不给）与「覆盖但无边界」（全给）必须分开，
-    /// 否则没有 `task:read` 的票也会在搜索里拿到任务命中。
-    ///
-    /// **过滤必须在生成 hit 的循环里做**：`SearchHit` 只有 `updated_at`、没有
-    /// `created_at`，一旦出了这个函数就无从判断了。所以这不是「取回后再筛」，
-    /// 而是唯一可能下推的位置。
-    pub fn search_from(
-        &self,
-        query: &str,
-        notebook_id: Option<&str>,
-        doc_scope: ReadScope,
-        task_scope: ReadScope,
-        owner: Option<&str>,
-    ) -> Vec<SearchHit> {
         let q = query.trim().to_lowercase();
         if q.is_empty() {
             return Vec::new();
         }
         let mut hits = Vec::new();
         for doc in &self.documents {
-            if !doc_scope.permits(doc.created_at) {
-                continue;
-            }
-            // 归属过滤必须在这里做，不能取回后再筛 —— 与 created_after 同理（D021 / D054）。
-            if owner.is_some_and(|o| doc.owner_id != o) {
-                continue;
-            }
             if let Some(nid) = notebook_id {
                 if doc.notebook_id != nid {
                     continue;
@@ -1054,12 +1029,6 @@ impl NoteStore {
             }
         }
         for task in &self.tasks {
-            if !task_scope.permits(task.created_at) {
-                continue;
-            }
-            if owner.is_some_and(|o| task.owner_id != o) {
-                continue;
-            }
             if notebook_id.is_some() {
                 // 待办不归属笔记本，按笔记本搜索时不计入
                 continue;
@@ -1080,32 +1049,14 @@ impl NoteStore {
         hits
     }
 
+    /// 统计（D140：票清后全量；`storage_path` 原样透出，它不含记录内容）。
     pub fn stats(&self, storage_path: &str) -> CoreStats {
-        self.stats_from(storage_path, &ReadBounds::default(), None)
-    }
-
-    /// 统计按可见集合算。`storage_path` 原样透出（它不含记录内容）。
-    pub fn stats_from(&self, storage_path: &str, b: &ReadBounds, owner: Option<&str>) -> CoreStats {
-        let keep = |created_at: i64, scope: ReadScope| scope.permits(created_at);
-        // 归属过滤与 `search_from` 同口径：system 身份（None）不过滤。
-        // 少了这条，「列表被限住但 stats 报总数」—— 隔离等于空话。
-        let mine = |o: &str| owner.is_none_or(|want| o == want);
-        let docs: Vec<&Document> = self
-            .documents
-            .iter()
-            .filter(|d| keep(d.created_at, b.scope(res::note())) && mine(&d.owner_id))
-            .collect();
-        let tasks: Vec<&Task> = self
-            .tasks
-            .iter()
-            .filter(|t| keep(t.created_at, b.scope(res::task())) && mine(&t.owner_id))
-            .collect();
         CoreStats {
-            notebooks: self.notebooks.iter().filter(|n| keep(n.created_at, b.scope(res::notebook())) && mine(&n.owner_id)).count() as u32,
-            folders: self.folders.iter().filter(|f| keep(f.created_at, b.scope(res::folder())) && mine(&f.owner_id)).count() as u32,
-            documents: docs.len() as u32,
-            tasks: tasks.len() as u32,
-            open_tasks: tasks.iter().filter(|t| !t.done).count() as u32,
+            notebooks: self.notebooks.len() as u32,
+            folders: self.folders.len() as u32,
+            documents: self.documents.len() as u32,
+            tasks: self.tasks.len() as u32,
+            open_tasks: self.tasks.iter().filter(|t| !t.done).count() as u32,
             storage_path: storage_path.to_string(),
         }
     }

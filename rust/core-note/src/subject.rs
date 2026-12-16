@@ -1,49 +1,60 @@
-//! 带票视图：业务命令的唯一对外入口。
+//! 读写视图：业务命令的唯一对外入口（D064 / D140）。
 //!
-//! 批 1（`strategy/06-p3-subject-migration.md`）的落地。
-//! `NoteCore` 的业务方法已全部降为 `pub(crate)`，crate 外的宿主只有一个办法调到它们：
-//! 先拿到 [`AuthContext`]，再经 [`NoteCore::read_as`] / [`NoteCore::write_as`]。
-//! **忘记带票 = 编译错误（E0624）**，不是运行时错误 —— 这是选这个方案的全部理由。
+//! `NoteCore` 的业务方法都是 `pub(crate)`，crate 外的宿主只有一个办法调到它们：
+//! 先拿 [`AuthContext`]，再经 [`NoteCore::read_as`] / [`NoteCore::write_as`]。
 //!
-//! # 为什么是读写两个视图，不是一个
+//! # D140：票已清 —— 身份只剩「本地全权 + 归属」
 //!
-//! 实测出来的：`NoteApp::with` 的闭包参数是 `&NoteCore`（不是 `&mut`），
-//! 而 `with_mut` 每次调用都会 `guard.save()`（落盘）。
-//! 若只做一个持 `&mut NoteCore` 的视图，`NoteApp` 里 32 处**读**调用就得全挪到
-//! `with_mut` 里 —— 那等于让每次「看列表」都写一次磁盘。
-//! 所以读视图借 `&`、写视图借 `&mut`，能力与借用一致。
+//! 个人工作台（一个人、一台机器、离线优先）没有跨信任域，授权票（控制平面签、
+//! 数据平面验）不在这套产品里。`AuthContext` 只记两件事：
+//! - `subject_id()`：本次调用是谁（本地身份固定 `local`）
+//! - `owner()`：本地写入归谁（`DEFAULT_LOCAL_OWNER` = `u-1`，可由 `local_as` 改）
 //!
-//! # 现在的 `AuthContext` 有两种来源，一种已经不骗人了
-//!
-//! - [`AuthContext::from_ticket`]：**必须**给一张 [`VerifiedTicket`]（只可能由
-//!   [`crate::ticket::verify_ticket`] 产出），并当场查一次撤销表。票这条路是硬的。
-//! - [`AuthContext::system`]：本地宿主的全权身份，不需要票。这是产品语义
-//!   （单机可离线用），不是「票没做完所以先放行」—— 见 05 要素二
-//!   `Subject.ticket` 对 System 内部调用可为空。
-//!
-//! 两者的区别在类型上看得见（`ctx.ticket()` 有没有值），在行为上看得见
-//! （`ctx.allows()` 是恒 Ok 还是查表）。要挡的是跨进程 agent 调用方，
-//! 那条路只能带票；本地进程挡不住，也不打算挡。
-//!
-//! # `ctx` 的生命周期是「一条命令」，不是「一个会话」
-//!
-//! 撤销检查落在 [`AuthContext::from_ticket`] 里，靠的就是「每命令重建一次」。
-//! **宿主不要缓存带票的 `AuthContext`**：缓存会把「1 秒内失效」变成「重启才失效」，
-//! 而这正是 05 要素三那条判据要防的事。CLI 的做法是每条命令在 `run()` 入口构造一次。
+//! 没有 `allows()` / `read_bounds()` / 撤销表 —— 也就没有「每命令重建」的要求。
+//! 读写视图的签名保留（`read_as(&ctx)` / `write_as(&ctx)`），只是 `ctx` 不再带能力。
 
-use crate::ticket::{res, ReadBounds, ReadScope};
-use crate::{CoreResult, Document, Folder, NoteCore, Notebook, SearchHit, CoreStats, Task, TaskList};
+use crate::{CoreResult, CoreStats, Document, Folder, NoteCore, Notebook, SearchHit, Task, TaskList};
 use crate::TaskPriority;
 
-/// 一次调用的主体身份 —— **实现在 `LandcClientFrame/rust/kit-ticket/auth.rs`，这里只转发**（D064）。
+/// 不带身份写进去的数据归谁（D054）。值与共享层一致（`u-1`）；D140 票清后本应用自持。
+pub const DEFAULT_LOCAL_OWNER: &str = "u-1";
+
+/// 一次调用的主体身份（D140）：个人工作台里只有**本地全权身份**。
 ///
-/// 迁移前这 190 行与 `ReadView` / `WriteView` 混在同一个文件里，看起来像业务的一部分。
-/// 它不是：`subject_id()`（谁在调）、`owner()`（数据归谁）、`read_bounds()`（能看多大）
-/// 这三件事三个应用必须一致，所以它在共享库里。
-///
-/// 留下的仍是业务：`ReadView` / `WriteView` / `mine()` / `within()` —— 那些是
-/// 「笔记这类实体怎么按范围过滤」，kit 不认识任何实体。
-pub use kit_ticket::AuthContext;
+/// 票清掉后它不再是「一张票或系统身份」—— 只记两件事：本次调用是谁（`subject`）、
+/// 本地写入归谁（`local_owner`）。**没有鉴权判断**：个人工作台的信任边界就是这台机器。
+#[derive(Debug, Clone)]
+pub struct AuthContext {
+    subject: String,
+    local_owner: String,
+}
+
+impl AuthContext {
+    /// 本地宿主全权身份（D017 产品语义：单机可离线用）。
+    pub fn system(id: impl Into<String>) -> Self {
+        Self { subject: id.into(), local_owner: DEFAULT_LOCAL_OWNER.to_string() }
+    }
+
+    pub fn local() -> Self {
+        Self::system("local")
+    }
+
+    /// 本地宿主，但把写入归属改成本机某个主体。
+    pub fn local_as(owner: impl Into<String>) -> Self {
+        let mut ctx = Self::local();
+        ctx.local_owner = owner.into();
+        ctx
+    }
+
+    pub fn subject_id(&self) -> &str {
+        &self.subject
+    }
+
+    /// 新记录归属谁。
+    pub fn owner(&self) -> &str {
+        &self.local_owner
+    }
+}
 
 /// 只读带票视图。借 `&NoteCore`，与 `NoteApp::with` 的闭包参数同型。
 ///
@@ -82,50 +93,18 @@ impl ReadView<'_> {
         self.ctx.subject_id()
     }
 
-    /// 本次调用的读边界。**按调用时刻求**：`-Nd` 的粒度是天，毫秒级抖动无影响。
-    ///
-    /// 系统身份下全部是 [`ReadScope::All`]，下面每个方法都走零成本路径，
-    /// 结果与不加票逐字节相同。
-    pub fn bounds(&self) -> ReadBounds {
-        // 资源表由本应用声明（`ticket::res::all()`）；kit 按名字算范围，
-        // 表外的资源是 `Denied` —— 少写一个名字的表现是「那条通道全空」，不会静默漏权。
-        self.ctx.read_bounds(&res::all(), crate::now_ms())
-    }
-
-    /// 归属过滤（D054）。system 身份下原样返回，带票时只留自己的。
-    ///
-    /// 与 `within`（`created_after` 约束）是两道独立的闸，顺序无关：
-    /// 一个答「这条记录什么时候建的」，一个答「这条记录归谁」。
-    fn mine<T>(&self, items: Vec<T>, owner: impl Fn(&T) -> &str) -> Vec<T> {
-        match self.ctx.owner_filter() {
-            None => items,
-            Some(me) => items.into_iter().filter(|x| owner(x) == me).collect(),
-        }
-    }
-
-    fn mine_one<T>(&self, item: Option<T>, owner: impl Fn(&T) -> &str) -> Option<T> {
-        match self.ctx.owner_filter() {
-            None => item,
-            // 别人的单条读返回 `None`，与「不存在」同形 —— 不告诉调用方「有，但不是你的」。
-            Some(me) => item.filter(|x| owner(x) == me),
-        }
-    }
-
-    // ---- 以下为转发 + 可见范围过滤（系统身份下过滤恒不触发） ----
+    // ---- 以下为转发（D140：无票 = 无范围过滤） ----
 
     pub fn notebooks(&self) -> Vec<Notebook> {
-        let items = self.mine(self.core.notebooks(), |n| &n.owner_id);
-        within(items, self.bounds().scope(res::notebook()), |n| n.created_at)
+        self.core.notebooks()
     }
 
     pub fn notebook(&self, id: &str) -> Option<Notebook> {
-        let item = self.mine_one(self.core.notebook(id), |n| &n.owner_id);
-        within_one(item, self.bounds().scope(res::notebook()), |n| n.created_at)
+        self.core.notebook(id)
     }
 
     pub fn child_folders(&self, notebook_id: &str, parent_id: Option<String>) -> Vec<Folder> {
-        let items = self.mine(self.core.child_folders(notebook_id, parent_id), |f| &f.owner_id);
-        within(items, self.bounds().scope(res::folder()), |f| f.created_at)
+        self.core.child_folders(notebook_id, parent_id)
     }
 
     /// **不参与约束求值**：返回值只是个层数，不含任何记录内容。
@@ -135,13 +114,11 @@ impl ReadView<'_> {
     }
 
     pub fn document(&self, id: &str) -> Option<Document> {
-        let item = self.mine_one(self.core.document(id), |d| &d.owner_id);
-        within_one(item, self.bounds().scope(res::note()), |d| d.created_at)
+        self.core.document(id)
     }
 
     pub fn documents_in_folder(&self, notebook_id: &str, folder_id: Option<String>) -> Vec<Document> {
-        let items = self.mine(self.core.documents_in_folder(notebook_id, folder_id), |d| &d.owner_id);
-        within(items, self.bounds().scope(res::note()), |d| d.created_at)
+        self.core.documents_in_folder(notebook_id, folder_id)
     }
 
     /// 一本笔记本里的全部文档，不分文件夹层级。导出用。
@@ -150,64 +127,40 @@ impl ReadView<'_> {
     /// 遇到 `folder:read` 被限住的文件夹就取不到里面的文档，而文档本身是可读的。
     /// 过滤口径与其它读方法一致 —— 只按 `documents` 的 `created_at` 判。
     pub fn documents_in_notebook(&self, notebook_id: &str) -> Vec<Document> {
-        let items = self.mine(self.core.documents_in_notebook(notebook_id), |d| &d.owner_id);
-        within(items, self.bounds().scope(res::note()), |d| d.created_at)
+        self.core.documents_in_notebook(notebook_id)
     }
 
     pub fn favorites(&self) -> Vec<Document> {
-        let items = self.mine(self.core.favorites(), |d| &d.owner_id);
-        within(items, self.bounds().scope(res::note()), |d| d.created_at)
+        self.core.favorites()
     }
 
     pub fn recent_documents(&self, limit: u32) -> Vec<Document> {
-        let items = self.mine(self.core.recent_documents(limit), |d| &d.owner_id);
-        within(items, self.bounds().scope(res::note()), |d| d.created_at)
+        self.core.recent_documents(limit)
     }
 
     pub fn task_lists(&self) -> Vec<TaskList> {
-        let items = self.mine(self.core.task_lists(), |l| &l.owner_id);
-        within(items, self.bounds().scope(res::task_list()), |l| l.created_at)
+        self.core.task_lists()
     }
 
     pub fn task_list(&self, id: &str) -> Option<TaskList> {
-        let item = self.mine_one(self.core.task_list(id), |l| &l.owner_id);
-        within_one(item, self.bounds().scope(res::task_list()), |l| l.created_at)
+        self.core.task_list(id)
     }
 
     pub fn tasks(&self, list_id: Option<String>, parent_id: Option<String>) -> Vec<Task> {
-        let items = self.mine(self.core.tasks(list_id, parent_id), |t| &t.owner_id);
-        within(items, self.bounds().scope(res::task()), |t| t.created_at)
+        self.core.tasks(list_id, parent_id)
     }
 
     /// 搜索结果里的 `SearchHit` **不含 `created_at`**，所以在视图层无从判断 ——
     /// 过滤必须在生成 hit 的循环里做。core 因此多一个带范围的入口。
     /// 这不是「取回后再筛」，恰好是唯一可能下推的位置。
     pub fn search(&self, query: String, notebook_id: Option<String>) -> Vec<SearchHit> {
-        let b = self.bounds();
-        self.core.search_within(query, notebook_id, &b, self.ctx.owner_filter())
+        self.core.search(query, notebook_id)
     }
 
     /// 统计与可见集合同口径 —— 否则「列表被限住了，但 `stats` 报总数」，
     /// 约束就等于空话（agent 能算出边界外还有多少条）。见 05 规则 1 的补充。
     pub fn stats(&self) -> CoreStats {
-        let b = self.bounds();
-        self.core.stats_within(&b, self.ctx.owner_filter())
-    }
-}
-
-/// 集合级过滤：`All` 时原样返回（零成本路径），`Denied` 时全空。
-fn within<T>(items: Vec<T>, scope: ReadScope, created_at: impl Fn(&T) -> i64) -> Vec<T> {
-    match scope {
-        ReadScope::All => items,
-        s => items.into_iter().filter(|x| s.permits(created_at(x))).collect(),
-    }
-}
-
-fn within_one<T>(item: Option<T>, scope: ReadScope, created_at: impl Fn(&T) -> i64) -> Option<T> {
-    match scope {
-        ReadScope::All => item,
-        // 越界的单条读返回 `None`，与「不存在」同形 —— 不告诉持有者「有，但你不能看」。
-        s => item.filter(|x| s.permits(created_at(x))),
+        self.core.stats()
     }
 }
 

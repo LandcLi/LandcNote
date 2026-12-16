@@ -20,16 +20,4 @@ serde_json = "1"
 # `write_atomic` / `rotate_backup` / `merge_value` 的实现，只许有 `pub use`。
 kit-err = { path = "../../../LandcClientFrame/rust/kit-err" }
 kit-store = { path = "../../../LandcClientFrame/rust/kit-store" }
-# 默认不带密码学依赖：Flutter 的 `.so` 体积贵，不需要验签的宿主可以不带。
-kit-ticket = { path = "../../../LandcClientFrame/rust/kit-ticket", default-features = false }
-
-[features]
-default = []
-# 打开后才有 `ticket::ed25519`。实现在 kit，这里只转发 feature ——
-# 应用不许再有一份验签实现（「只验不签」这条边界由 kit 统一持有）。
-ed25519 = ["kit-ticket/ed25519"]
-
-[dev-dependencies]
-base64 = "0.21"
-# 测试里要真签一张票。用固定种子，不引 rand。
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+# D140：票（kit-ticket）依赖已清 —— 个人工作台没有授权票。

@@ -17,7 +17,6 @@ pub mod model;
 pub mod persist;
 pub mod store;
 pub mod subject;
-pub mod ticket;
 
 use std::path::{Path, PathBuf};
 
@@ -26,11 +25,7 @@ pub use merge::{Conflict, ConflictKind, MergeReport, Side};
 pub use model::*;
 pub use store::{auto_title, now_ms, NoteStore};
 pub use subject::{AuthContext, ReadView, WriteView};
-pub use ticket::{
-    res, verify_ticket, Action, Capability, Constraints, Denied, DenyReason, FileRevocations,
-    NoRevocations, ReadBounds, RelativeTime, Resource, RevocationList, SignatureVerifier, Subject,
-    SubjectKind, Ticket, VerifiedTicket,
-};
+
 
 /// 对外的门面：一把锁 + 一个落盘路径。
 ///
@@ -451,33 +446,14 @@ impl NoteCore {
     }
 
     // ---------- 搜索 / 统计 ----------
-    /// 无边界版本。**只给 crate 内测试用**：宿主一律走 [`Self::search_within`]
-    /// （视图层），否则等于留了一条不带约束的后门。
-    #[allow(dead_code)]
+    /// 搜索（D140：票清后无读边界参数；宿主走视图层的 `ReadView::search`）。
     pub(crate) fn search(&self, query: String, notebook_id: Option<String>) -> Vec<SearchHit> {
         self.store.search(&query, notebook_id.as_deref())
     }
 
-    /// 带读边界的搜索。`SearchHit` 不含 `created_at`，过滤只能在 store 的循环里做。
-    pub(crate) fn search_within(
-        &self,
-        query: String,
-        notebook_id: Option<String>,
-        b: &ReadBounds,
-        owner: Option<&str>,
-    ) -> Vec<SearchHit> {
-        self.store.search_from(&query, notebook_id.as_deref(), b.scope(res::note()), b.scope(res::task()), owner)
-    }
-
-    /// 无边界版本，同上：只给测试。
-    #[allow(dead_code)]
+    /// 统计（同搜索，走 `ReadView::stats`）。
     pub(crate) fn stats(&self) -> CoreStats {
         self.store.stats(&self.path.display().to_string())
-    }
-
-    /// 统计与可见集合同口径。
-    pub(crate) fn stats_within(&self, b: &ReadBounds, owner: Option<&str>) -> CoreStats {
-        self.store.stats_from(&self.path.display().to_string(), b, owner)
     }
 }
 
