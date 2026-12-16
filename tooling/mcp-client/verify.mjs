@@ -30,7 +30,6 @@
  *   node tooling/mcp-client/verify.mjs
  * 环境：
  *   LANDCNOTE_MCP / LANDCNOTE_CLI  两个可执行文件（默认取 rust/target/debug 下）
- *   LANDCNOTE_ISSUE                ticket-issue，可选（缺省跳过票据段）
  * 退出码：0 全过｜1 有失败｜2 环境不满足
  *
  * stdout 只放结果与诊断；MCP 服务器自己的 stderr 原样透传（它在 stderr 上打
@@ -53,7 +52,6 @@ const exe = (p) => (process.platform === "win32" ? `${p}.exe` : p);
 
 const MCP = process.env.LANDCNOTE_MCP || join(REPO, "rust/target/debug", exe("note-mcp"));
 const CLI = process.env.LANDCNOTE_CLI || join(REPO, "rust/target/debug", exe("note-cli"));
-const ISSUE = process.env.LANDCNOTE_ISSUE || join(REPO, "rust/target/debug", exe("ticket-issue"));
 
 for (const [name, p] of [["note-mcp", MCP], ["note-cli", CLI]]) {
   if (!existsSync(p)) {
@@ -313,102 +311,27 @@ try {
   await c1.close();
 
   // =========================================================================
-  // 五、票据：能读、不能删、撤销即失效（同一套 tool 定义，只换宿主配置）
+  // 六、配置错：必须启动失败，不能「成功但答错」
   // =========================================================================
-  if (!existsSync(ISSUE)) {
-    section("五、票据（跳过：找不到 ticket-issue）");
-    console.log(`      ${ISSUE}`);
-  } else {
-    section("五、票据（只读票 / 撤销）");
-    const keyFile = join(W, "key.hex");
-    const kg = spawnSync(ISSUE, ["keygen", "--out", keyFile], { encoding: "utf8" });
-    const pub = kg.stdout.trim();
-    if (!pub) throw new Error(`keygen 没打出公钥：${kg.stderr}`);
-    const issue = (...caps) =>
-      spawnSync(
-        ISSUE,
-        [
-          "issue",
-          "--key", keyFile,
-          "--subject", "u-verify",
-          "--kind", "user",
-          ...caps.flatMap((c) => ["--cap", c]),
-        ],
-        { encoding: "utf8" },
-      ).stdout.trim();
-
-    const roTicket = issue("note:read?created_after=-30d", "notebook:read", "folder:read", "task:read", "task_list:read");
-    const ticketEnv = { LANDCNOTE_TICKET: roTicket, LANDCNOTE_PUBKEY: pub, LANDC_REVOCATIONS: REVOKE };
-    // 撤销表先建空文件：**不存在**是另一种语义（fail-closed 的 Unavailable，见第六段），
-    // 不能与「存在但为空」混成一件事。
-    writeFileSync(REVOKE, "");
-    const authArgs = ["--ticket", roTicket, "--pubkey", pub, "--revocations", REVOKE];
-
-    const c2 = await connect(ticketEnv);
+  section("六、配置错（不许静默降级）");
+  const expectConnectFail = async (desc, env) => {
     try {
-      const r = await callText(c2, "search", { query: docTitle });
-      eq("只读票能读（search）", false, r.isError);
-
-      const del = await callText(c2, "note_delete", { id: doc.id });
-      eq("只读票删除 → isError（不是静默失败）", true, del.isError);
-      eq("只读票删除的拒因", "NotCovered", reasonOf(del.text));
-      // 拒绝回执要与 CLI 逐字节相同：模型看到的就是 CLI 会说的那句，没有 MCP 加工。
-      {
-        const rid = ridOf(del.text);
-        const cliRun = cli(
-          ["--json", ...(rid ? ["--request-id", rid] : []), ...authArgs, "note-rm", "--yes", "--", doc.id],
-        );
-        eqText("拒绝回执与 CLI 逐字节相同", del.text, cliRun.out);
-      }
-      truthy("被拒之后数据还在", cliJson(["show", "--", doc.id])?.data != null);
-
-      // 撤销：同一个客户端不重连 —— 撤销必须下一条命令就生效（无缓存）。
-      const nonce = JSON.parse(Buffer.from(roTicket.split(".")[0], "base64url").toString("utf8")).nonce;
-      spawnSync(ISSUE, ["revoke", "--file", REVOKE, "--nonce", nonce], { encoding: "utf8" });
-      const after = await callText(c2, "note_delete", { id: doc.id }).catch((e) => ({ isError: false, text: String(e) }));
-      eq("撤销后同会话立即失效", true, after.isError);
-      eq("撤销后的拒因", "Revoked", reasonOf(after.text));
-    } finally {
-      await c2.close();
-    }
-
-    // =========================================================================
-    // 六、配置错：必须启动失败，不能「成功但答错」
-    // =========================================================================
-    section("六、配置错（不许静默降级）");
-    const expectConnectFail = async (desc, env) => {
+      const c = await connect(env);
+      // 连上了就再问一句：真答了数据才算「假装成功」，这比直接失败坏得多。
+      let answered = "";
       try {
-        const c = await connect(env);
-        // 连上了就再问一句：真答了数据才算「假装成功」，这比直接失败坏得多。
-        let answered = "";
-        try {
-          answered = (await callText(c, "lists", {})).text.slice(0, 80);
-        } catch (e) {
-          answered = `(tool 报错：${e?.message})`;
-        }
-        await c.close().catch(() => {});
-        fail(desc, "connect 失败", `连上了，且 lists 返回：${answered}`);
-      } catch {
-        pass(desc);
+        answered = (await callText(c, "lists", {})).text.slice(0, 80);
+      } catch (e) {
+        answered = `(tool 报错：${e?.message})`;
       }
-    };
-    await expectConnectFail("没给 LANDCNOTE_DB → 拒绝启动", { LANDCNOTE_DB: "" });
-    await expectConnectFail("给了 TICKET 没给 PUBKEY → 拒绝启动", { LANDCNOTE_TICKET: roTicket, LANDCNOTE_PUBKEY: "" });
-    await expectConnectFail("配了 ACT_AS 但没票 → 拒绝启动", { LANDCNOTE_ACT_AS: "u-x" });
+      await c.close().catch(() => {});
+      fail(desc, "connect 失败", `连上了，且 lists 返回：${answered}`);
+    } catch {
+      pass(desc);
+    }
+  };
+  await expectConnectFail("没给 LANDCNOTE_DB → 拒绝启动", { LANDCNOTE_DB: "" });
 
-    // 撤销表不可达：**fail-closed**。这条与「已撤销」必须分开 —— 前者重试就好，
-    // 后者要重签；混成一个拒因会让 agent 去重签一张本来就好的票。
-    const c3 = await connect({
-      LANDCNOTE_TICKET: roTicket,
-      LANDCNOTE_PUBKEY: pub,
-      LANDC_REVOCATIONS: join(W, "no-such-dir", "revoke.txt"),
-    });
-    const r3 = await callText(c3, "search", { query: docTitle });
-    eq("撤销表不可达 → 拒绝（fail-closed，不是放行）", true, r3.isError);
-    eq("撤销表不可达的拒因", "Unavailable", reasonOf(r3.text));
-    eq("Unavailable 标了可重试", true, /"retryable"\s*:\s*true/.test(r3.text));
-    await c3.close();
-  }
 } finally {
   try {
     rmSync(W, { recursive: true, force: true });

@@ -18,7 +18,8 @@
 # 应用有什么断言。Bookmark 用同一个锚点，但它的断言在书签的读范围上；Note 的
 # 在笔记/待办的读范围与归属上。共用一份脚本会逼着两边跑同一套测试命令，
 # 反而更容易把「没量到」当成「没变化」。所以各写各的，**锚点同一个**：
-# `AuthContext::owner()` 的 `on_behalf_of ?? subject.id` —— 三个应用都靠这一句。
+# 现在是 `write_atomic` 的「rename tmp 到位」—— note 的落盘与持久化测试全走它
+# （D141 票清后，原来的票锚点没有对象了）。
 #
 # 用法：bash tooling/one-file-check.sh [--fast]
 #   --fast   只跑 core-note 的集成测试（默认再加 note-cli 的单测）
@@ -39,9 +40,9 @@ if [ -f "/z/software/conding/project/.workbuddy/skills/local-toolchain/scripts/t
   set -u
 fi
 
-TARGET="$KIT/rust/kit-ticket/src/auth.rs"
-OLD='s.on_behalf_of.as_deref().unwrap_or(&s.id)'
-NEW='&s.id'   # 变异：归属取「谁在调」而不是「数据归谁」
+TARGET="$KIT/rust/kit-store/src/persist.rs"
+OLD='    fs::rename(&tmp, path)?;'
+NEW='    let _ = (&tmp, path); // 变异：不把 tmp 换到位'
 
 fail() { printf '  FAIL  %s\n' "$1"; exit 1; }
 ok()   { printf '  PASS  %s\n' "$1"; }
@@ -70,7 +71,7 @@ echo "== 1. 基线：应用断言必须绿"
 APP_TESTS "$FAST" || fail "基线就红 —— 先修基线，别在这上面量「改一处」"
 ok "基线绿"
 
-echo "== 2. 在库里改一处（kit-ticket/src/auth.rs：owner 不再认 on_behalf_of）"
+echo "== 2. 在库里改一处（kit-store/src/persist.rs：write_atomic 不把 tmp rename 到位）"
 # 备份放仓库外：放仓库里会让下面「库侧变了几个文件」把自己数进去
 # （Bookmark 第一版就是这么红的：备份文件名本身成了一条 untracked）。
 BAK="$(mktemp -t onefile_note_XXXXXX)" || fail "建临时文件失败"
@@ -92,7 +93,7 @@ if APP_TESTS "$FAST"; then
   cp "$BAK" "$TARGET"
   fail "库改坏了而应用仍然绿 —— 这说明应用没在用这段库代码"
 fi
-ok "应用断言变红（归属语义确实来自库）"
+ok "应用断言变红（原子写确实来自库）"
 
 echo "== 4. 只改了一个文件？"
 [ "$KIT_CHANGED" = "1" ] && ok "库侧变了 1 个文件" || fail "库侧变了 $KIT_CHANGED 个文件（说明这份逻辑还散落在别处）"
