@@ -22,14 +22,14 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 N="${N:-40}"
 ROUNDS="${ROUNDS:-3}"
-CLI="$ROOT/rust/target/debug/note-cli"
+CLI="$ROOT/rust/target/debug/examples/note-ctl"
 [ -x "$CLI.exe" ] && CLI="$CLI.exe"
 
 NO_BUILD=0
 for a in "$@"; do [ "$a" = "--no-build" ] && NO_BUILD=1; done
 
 if [ "$NO_BUILD" = 0 ]; then
-  echo "构建 note-cli …"
+  echo "构建 note-ctl …"
   # 本机 bash 的 PATH 里常常没有 cargo（工具链在 Z: 盘），CI 上则有 —— 两头都要能用。
   CARGO=cargo
   if ! command -v cargo >/dev/null 2>&1; then
@@ -42,10 +42,10 @@ if [ "$NO_BUILD" = 0 ]; then
       fi
     done
   fi
-  ( cd "$ROOT/rust" && "$CARGO" build --offline -p note-cli ) || {
+  ( cd "$ROOT/rust" && "$CARGO" build --offline -p core-note --example note-ctl ) || {
     echo "构建失败" >&2; exit 2; }
 fi
-[ -x "$CLI" ] || { echo "找不到 note-cli：$CLI" >&2; exit 2; }
+[ -x "$CLI" ] || { echo "找不到 note-ctl：$CLI" >&2; exit 2; }
 
 W="$(mktemp -d)"
 trap 'rm -rf "$W" 2>/dev/null; true' EXIT

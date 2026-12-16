@@ -45,7 +45,7 @@ class TodoService {
   /// 注意 FFI 的语义：`tasks()` 的两个可选参数一传就是「按父级取一层」，
   /// 不传 `parentId` 拿到的是**根任务**，不是全部任务。早先这里当「取全量」用，
   /// 结果子任务永远进不了缓存，列表里也就永远渲染不出层级。
-  /// 这里照 `note-cli` 的 `print_task_tree` 递归展开，把整棵树都收进快照。
+  /// 这里照 `note-ctl` 的 `print_task_tree` 递归展开，把整棵树都收进快照。
   Future<void> refresh() async {
     final app = _app;
     if (app == null) return;

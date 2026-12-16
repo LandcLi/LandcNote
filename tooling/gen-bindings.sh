@@ -35,8 +35,8 @@ command -v flutter_rust_bridge_codegen >/dev/null 2>&1 || {
 
 echo "==> 同步 Rust 源码到本地工作副本 $WORK"
 mkdir -p "$WORK_POSIX/rust" "$WORK_POSIX/lib"
-rm -rf "$WORK_POSIX/rust/src" "$WORK_POSIX/rust/core-note" "$WORK_POSIX/rust/note-cli"
-cp -r "$REPO_ROOT/rust/src" "$REPO_ROOT/rust/core-note" "$REPO_ROOT/rust/note-cli" "$WORK_POSIX/rust/"
+rm -rf "$WORK_POSIX/rust/src" "$WORK_POSIX/rust/core-note"
+cp -r "$REPO_ROOT/rust/src" "$REPO_ROOT/rust/core-note" "$WORK_POSIX/rust/"
 cp "$REPO_ROOT/rust/Cargo.toml" "$WORK_POSIX/rust/Cargo.toml"
 
 # codegen 需要一个可识别的 dart package，否则报 "Fail to detect dart package"

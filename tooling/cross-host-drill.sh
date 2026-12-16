@@ -37,7 +37,7 @@ HOLDERS="${HOLDERS:-2}"
 HOLD_MS="${HOLD_MS:-2000}"
 CLI_WRITES="${CLI_WRITES:-4}"
 
-CLI="$ROOT/rust/target/debug/note-cli"
+CLI="$ROOT/rust/target/debug/examples/note-ctl"
 [ -x "$CLI.exe" ] && CLI="$CLI.exe"
 HOLD="$ROOT/rust/target/debug/examples/hold-write"
 [ -x "$HOLD.exe" ] && HOLD="$HOLD.exe"
@@ -59,16 +59,15 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 if [ "$NO_BUILD" = 0 ]; then
-  echo "构建 note-cli 与 hold-write …"
-  # 两条命令：`--example` 只作用于它前面的那个包，不能和 `-p note-cli` 混写
-  # （混写会报「note-cli 里没有 hold-write 这个 example」）。
-  ( cd "$ROOT/rust" && "$CARGO" build --offline -p note-cli ) &&
+  echo "构建 note-ctl 与 hold-write …"
+  # 两条命令：`--example` 只作用于它前面的那个包（两个 example 都在 core-note）。
+  ( cd "$ROOT/rust" && "$CARGO" build --offline -p core-note --example note-ctl ) &&
     ( cd "$ROOT/rust" && "$CARGO" build --offline -p core-note --example hold-write ) || {
     echo "构建失败（examples 属于 core-note 包；先确认 toolchain）" >&2
     exit 2
   }
 fi
-[ -x "$CLI" ] || { echo "找不到 note-cli：$CLI" >&2; exit 2; }
+[ -x "$CLI" ] || { echo "找不到 note-ctl：$CLI" >&2; exit 2; }
 [ -x "$HOLD" ] || { echo "找不到 hold-write：$HOLD
 先跑：cargo build -p core-note --example hold-write" >&2; exit 2; }
 

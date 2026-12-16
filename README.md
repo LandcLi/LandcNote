@@ -28,7 +28,6 @@
                     装进 / 编入 LandcXiAnHost              │
                    ①插件 zip   ②独立 exe                   │
                      ┌──────────────────────┐             │
-        CLI      ───►│ rust/note-cli        │─────────────┘
                      └──────────────────────┘
 ```
 
@@ -41,7 +40,7 @@
 底部面板（约 280 高）单栏。所以「桌面端有几个界面」有唯一答案：一个。
 
 两端的接口约定就是 `note.json` 这一个文件——用 Flutter 写一条笔记，
-`note-cli --db <同一路径> list` 立刻能读到。
+桌面插件（或 `note-ctl`）立刻能读到。
 
 ### 平台与载体（D121 / D122 / D124）
 
@@ -60,13 +59,11 @@
 
 ```
 rust/
-├── Cargo.toml          # workspace（note_ffi + core-note + note-plugin + note-cli + note-mcp）
+├── Cargo.toml          # workspace（note_ffi + core-note + note-plugin）
 ├── core-note/          # ★ 领域核心：模型 / 存储 / 持久化 / 三向合并 / 搜索，纯 std
 ├── src/                # note_ffi：flutter_rust_bridge 绑定层（只做 DTO 转换）
 ├── note-plugin/        # ★ 桌面端 ≡ 插件端：cdylib（12 个导出）+ webui/index.html（唯一界面）
 │   └── webui/index.html  # 一份界面服务两种容器：独立窗口三栏 / 底部面板单栏
-├── note-cli/           # 命令行壳：调试与跨宿主验证
-├── note-mcp/           # MCP 服务：给 AI 用
 └── tests/ffi.rs        # FFI 层测试
 
 rust_builder/           # cargokit：Flutter 构建时自动编译 Rust
@@ -109,12 +106,12 @@ flutter pub get
 bash tooling/verify.sh          # 全量（analyze 在网络盘上约 6 分钟）
 bash tooling/verify.sh --fast   # 跳过 analyze，只跑 Rust 测试与 ABI 校验
 
-# Rust 测试（core-note 53 + FFI 7 + CLI 1）
+# Rust 测试（core-note + FFI + 插件，见 cargo test --workspace）
 cd rust && cargo test --workspace
 
 # 命令行冒烟
-cd rust && cargo run -p note-cli -- --db /tmp/t.json add 测试笔记
-cd rust && cargo run -p note-cli -- --db /tmp/t.json list
+cd rust && cargo run -p core-note --example note-ctl -- --db /tmp/t.json add 测试笔记
+cd rust && cargo run -p core-note --example note-ctl -- --db /tmp/t.json tasks --json
 
 # 重新生成跨语言绑定（改动 rust/src/api/** 后必须跑）
 bash tooling/gen-bindings.sh

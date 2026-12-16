@@ -148,7 +148,7 @@ push feat/ui-refresh  →  开 PR 到 feat/rust-core  →  等四个 job 全绿
 美化前后用同一个 `note.json` 打开，条目数、层级、完成状态一致。再交叉读一次：
 
 ```bash
-cd rust && cargo run -p note-cli -- --db <同一个文件> list
+cd rust && cargo run -p core-note --example note-ctl -- --db <同一个文件> tasks
 ```
 
 ## 5. 顺序（会影响别人的工作）

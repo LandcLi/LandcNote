@@ -459,23 +459,22 @@ fi
 # ---------------- 5. CLI 读 / 写 → 推回 → 重启 → 拉回 ----------------
 heading "5/6 CLI 读手机库 → CLI 写入 → 推回 → 重启 → 拉回（V16/V17）"
 CLI=""
-for cand in rust/target/release/note-cli.exe rust/target/debug/note-cli.exe \
-  rust/target/release/note-cli rust/target/debug/note-cli; do
+for cand in rust/target/debug/examples/note-ctl.exe rust/target/debug/examples/note-ctl; do
   [ -x "$cand" ] && CLI="$cand" && break
 done
 if [ -z "$CLI" ]; then
-  echo "    没有 note-cli，增量构建一次…"
-  (cd rust && cargo build -p note-cli --quiet) >/tmp/g1-cli-build.log 2>&1 || {
+  echo "    没有 note-ctl，增量构建一次…"
+  (cd rust && cargo build -p core-note --example note-ctl --quiet) >/tmp/g1-cli-build.log 2>&1 || {
     tail -5 /tmp/g1-cli-build.log >&2
   }
-  for cand in rust/target/release/note-cli.exe rust/target/debug/note-cli.exe \
-    rust/target/release/note-cli rust/target/debug/note-cli; do
+  for cand in rust/target/release/note-ctl.exe rust/target/debug/note-ctl.exe \
+    rust/target/release/note-ctl rust/target/debug/note-ctl; do
     [ -x "$cand" ] && CLI="$cand" && break
   done
 fi
 if [ -z "$CLI" ]; then
   # 这不是 App 的问题，是「本机没工具」，归待确认而不是 FAIL。
-  gap "V16/V17" "note-cli 不存在且构建失败，CLI 跨进程互操作本轮未验（看 /tmp/g1-cli-build.log）"
+  gap "V16/V17" "note-ctl 不存在且构建失败，CLI 跨进程互操作本轮未验（看 /tmp/g1-cli-build.log）"
 else
   PHONE0="$OUT/json/16-phone-written.json"
   cp "$DB1" "$PHONE0"
@@ -494,7 +493,7 @@ else
     [ -n "$DETAIL" ] || DETAIL="（这版 CLI 没有 stats）"
     ok "V16-CLI 读手机库" "$DETAIL"
   else
-    bad "V16-CLI 读手机库" "note-cli 读这份库失败：$(tail -2 "$OUT/evidence-V16-lists.txt" | tr '\n' ' ')"
+    bad "V16-CLI 读手机库" "note-ctl 读这份库失败：$(tail -2 "$OUT/evidence-V16-lists.txt" | tr '\n' ' ')"
     # 这里必须刹车，理由实测过：CLI 遇到解析不了的库不是报错退出，而是
     # 「把原文件另存为 .corrupt，再建一个新的空库」（mock 跑通时踩到的）。
     # 若继续往下写、把那个空库推回手机，等于用一次 PASS 抹掉手机上的全部数据。
@@ -547,7 +546,7 @@ PY
           ;;
       esac
     else
-      bad "V17-CLI 写入" "note-cli task 失败：$(tail -2 "$OUT/evidence-V17-cliwrite.txt" 2>/dev/null | tr '\n' ' ')"
+      bad "V17-CLI 写入" "note-ctl task 失败：$(tail -2 "$OUT/evidence-V17-cliwrite.txt" 2>/dev/null | tr '\n' ' ')"
       SAFE_TO_PUSH=0
     fi
   fi

@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CLI = str(HERE.parent / "rust/target/debug/note-cli.exe")
+CLI = str(HERE.parent / "rust/target/debug/examples/note-ctl.exe")
 SEED = HERE / "seed.json"
 
 

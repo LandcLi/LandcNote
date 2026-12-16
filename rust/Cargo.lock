@@ -483,21 +483,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "note-cli"
-version = "0.1.0"
-dependencies = [
- "core-note",
- "serde_json",
-]
-
-[[package]]
-name = "note-mcp"
-version = "0.1.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
 name = "note-plugin"
 version = "0.1.0"
 dependencies = [

@@ -39,14 +39,13 @@
 # 「ABI 已验」。所以现在：ABI 那一段无论跑没跑都必须表态，有 build 产物就顺手验。
 #
 # 四步：Rust 测试 / Flutter 静态检查 / Flutter 测试（L2）/ 出包 ABI 校验；
-# 外加两步只在改动涉及 rust/ 或契约脚本时跑：
-#   第 5 项 CLI / MCP 契约（真 exe、逐字节）
-#   第 6 项 跨端覆盖（两个真进程，一个持旧基准 —— 压三方合并那条分支）
+# 外加一步只在改动涉及 rust/ 或契约脚本时跑：
+#   第 5 项 跨端覆盖（两个真进程，一个持旧基准 —— 压三方合并那条分支）
 #
-# 为什么契约要单列一项：05 落地表第 5/6 步的验收是「CLI 与 MCP 返回逐字节相同」，
-# Rust 单元测试验不了这句话（它只看得到纯函数），只能真跑两个 exe 再 cmp。
 # 为什么跨端覆盖要单列：并发演练里每个进程 open 完立刻写，`base` 都是新的，
-# 合并分支走不到；「桌面端开着时敲 CLI」才是它的真实形状，只有真进程能压。
+# 合并分支走不到；「桌面端开着时敲 note-ctl」才是它的真实形状，只有真进程能压。
+# （D143：note-cli / note-mcp 已删，CLI/MCP 契约那一步随之删除；note 的产品入口
+#   只剩插件 zip 与可执行应用。）
 #
 # 与 CI（.github/workflows/ci.yml）的关系：
 #   CI 跑第 1、2 项（Linux 上很快）；第 3 项要一个可加载的 native 库、
@@ -165,11 +164,6 @@ if [ "$CHANGED" -eq 1 ]; then
         RUN_FLUTTER=1
         N_RUST=$((N_RUST + 1))
         ;;
-      rust/note-cli/* | rust/note-mcp/*)
-        RUN_RUST=1
-        RUN_CONTRACT=1
-        N_RUST=$((N_RUST + 1))
-        ;;
       rust/src/*)
         # FFI 绑定层：Dart 侧要跟着改，且装进包才有意义 → L2 + L3
         RUN_FLUTTER=1
@@ -187,11 +181,6 @@ if [ "$CHANGED" -eq 1 ]; then
         RUN_L3=1
         RUN_APK=1
         N_L3=$((N_L3 + 1))
-        ;;
-      tooling/cli-contract.sh | tooling/mcp-contract.sh)
-        # 契约脚本自己改了就必须跑一遍 —— 否则「改了验收、却没验」。
-        RUN_CONTRACT=1
-        OTHER=$((OTHER + 1))
         ;;
       tooling/* | *.md | .gitignore | .github/*)
         # 脚本/文档不影响产物，但也不算「验过」—— 记一笔，免得以后以为是漏了。
@@ -241,7 +230,7 @@ fi
 
 # ---------- 1. Rust core 测试 ----------
 if [ "$RUN_RUST" -eq 1 ]; then
-  heading "Rust 测试（core-note / FFI / CLI）"
+  heading "Rust 测试（core-note / FFI / 插件）"
   OUT="$(cd "$REPO_ROOT/rust" && cargo test --workspace --locked 2>&1)"
   RC=$?
   # 不要只 tail：实测 `--workspace` 跑了 108 条、4 个 target，而屏幕上只剩末尾
@@ -497,38 +486,6 @@ if [ "$CHANGED" -eq 1 ] && [ "$RUN_L3" -eq 1 ]; then
   GAP+=("真机层 L3（改了 android / pubspec / FFI 绑定）→ bash tooling/g1.sh，需窗口")
 fi
 
-# ---------- 5. CLI / MCP 契约（真 exe） ----------
-# 这一层不能由 Rust 单元测试替代：`cmp` 要的是「两个进程的输出」，
-# 单元测试只拿得到纯函数的返回值。
-if [ "$RUN_CONTRACT" -eq 1 ]; then
-  heading "CLI / MCP 契约（真 exe，逐字节比对）"
-  for script in cli-contract.sh mcp-contract.sh; do
-    OUT="$(cd "$REPO_ROOT" && bash "tooling/$script" --no-build 2>&1)"
-    RC=$?
-    N_OK="$(printf '%s\n' "$OUT" | sed -n 's/.*通过 \([0-9][0-9]*\)，失败 [0-9].*/\1/p' | tail -1)"
-    N_BAD="$(printf '%s\n' "$OUT" | sed -n 's/.*通过 [0-9][0-9]*，失败 \([0-9][0-9]*\).*/\1/p' | tail -1)"
-    case "$RC" in
-      0)
-        echo "    $script：${N_OK:-?} 条通过"
-        PASS+=("$script（${N_OK:-?} 条）")
-        ;;
-      2)
-        # 缺 python3 / 产物没构建 —— 与「跑了但红」必须分开，否则会去查不存在的 bug。
-        echo "    $script：环境不满足，未得出结果"
-        GAP+=("$script（环境不满足，见 tooling/$script 的退出码 2）")
-        ;;
-      *)
-        printf '%s\n' "$OUT" | grep '✗' | head -10 | sed 's/^/    /'
-        echo "    $script：${N_BAD:-?} 条失败"
-        FAIL+=("$script（${N_BAD:-?} 条失败）")
-        ;;
-    esac
-  done
-else
-  heading "CLI / MCP 契约（本次改动不涉及 rust/ 或契约脚本，未跑）"
-  SKIP+=("CLI / MCP 契约（本次改动不涉及）")
-fi
-
 # ---------- 6. 跨端覆盖（两个真进程，一个持旧基准） ----------
 # 第 5 项验的是「两个 exe 的输出逐字节相同」，这一项验的是「两个进程写同一份文件」。
 # 分工不能混：并发演练（concurrency-drill）让 N 个进程同时写，但每个进程 open 完
@@ -537,7 +494,7 @@ fi
 #
 # 与第 5 项同条件跑（都是 rust/ 或契约脚本的改动才会碰坏它）。
 if [ "$RUN_CONTRACT" -eq 1 ]; then
-  heading "跨端覆盖（长驻写者持旧基准 vs CLI 运行中写入）"
+  heading "跨端覆盖（长驻写者持旧基准 vs note-ctl 运行中写入）"
   OUT="$(cd "$REPO_ROOT" && bash tooling/cross-host-drill.sh --no-build 2>&1)"
   RC=$?
   N_OK="$(printf '%s\n' "$OUT" | sed -n 's/^结果：\([0-9][0-9]*\) 过 .*/\1/p' | tail -1)"
@@ -548,7 +505,7 @@ if [ "$RUN_CONTRACT" -eq 1 ]; then
       PASS+=("跨端覆盖（${N_OK:-?} 条）")
       ;;
     2)
-      echo "    跨端覆盖：环境不满足（缺 note-cli 或 examples/hold-write），未得出结果"
+      echo "    跨端覆盖：环境不满足（缺 examples/note-ctl 或 examples/hold-write），未得出结果"
       GAP+=("跨端覆盖（产物缺失，先跑一次 cargo test --workspace 或加 --no-build 之外的默认那条）")
       ;;
     *)

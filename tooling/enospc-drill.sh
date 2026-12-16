@@ -39,9 +39,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-CLI="$REPO_ROOT/rust/target/debug/note-cli"
+CLI="$REPO_ROOT/rust/target/debug/examples/note-ctl"
 [ -x "$CLI.exe" ] && CLI="$CLI.exe"
-[ -x "$CLI" ] || { echo "找不到 note-cli（先 cargo build -p note-cli）" >&2; exit 2; }
+[ -x "$CLI" ] || { echo "找不到 note-ctl（先 cargo build -p core-note --example note-ctl）" >&2; exit 2; }
 [ -d "$VOL" ] || { echo "卷不存在：$VOL（挂载虚拟盘后再跑）" >&2; exit 2; }
 
 WS="$VOL/enospc-drill"

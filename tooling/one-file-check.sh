@@ -22,7 +22,7 @@
 # （D141 票清后，原来的票锚点没有对象了）。
 #
 # 用法：bash tooling/one-file-check.sh [--fast]
-#   --fast   只跑 core-note 的集成测试（默认再加 note-cli 的单测）
+#   --fast   只跑 core-note 的集成测试（默认不变；note-cli 已删，D143）
 #
 # 前置：`../LandcClientFrame` 必须存在（path 依赖）。单独 clone 本仓库时跑不了，
 # 这一点在 KITTING-PLAN.md 里写明了。
@@ -47,11 +47,8 @@ NEW='    let _ = (&tmp, path); // 变异：不把 tmp 换到位'
 fail() { printf '  FAIL  %s\n' "$1"; exit 1; }
 ok()   { printf '  PASS  %s\n' "$1"; }
 
-# 不碰 note-mcp：它可能被正在跑的 MCP 宿主锁着（Windows 上换不掉二进制），
-# 而这条判据只需要 core-note 的断言。
 APP_TESTS() {
   local pkgs=(-p core-note)
-  [ "${1:-}" = "--fast" ] || pkgs+=(-p note-cli)
   ( cd "$ROOT/rust" && cargo test --offline "${pkgs[@]}" --tests >/dev/null 2>&1 )
 }
 

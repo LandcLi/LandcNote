@@ -78,7 +78,7 @@ CLI                    ──► 直接 use core_note                      ─�
 
 ### 并发写：文件锁 + 三向合并（G3，`f1a745f`）
 
-桌面端可以一直开着，同时用户在终端里用 `note-cli` 改数据。改之前的行为是「后写的一方
+桌面端可以一直开着，同时用户在终端里用 `note-ctl` 改数据。改之前的行为是「后写的一方
 整份覆盖」，先写的那次修改静默消失。现在落盘固定走这条路径：
 
 ```
@@ -204,10 +204,10 @@ adb logcat -s flutter:V              # 关注是否有 so 加载失败 / FFI 初
 
 # 3) 与 core 交叉验证（这是「共用一份 core」的关键证据）
 adb shell run-as forever.landc.landcnote cat files/landc_note.json > /tmp/phone.json
-note-cli --db /tmp/phone.json tasks      # 手机上建的清单/任务，CLI 应能原样读出
+note-ctl --db /tmp/phone.json tasks    # 手机上建的清单/任务，note-ctl 应能原样读出
 
 # 4) 反向：CLI 写入后推回手机
-note-cli --db /tmp/phone.json task "来自 CLI 的任务"
+note-ctl --db /tmp/phone.json task "来自 note-ctl 的任务"
 adb push /tmp/phone.json /data/local/tmp/ && \
   adb shell "run-as forever.landc.landcnote cp /data/local/tmp/phone.json files/landc_note.json"
 # 重启 App，界面上应出现该任务

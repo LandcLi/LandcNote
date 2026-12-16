@@ -135,7 +135,7 @@ cd ..
 
 > 2026-12-10 在 `feat/rust-core` 的 `c7090bf` 上实测 **186 passed / 0 failed**（16 个套件）：
 > core-note 140（单测 74 + constraints 8 + go_ticket 8 + owner 8 + persist_generic 6 +
-> public_api 3 + ticket 33）、note-mcp 17、note-plugin 11、note-cli 10、note-ffi 7、doctest 1。
+> public_api 3 + ticket 33）、note-plugin 11（note-mcp / note-cli 已删，D143）、note-ffi 7、doctest 1。
 >
 > （此前这里写「62 项（core-note 53 + FFI 7 + CLI 1 + doctest 1）」—— 那个数早就过期了，
 > 而且漏了 mcp/plugin 两个套件。**别再把会变的数字写成判据**。）
@@ -178,8 +178,8 @@ unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep 'lib/.*\.so'
 ### 5.5 构建 CLI（交叉验证要用）
 
 ```bash
-cd rust && cargo build --release -p note-cli
-# 产物：rust/target/release/note-cli（Windows 是 note-cli.exe）
+cd rust && cargo build --release -p core-note --example note-ctl
+# 产物：rust/target/release/examples/note-ctl（Windows 是 note-ctl.exe）
 ```
 
 ### 5.6 关于仓库自带的构建脚本——**在你这台机器上不要用**
@@ -256,12 +256,12 @@ PKG=forever.landc.landcnote
 adb exec-out run-as $PKG cat files/landc_note.json > json/16-phone-written.json
 
 # CLI 读它（CLI 只认路径，文件在本地即可）
-./rust/target/release/note-cli --db json/16-phone-written.json lists   | tee evidence/V16-lists.txt
-./rust/target/release/note-cli --db json/16-phone-written.json tasks   | tee evidence/V16-tasks.txt
+./rust/target/release/examples/note-ctl --db json/16-phone-written.json lists   | tee evidence/V16-lists.txt
+./rust/target/release/examples/note-ctl --db json/16-phone-written.json tasks   | tee evidence/V16-tasks.txt
 
 # ---- V17：CLI → 手机 ----
 cp json/16-phone-written.json json/17-cli-written.json
-./rust/target/release/note-cli --db json/17-cli-written.json task "来自 CLI 的任务" | tee evidence/V17-cliwrite.txt
+./rust/target/release/examples/note-ctl --db json/17-cli-written.json task "来自 CLI 的任务" | tee evidence/V17-cliwrite.txt
 
 # 推回去（Git Bash 上必须加 MSYS_NO_PATHCONV=1，否则设备路径会被改写）
 MSYS_NO_PATHCONV=1 adb push json/17-cli-written.json /data/local/tmp/phone.json
@@ -496,7 +496,7 @@ git push -u origin test/g1-device
 [ ] flutter build apk --debug 成功
 [ ] unzip -l 校验：arm64-v8a / x86_64 都有 libnote_ffi.so，无 armeabi-v7a
 [ ] adb devices 能看到真机，且 ro.kernel.qemu 为空/0
-[ ] note-cli 已构建
+[ ] note-ctl 已构建（cargo build -p core-note --example note-ctl）
 [ ] g1-runs/R01/state.yaml 已创建，state: RUNNING
 ```
 
