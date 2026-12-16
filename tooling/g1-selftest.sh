@@ -12,7 +12,7 @@
 # 上面这些仍然只能靠 tooling/g1.sh 在窗口里跑。
 #
 # 用法：bash tooling/g1-selftest.sh
-# 退出码：0 全部自检通过｜1 有一项不符合预期（说明 g1.sh 被改坏了）｜2 环境不足（没有 APK / note-cli）
+# 退出码：0 全部自检通过｜1 有一项不符合预期（说明 g1.sh 被改坏了）｜2 环境不足（没有 APK / note-ctl）
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
@@ -26,12 +26,11 @@ APK="build/app/outputs/flutter-apk/app-debug.apk"
 }
 
 CLI=""
-for cand in rust/target/release/note-cli.exe rust/target/debug/note-cli.exe \
-  rust/target/release/note-cli rust/target/debug/note-cli; do
+for cand in rust/target/debug/examples/note-ctl.exe rust/target/debug/examples/note-ctl; do
   [ -x "$cand" ] && CLI="$cand" && break
 done
 [ -n "$CLI" ] || {
-  echo "[环境不足] 没有 note-cli（happy path 需要它来验 V16/V17）：(cd rust && cargo build -p note-cli)" >&2
+  echo "[环境不足] 没有 note-ctl（happy path 需要它来验 V16/V17）：(cd rust && cargo build -p core-note --example note-ctl)" >&2
   exit 2
 }
 command -v python3 >/dev/null 2>&1 || {
@@ -43,11 +42,11 @@ W="$(mktemp -d)"
 trap 'find "$W" -type f -delete 2>/dev/null; find "$W" -depth -type d -exec rmdir {} + 2>/dev/null' EXIT
 winpath() { cygpath -w "$1" 2>/dev/null || printf '%s' "$1"; }
 
-# 模板库用真的 note-cli 生成，而不是手写 JSON：
+# 模板库用真的 note-ctl 生成，而不是手写 JSON：
 # 手写的假库字段一旦和 core 的真实结构脱节（少个 color 就会解析失败），
 # 会让人误以为 g1.sh 有问题 —— 我第一次就是这么被绊住的。
 "$CLI" --db "$W/template.json" stats >/dev/null 2>&1 || {
-  echo "[环境不足] note-cli 生成模板库失败" >&2
+  echo "[环境不足] note-ctl 生成模板库失败" >&2
   exit 2
 }
 

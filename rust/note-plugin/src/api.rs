@@ -196,7 +196,7 @@ impl NoteApi {
                     Err(e) => Err(ApiError::new("WRITE_FAILED", e.to_string())),
                 }
             }
-            // 任务列表：只回稳定字段。这条与 `note-cli tasks --json` 同一个数据源。
+            // 任务列表：只回稳定字段。这条与 `note-ctl tasks --json` 同一个数据源。
             "note.tasks" => {
                 // listId 可选（D138）：不给 = 所有清单（向后兼容）；给 = 该清单。
                 let list_id = params

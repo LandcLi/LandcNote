@@ -333,7 +333,7 @@ mod tests {
         // 只验格式的话，把 `note.add` 写成 `note:read` 也照样绿 —— 而那样一张
         // 只读票就能写笔记，且没有任何测试会红（宿主按声明办事，它没错）。
         //
-        // 资源名要对齐 `note-cli` 的 `requirements()`：任务写的是 **task**，
+        // 资源名要对齐 `note-ctl` 的 `requirements()`：任务写的是 **task**，
         // 不是 note。写成 `note:write` 的话，一张「note:read + task:write」的票
         // 会被插件拒（而 CLI 允许同样的操作）—— 两份表对同一件事给出两个答案。
         for (name, want) in [
