@@ -483,70 +483,8 @@ mod tests {
         let bogus = invoke("note.__not_a_method__", "null");
         assert_eq!(bogus["error"]["code"], "NO_METHOD", "未知方法必须回 NO_METHOD：{bogus}");
 
-        // 每个导出方法都要有票要求（`requires`）。缺一条的后果不是「报错」，
-        // 而是「带票的调用方一律 TICKET_UNMAPPED」—— 那是 fail-closed，安全，
-        // 但用户看到的是「这个插件在 agent 里什么都干不了」，而原因写在
-        // manifest 的另一个字段里，没人会先想到去那儿看。
-        let requires = m["requires"].as_object().expect("manifest.requires 必须是对象");
-        // **逐条钉死，不是「含冒号就行」。**
-        // 只验格式的话，把 `note.add` 写成 `note:read` 也照样绿 —— 而那样一张
-        // 只读票就能写笔记，且没有任何测试会红（宿主按声明办事，它没错）。
-        //
-        // 资源名要对齐 `note-ctl` 的 `requirements()`：任务写的是 **task**，
-        // 不是 note。写成 `note:write` 的话，一张「note:read + task:write」的票
-        // 会被插件拒（而 CLI 允许同样的操作）—— 两份表对同一件事给出两个答案。
-        for (name, want) in [
-            ("note.count", "note:read"),
-            ("note.list", "note:read"),
-            ("note.tasks", "task:read"),
-            ("note.search", "note:read"),
-            ("note.add", "note:write"),
-            ("note.task.add", "task:write"),
-            // D133：新建笔记本/文件夹属于笔记写 —— 写成 task:write 会让一张
-            // 「note:write 无 task」的票建不了本、而「task:write 无 note」的票能建。
-            ("note.notebook.add", "note:write"),
-            ("note.folder.add", "note:write"),
-            // D134：rename 是写、rm 是删 —— rm 写成 note:write 会让一张只读票能删本。
-            ("note.notebook.rename", "note:write"),
-            ("note.notebook.rm", "note:delete"),
-            ("note.folder.rename", "note:write"),
-            ("note.folder.rm", "note:delete"),
-            // D135：收藏/最近/统计是读，切换收藏是写。
-            ("note.favorites", "note:read"),
-            ("note.recent", "note:read"),
-            ("note.stats", "note:read"),
-            ("note.favorite.toggle", "note:write"),
-            // D136：移动文档是写（把笔记挪进/挪出文件夹）。
-            ("note.move", "note:write"),
-            // D138：任务清单 —— 读是 task:read，增改删是 task:write（任务域里
-            // 统一写，和 task.toggle 一致；没有 task:delete 这个串）。
-            ("note.tasklists", "task:read"),
-            ("note.tasklist.add", "task:write"),
-            ("note.tasklist.rename", "task:write"),
-            ("note.tasklist.rm", "task:write"),
-            // D139：动态选项数据源（读）。
-            ("note.notebook.options", "note:read"),
-        ] {
-            let spec = requires
-                .get(name)
-                .and_then(|v| v.as_str())
-                .unwrap_or_else(|| panic!("manifest.requires 少了 {name} 的票要求"));
-            assert_eq!(
-                spec, want,
-                "requires[{name}] 应当是 {want}（读写分界写错 = 只读票能写，或只读方法被拒）"
-            );
-        }
-        // 反向：requires 里不许有已经不用的方法（导出删了、票要求还留着，
-        // 那张表就会慢慢变成一份没人对照的清单）。
-        for key in requires.keys() {
-            assert!(
-                checked.iter().any(|n| n == key),
-                "manifest.requires 里有 {key}，但 exports 里没有它"
-            );
-        }
-
         println!(
-            "manifest 声明的 {} 个方法都在，票要求齐：{checked:?}",
+            "manifest 声明的 {} 个方法都在（D147：requires 票要求已删）：{checked:?}",
             checked.len()
         );
         plugin_dispose();

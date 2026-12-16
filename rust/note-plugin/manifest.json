@@ -33,36 +33,6 @@
       "own_data_dir"
     ]
   },
-  "requires": {
-    "note.count": "note:read",
-    "note.list": "note:read",
-    "note.get": "note:read",
-    "note.notebooks": "note:read",
-    "note.folders": "note:read",
-    "note.search": "note:read",
-    "note.tasks": "task:read",
-    "note.add": "note:write",
-    "note.edit": "note:write",
-    "note.rm": "note:delete",
-    "note.task.add": "task:write",
-    "note.task.toggle": "task:write",
-    "note.notebook.add": "note:write",
-    "note.folder.add": "note:write",
-    "note.notebook.rename": "note:write",
-    "note.notebook.rm": "note:delete",
-    "note.folder.rename": "note:write",
-    "note.folder.rm": "note:delete",
-    "note.favorites": "note:read",
-    "note.recent": "note:read",
-    "note.stats": "note:read",
-    "note.favorite.toggle": "note:write",
-    "note.move": "note:write",
-    "note.tasklists": "task:read",
-    "note.tasklist.add": "task:write",
-    "note.tasklist.rename": "task:write",
-    "note.tasklist.rm": "task:write",
-    "note.notebook.options": "note:read"
-  },
   "settings": [
     {
       "key": "autoSaveMs",
