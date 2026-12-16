@@ -124,22 +124,53 @@ impl NoteCore {
     pub fn open_host(host: Arc<dyn HostIo>, rel: impl Into<String>) -> CoreResult<Self> {
         let path = PathBuf::from(rel.into());
         let rel_s = rel_of(&path);
-        let mut store: NoteStore = match host_read_text(host.as_ref(), &rel_s)? {
-            Some(text) => {
-                if text.trim().is_empty() {
-                    return Err(CoreError::Decode("笔记库为空（疑似写入中断）".into()));
-                }
-                let v: serde_json::Value =
-                    serde_json::from_str(&text).map_err(|e| CoreError::Decode(e.to_string()))?;
-                serde_json::from_value(v)?
+        let parse = |text: &str| -> CoreResult<NoteStore> {
+            if text.trim().is_empty() {
+                return Err(CoreError::Decode("笔记库为空（疑似写入中断）".into()));
             }
-            None => {
-                let store = <NoteStore as persist::PersistStore>::bootstrap();
-                let text = serde_json::to_string_pretty(&serde_json::to_value(&store)?)?;
-                host_write_text(host.as_ref(), &rel_s, &text)?;
-                store
-            }
+            let v: serde_json::Value =
+                serde_json::from_str(text).map_err(|e| CoreError::Decode(e.to_string()))?;
+            Ok(serde_json::from_value(v)?)
         };
+        let recopy = |store: &NoteStore| -> CoreResult<()> {
+            let text = serde_json::to_string_pretty(&serde_json::to_value(store)?)?;
+            host_write_text(host.as_ref(), &rel_s, &text, false)
+        };
+        // 同 kit 的 load 分支（D148）：主 → 坏/缺 → `.bak` 复活（写回主）→ 否 → bootstrap。
+        let store: NoteStore = match host_read_text(host.as_ref(), &rel_s)? {
+            Some(text) => match parse(&text) {
+                Ok(st) => st,
+                Err(e) => match host_read_bak(host.as_ref(), &rel_s)? {
+                    Some(bak) => match parse(&bak) {
+                        Ok(st) => {
+                            recopy(&st)?;
+                            st
+                        }
+                        Err(_) => return Err(e),
+                    },
+                    None => return Err(e),
+                },
+            },
+            None => match host_read_bak(host.as_ref(), &rel_s)? {
+                Some(bak) => match parse(&bak) {
+                    Ok(st) => {
+                        recopy(&st)?;
+                        st
+                    }
+                    Err(_) => {
+                        let st = <NoteStore as persist::PersistStore>::bootstrap();
+                        recopy(&st)?;
+                        st
+                    }
+                },
+                None => {
+                    let st = <NoteStore as persist::PersistStore>::bootstrap();
+                    recopy(&st)?;
+                    st
+                }
+            },
+        };
+        let mut store = store;
         store.normalize();
         let base = serde_json::to_value(&store)?;
         let st = host_stamp(host.as_ref(), &rel_s);
@@ -256,9 +287,18 @@ impl NoteCore {
     /// 「读-并-写」之间仍有窗口。这是 host 模式与本地模式（WriteLock）的真实差别。
     fn save_via_host(&mut self, host: &dyn HostIo) -> CoreResult<MergeReport> {
         let rel = rel_of(&self.path);
+        // D148：host 模式也拿写锁（`fs.lock` → 与本地 WriteLock 同一套 O_EXCL 规则；
+        // host fs 没有 guard 概念，所以是「拿锁 → … → unlock」显式成对）。
+        host_lock(host, &rel)?;
+        let r = self.save_via_host_locked(host, &rel);
+        host_unlock(host, &rel);
+        r
+    }
+
+    fn save_via_host_locked(&mut self, host: &dyn HostIo, rel: &str) -> CoreResult<MergeReport> {
         let local = serde_json::to_value(&self.store)?;
         let mut report = MergeReport::default();
-        if let Some(text) = host_read_text(host, &rel)? {
+        if let Some(text) = host_read_text(host, rel)? {
             if let Ok(disk) = serde_json::from_str::<serde_json::Value>(&text) {
                 if disk != self.base {
                     let (mut merged, rep): (NoteStore, MergeReport) =
@@ -271,9 +311,10 @@ impl NoteCore {
             // 坏盘（parse 失败）按「读不到快照」处理：跳过合并直接写。
         }
         let text = serde_json::to_string_pretty(&serde_json::to_value(&self.store)?)?;
-        host_write_text(host, &rel, &text)?;
+        // D148：`backup: true` —— 写前轮换 `<名>.bak`（与 kit 的 write_atomic 规则同）。
+        host_write_text(host, rel, &text, true)?;
         self.base = serde_json::to_value(&self.store)?;
-        self.host_stamp = host_stamp(host, &rel);
+        self.host_stamp = host_stamp(host, rel);
         self.last_report = report.clone();
         Ok(report)
     }
@@ -281,11 +322,22 @@ impl NoteCore {
     /// D145：host 模式的刷新 —— stat 的 `(size, mtimeMs)` 变了才读盘比较。
     fn refresh_via_host(&mut self, host: &dyn HostIo) -> CoreResult<bool> {
         let rel = rel_of(&self.path);
-        let now = host_stamp(host, &rel);
+        if host_stamp(host, &rel).is_none() || host_stamp(host, &rel) == self.host_stamp {
+            return Ok(false);
+        }
+        // D148：与本地 refresh 一样拿锁（读前串行化；读到的还是原子写落地的完整版本）。
+        host_lock(host, &rel)?;
+        let r = self.refresh_via_host_locked(host, &rel);
+        host_unlock(host, &rel);
+        r
+    }
+
+    fn refresh_via_host_locked(&mut self, host: &dyn HostIo, rel: &str) -> CoreResult<bool> {
+        let now = host_stamp(host, rel);
         if now.is_none() || now == self.host_stamp {
             return Ok(false);
         }
-        let Some(text) = host_read_text(host, &rel)? else {
+        let Some(text) = host_read_text(host, rel)? else {
             self.host_stamp = host_stamp(host, &rel);
             return Ok(false);
         };
@@ -619,10 +671,31 @@ fn host_read_text(host: &dyn HostIo, rel: &str) -> CoreResult<Option<String>> {
     ))
 }
 
-fn host_write_text(host: &dyn HostIo, rel: &str, text: &str) -> CoreResult<()> {
-    host.call("fs", "write", &serde_json::json!({ "path": rel, "text": text }))
+fn host_write_text(host: &dyn HostIo, rel: &str, text: &str, backup: bool) -> CoreResult<()> {
+    let mut p = serde_json::json!({ "path": rel, "text": text });
+    if backup {
+        p["backup"] = serde_json::Value::Bool(true);
+    }
+    host.call("fs", "write", &p)
         .map_err(|e| host_call_err("fs.write", e))?;
     Ok(())
+}
+
+/// 读 `.bak`（单代备份，D148）：`<rel>.bak` 不存在 → None。
+fn host_read_bak(host: &dyn HostIo, rel: &str) -> CoreResult<Option<String>> {
+    host_read_text(host, &format!("{rel}.bak"))
+}
+
+/// 拿写锁（`fs.lock`：kit-store 的 lock_file —— O_EXCL `<名>.lock` + stale 回收 + 2s 重试）。
+fn host_lock(host: &dyn HostIo, rel: &str) -> CoreResult<()> {
+    host.call("fs", "lock", &serde_json::json!({ "path": rel }))
+        .map_err(|e| host_call_err("fs.lock", e))?;
+    Ok(())
+}
+
+/// 放写锁（`fs.unlock`；失败不掩盖前面的结果 —— 锁 10s 后会被 stale 回收）。
+fn host_unlock(host: &dyn HostIo, rel: &str) {
+    let _ = host.call("fs", "unlock", &serde_json::json!({ "path": rel }));
 }
 
 /// 变化判据：`(size, mtimeMs)`（host `fs.stat`；D145 给它加了 mtime）。

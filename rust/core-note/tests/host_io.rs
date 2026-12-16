@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 #[derive(Default)]
 struct MemHost {
     files: Mutex<HashMap<String, (String, i64)>>,
+    /// 已被拿走的锁（key = `fs.lock` 的 path 参数）。
+    locks: Mutex<std::collections::HashSet<String>>,
     tick: Mutex<i64>,
 }
 
@@ -49,10 +51,29 @@ impl HostIo for MemHost {
             }
             ("fs", "write") => {
                 let text = params.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let backup = params.get("backup").and_then(|v| v.as_bool()).unwrap_or(false);
                 let mt = self.tick();
                 let size = text.len();
-                self.files.lock().unwrap().insert(path_of(), (text, mt));
+                let mut f = self.files.lock().unwrap();
+                if backup {
+                    if let Some((old, mt0)) = f.get(&path_of()).cloned() {
+                        f.insert(format!("{}.bak", path_of()), (old, mt0));
+                    }
+                }
+                f.insert(path_of(), (text, mt));
                 Ok(json!({ "written": true, "size": size }))
+            }
+            ("fs", "lock") => {
+                let mut l = self.locks.lock().unwrap();
+                if l.insert(path_of()) {
+                    Ok(json!({ "locked": true }))
+                } else {
+                    Err("另一个实例正在写入这份数据，请稍后重试".into())
+                }
+            }
+            ("fs", "unlock") => {
+                self.locks.lock().unwrap().remove(&path_of());
+                Ok(json!({ "unlocked": true }))
             }
             other => Err(format!("未实现 {other:?}")),
         }
@@ -139,4 +160,75 @@ fn corrupt_host_file_is_an_error_not_silently_rebootstrapped() {
     // 没把坏文件冲掉（host fs 没有 rename 能力 → 不能另存 .corrupt）
     let text = host.files.lock().unwrap().get(REL).unwrap().0.clone();
     assert_eq!(text, "{not json");
+}
+
+/// D148：save 写前轮换 `.bak`；写完锁要释放（`fs.lock`/`fs.unlock` 成对）。
+#[test]
+fn save_rotates_bak_and_releases_lock() {
+    let host = MemHost::new();
+    let mut core = NoteCore::open_host(host.clone(), REL).unwrap();
+    let nb = core.read_as(&AuthContext::local()).notebooks()[0].id.clone();
+    // bootstrap 写了主（空库）
+    core.write_as(&AuthContext::local())
+        .create_document(&nb, "甲".into(), String::new(), None)
+        .unwrap();
+    // 第一次 save 把「空库」轮换进 .bak
+    assert!(host.files.lock().unwrap().contains_key(&format!("{REL}.bak")));
+    // 第二次 save 之前 .bak = 含「甲」的那版（第一次 save 后的主）
+    core.write_as(&AuthContext::local())
+        .create_document(&nb, "乙".into(), String::new(), None)
+        .unwrap();
+    let bak: serde_json::Value =
+        serde_json::from_str(&host.files.lock().unwrap().get(&format!("{REL}.bak")).unwrap().0).unwrap();
+    let docs = bak["documents"].as_array().unwrap().len();
+    assert_eq!(docs, 1, "第二次 save 前，.bak 应是上一版（含 1 篇）：{bak}");
+    // 锁已释放
+    assert!(host.locks.lock().unwrap().is_empty(), "save 后必须 unlock");
+}
+
+/// D148：主文件坏了 → `open_host` 从 `.bak` 恢复（并写回主）。
+#[test]
+fn corrupt_main_recovers_from_bak() {
+    let host = MemHost::new();
+    let mut core = NoteCore::open_host(host.clone(), REL).unwrap();
+    let nb = core.read_as(&AuthContext::local()).notebooks()[0].id.clone();
+    core.write_as(&AuthContext::local())
+        .create_document(&nb, "甲".into(), String::new(), None)
+        .unwrap();
+    // 再写一条 → 这次写前 .bak 会变成含「甲」的版本
+    core.write_as(&AuthContext::local())
+        .create_document(&nb, "乙".into(), String::new(), None)
+        .unwrap();
+    // 把主文件弄坏
+    host.files.lock().unwrap().insert(REL.to_string(), ("{not json".to_string(), 99));
+    let core2 = NoteCore::open_host(host.clone(), REL).unwrap();
+    let titles: Vec<String> = core2
+        .read_as(&AuthContext::local())
+        .documents_in_notebook(&nb)
+        .into_iter()
+        .map(|d| d.title)
+        .collect();
+    assert!(titles.contains(&"甲".to_string()), "要从 .bak 恢复出上一版：{titles:?}");
+    // 主文件已被写回有效 JSON
+    let main = host.files.lock().unwrap().get(REL).unwrap().0.clone();
+    assert!(serde_json::from_str::<serde_json::Value>(&main).is_ok(), "主应被回写：{main}");
+}
+
+/// D148：写锁被占时 save 失败（与本地 `WriteLock` 的 reject 同）；放锁后能写。
+#[test]
+fn save_fails_when_lock_held() {
+    let host = MemHost::new();
+    let mut core = NoteCore::open_host(host.clone(), REL).unwrap();
+    let nb = core.read_as(&AuthContext::local()).notebooks()[0].id.clone();
+    // 模拟另一个实例持锁
+    host.call("fs", "lock", &json!({ "path": REL })).unwrap();
+    let e = core
+        .write_as(&AuthContext::local())
+        .create_document(&nb, "丙".into(), String::new(), None)
+        .expect_err("锁被占时该拒");
+    assert!(format!("{e}").contains("lock") || format!("{e}").contains("另一个"), "{e}");
+    host.call("fs", "unlock", &json!({ "path": REL })).unwrap();
+    core.write_as(&AuthContext::local())
+        .create_document(&nb, "丙".into(), String::new(), None)
+        .expect("放锁后该能写");
 }
