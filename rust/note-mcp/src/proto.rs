@@ -15,6 +15,8 @@ pub const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
+/// 服务器自定义错误（JSON-RPC 2.0 的 -32000..-32099 段）：tool 不在当前行为边界（D140）。
+pub const TOOL_NOT_ALLOWED: i64 = -32001;
 
 /// 本服务实现（并测过）的协议版本。
 ///

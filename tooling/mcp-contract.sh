@@ -117,6 +117,9 @@ sys.stdout.buffer.write(r['result']['content'][0]['text'].encode('utf-8') + b'\n
 DB="$(winpath "$W")/note.json"
 export LANDCNOTE_DB="$DB"
 export LANDCNOTE_CLI="$CLI"
+# 行为边界（D140）：本契约按全量 7 tool + 票链路测，显式开 full。
+# 不设时默认是 write（6 个、不含 note_delete）—— 见 3b 的检查。
+export LANDCNOTE_MODE=full
 
 # 每跑一次 MCP，err 里会留一行 `[note-mcp] <tool> exit=N request_id=…`。
 # 从那里把 request_id 抓回来，CLI 的对照跑用同一个 —— 这样连拒绝回执里的
@@ -211,6 +214,13 @@ check "每个 tool 的 inputSchema 都是 object" "True" \
   "$(printf '%s' "$TOOLS" | jget "all(t['inputSchema']['type']=='object' for t in d['result']['tools'])")"
 check "每个 tool 都有 description" "True" \
   "$(printf '%s' "$TOOLS" | jget "all(bool(t.get('description')) for t in d['result']['tools'])")"
+
+echo
+echo "3b) 行为边界（D140）：不设 LANDCNOTE_MODE = write（6 个，不含 note_delete）"
+DEF_TOOLS="$(printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' | (unset LANDCNOTE_MODE; "$MCP") 2>/dev/null)"
+check "默认 6 个 tool" "6" "$(printf '%s' "$DEF_TOOLS" | jget "len(d['result']['tools'])")"
+check "默认不含 note_delete" "False" \
+  "$(printf '%s' "$DEF_TOOLS" | jget "'note_delete' in [t['name'] for t in d['result']['tools']]")"
 
 echo
 echo "4) 逐字节一致 · 成功路径（每个 tool 一次 cmp）"

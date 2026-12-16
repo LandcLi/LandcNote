@@ -18,16 +18,14 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::tools::Invoke;
+use crate::tools::{Invoke, Mode};
 
 pub struct Config {
     exe: PathBuf,
     db: String,
-    ticket: Option<String>,
-    pubkey: Option<String>,
-    /// 本次 server 以谁的名义操作（05 要素二的 `on_behalf_of` 入口）。
-    /// 是**宿主的配置**，不是模型的参数 —— 模型不该能声明自己的身份。
-    act_as: Option<String>,
+    /// agent 行为边界（D140）：readonly / write（默认）/ full。
+    /// **配置不是 tool 参数** —— 模型不该能给自己放宽档位。
+    pub mode: Mode,
 }
 
 impl Config {
@@ -35,13 +33,7 @@ impl Config {
     /// - `LANDCNOTE_CLI`：note-cli 可执行文件路径；默认取本程序同目录下的 `note-cli`
     ///   （构建产物天然满足，部署时把两个 exe 放一起即可）。
     /// - `LANDCNOTE_DB`：**必填**，理由见模块文档。
-    /// - `LANDCNOTE_TICKET` + `LANDCNOTE_PUBKEY`：要么都给，要么都不给。
-    ///   给一半就启动失败——「有票没公钥」在 CLI 侧是用法错误，在这里更该早死早说。
-    ///   撤销表路径 **不由 MCP 管**：CLI 自己从 `LANDC_REVOCATIONS` 读，环境变量会继承。
-    ///   MCP 连这个路径都不该知道。
-    /// - `LANDCNOTE_ACT_AS`：可选，本次 server 代表谁。只配 `LANDCNOTE_TICKET` 用。
-    ///   **刻意不做成 tool 参数**：身份是宿主的配置，模型不该能声明「我现在是谁」。
-    ///   真要做成参数，模型一次 `--as` 就能把审计改写成别人。
+    /// - (D140) 票相关配置（LANDCNOTE_TICKET/PUBKEY/ACT_AS）已清：个人工作台走本地全权身份。
     pub fn from_env() -> Result<Config, String> {
         let exe = match std::env::var("LANDCNOTE_CLI") {
             Ok(p) => PathBuf::from(p),
@@ -63,26 +55,14 @@ impl Config {
             return Err("LANDCNOTE_DB 是空的".into());
         }
 
-        let ticket = std::env::var("LANDCNOTE_TICKET").ok().filter(|s| !s.trim().is_empty());
-        let pubkey = std::env::var("LANDCNOTE_PUBKEY").ok().filter(|s| !s.trim().is_empty());
-        match (&ticket, &pubkey) {
-            (Some(_), None) => return Err("给了 LANDCNOTE_TICKET 却没给 LANDCNOTE_PUBKEY（数据平面只持公钥）".into()),
-            (None, Some(_)) => return Err("给了 LANDCNOTE_PUBKEY 却没给 LANDCNOTE_TICKET".into()),
-            _ => {}
-        }
+        // 行为边界（D140）：没设 = write（读+写、**不含删除**）。
+        // 不认的值启动失败 —— 拼错的档位不该静默降级成某个模式。
+        let mode = match std::env::var("LANDCNOTE_MODE") {
+            Ok(v) => Mode::parse(&v)?,
+            Err(_) => Mode::Write,
+        };
 
-        // 与 CLI 同一条规矩：`--as` 只能配票。这里早死，免得每条 tool 调用都返回
-        // 一个 usage 错误，模型会把它读成「工具坏了」而不是「配置写错了」。
-        let act_as = std::env::var("LANDCNOTE_ACT_AS").ok().filter(|s| !s.trim().is_empty());
-        if act_as.is_some() && ticket.is_none() {
-            return Err(
-                "给了 LANDCNOTE_ACT_AS 却没给 LANDCNOTE_TICKET：不带票是本地全权身份，\
-                 没有「代谁」这回事（身份来自票，不来自环境变量）"
-                    .into(),
-            );
-        }
-
-        Ok(Config { exe, db, ticket, pubkey, act_as })
+        Ok(Config { exe, db, mode })
     }
 
     /// 启动自检。**存在性检查放在启动时**而不是每次调用时：客户端在握手阶段就能看到
@@ -98,15 +78,7 @@ impl Config {
     }
 
     pub fn describe(&self) -> String {
-        format!(
-            "db={} ticket={} act_as={}",
-            self.db,
-            match self.ticket {
-                Some(_) => "有（内容不打印）",
-                None => "无（本地全权身份）",
-            },
-            self.act_as.as_deref().unwrap_or("（票声明的身份）"),
-        )
+        format!("db={} mode={}", self.db, self.mode.label())
     }
 }
 
@@ -139,12 +111,6 @@ pub fn run(cfg: &Config, inv: &Invoke) -> Result<Run, String> {
     let mut cmd = Command::new(&cfg.exe);
     // `--json` 恒定给：MCP 只要结构化那一份。`--db`/票也在前面，CLI 允许开关出现在任意位置。
     cmd.arg("--json").arg("--db").arg(&cfg.db).arg("--request-id").arg(&rid);
-    if let (Some(t), Some(p)) = (&cfg.ticket, &cfg.pubkey) {
-        cmd.arg("--ticket").arg(t).arg("--pubkey").arg(p);
-    }
-    if let Some(who) = &cfg.act_as {
-        cmd.arg("--as").arg(who);
-    }
     cmd.args(&inv.argv);
 
     cmd.stdin(if inv.stdin.is_some() { Stdio::piped() } else { Stdio::null() })

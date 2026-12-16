@@ -27,6 +27,74 @@ pub const NAMES: &[&str] = &[
     "note_delete",
 ];
 
+/// 一个 tool 的「行为档位」（D140）。**这是 agent 行为边界，不是授权**：
+/// 它回答的是「我自己的 agent 被允许做多大范围的事」，所以放在 MCP 这层
+/// （模型够得着的只有 tool）。插件的能力声明（manifest requires）是另一件事，
+/// 两者不共用权限表。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    /// 只读：search / tasks / note_read / lists
+    Read,
+    /// 写但不删：note_create / task_done
+    Write,
+    /// 不可逆的删除：note_delete
+    Dangerous,
+}
+
+/// tool 名 → 档位。不认识的名字回 None（`build` 那边会按 UnknownTool 报）。
+pub fn tier(name: &str) -> Option<Tier> {
+    match name {
+        "search" | "tasks" | "note_read" | "lists" => Some(Tier::Read),
+        "note_create" | "task_done" => Some(Tier::Write),
+        "note_delete" => Some(Tier::Dangerous),
+        _ => None,
+    }
+}
+
+/// agent 行为边界（D140，来自 `LANDCNOTE_MODE`）：
+/// - `readonly`：只暴露读类 tool，写/删在 `tools/list` 里不出现、硬调也拒
+/// - `write`（**默认**）：读 + 写；**不含删除**——模型最容易把「整理」顺手做成「删掉」
+/// - `full`：含 `note_delete`，必须显式开
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    ReadOnly,
+    Write,
+    Full,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Result<Mode, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "write" => Ok(Mode::Write),
+            "readonly" | "read-only" | "read_only" | "ro" => Ok(Mode::ReadOnly),
+            "full" | "all" => Ok(Mode::Full),
+            other => Err(format!(
+                "LANDCNOTE_MODE 不认：{other}（只认 readonly / write / full）"
+            )),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::ReadOnly => "readonly",
+            Mode::Write => "write",
+            Mode::Full => "full",
+        }
+    }
+
+    pub fn allows(self, t: Tier) -> bool {
+        match self {
+            Mode::ReadOnly => t == Tier::Read,
+            Mode::Write => matches!(t, Tier::Read | Tier::Write),
+            Mode::Full => true,
+        }
+    }
+
+    pub fn allows_name(self, name: &str) -> bool {
+        tier(name).map(|t| self.allows(t)).unwrap_or(false)
+    }
+}
+
 /// 一次调用要执行什么。`stdin` 非空时写进子进程标准输入（`--body @-` 用）。
 #[derive(Debug)]
 pub struct Invoke {
@@ -254,8 +322,8 @@ pub fn build(name: &str, args: &Value) -> Result<Invoke, BuildError> {
 
 /// `tools/list` 的返回。描述写给模型看：说清「什么时候该用」，
 /// 而不是复述参数名——参数名在 schema 里已经有了。
-pub fn schemas() -> Value {
-    json!({ "tools": [
+pub fn schemas(mode: Mode) -> Value {
+    let all = json!({ "tools": [
         {
             "name": "search",
             "description": "在当前笔记库里按关键词搜笔记与任务，返回命中列表（id、标题、片段）。只知道大概内容、不知道 id 时先用它。",
@@ -339,7 +407,17 @@ pub fn schemas() -> Value {
                 "required": ["id"]
             }
         }
-    ]})
+    ]});
+    // 行为边界（D140）：不在当前模式允许范围的 tool 直接从 tools/list 消失 ——
+    // 模型的 tool 清单就是它能看见的「边界」，而不是「列出来但调了被拒」。
+    let mut tools = all["tools"].as_array().cloned().unwrap_or_default();
+    tools.retain(|t| {
+        t.get("name")
+            .and_then(|n| n.as_str())
+            .map(|n| mode.allows_name(n))
+            .unwrap_or(false)
+    });
+    json!({ "tools": tools })
 }
 
 #[cfg(test)]
@@ -425,7 +503,7 @@ mod tests {
     #[test]
     fn every_listed_tool_builds() {
         // NAMES、schemas、build 三处必须同步；这条在少写一处时立刻红
-        let s = schemas();
+        let s = schemas(Mode::Full);
         let listed: Vec<String> = s["tools"]
             .as_array()
             .unwrap()
@@ -461,7 +539,7 @@ mod tests {
     /// schema 里没有、spec 里有 → 一个模型永远看不见的暗门。
     #[test]
     fn spec_matches_schemas() {
-        let s = schemas();
+        let s = schemas(Mode::Full);
         for t in s["tools"].as_array().unwrap() {
             let name = t["name"].as_str().unwrap();
             let mut declared: Vec<String> = t["inputSchema"]["properties"]
@@ -532,5 +610,54 @@ mod tests {
             build("note_delete", &json!({"id": "x", "ticket": "t"})),
             Err(BuildError::BadArg { .. })
         ));
+    }
+
+
+    /// D140：行为边界 —— 三个档位分别能看见几个 tool、note_delete 只在 full。
+    #[test]
+    fn mode_gates_tools_by_tier() {
+        let count = |m: Mode| schemas(m)["tools"].as_array().unwrap().len();
+        assert_eq!(count(Mode::ReadOnly), 4, "只读：search/tasks/note_read/lists");
+        assert_eq!(count(Mode::Write), 6, "读写：再多 note_create/task_done");
+        assert_eq!(count(Mode::Full), 7, "full 才含 note_delete");
+
+        let names = |m: Mode| -> Vec<String> {
+            schemas(m)["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let ro = names(Mode::ReadOnly);
+        assert!(!ro.contains(&"note_create".to_string()), "只读不该有写工具：{ro:?}");
+        assert!(!ro.contains(&"note_delete".to_string()));
+        let w = names(Mode::Write);
+        assert!(w.contains(&"note_create".to_string()) && w.contains(&"task_done".to_string()));
+        assert!(!w.contains(&"note_delete".to_string()), "默认 write 不含删除：{w:?}");
+        assert!(names(Mode::Full).contains(&"note_delete".to_string()));
+
+        // 硬调也一样拒（call_tool 在 build 前查这个）
+        assert!(!Mode::Write.allows_name("note_delete"));
+        assert!(Mode::Full.allows_name("note_delete"));
+        assert!(!Mode::ReadOnly.allows_name("note_create"));
+        assert!(Mode::ReadOnly.allows_name("note_read"));
+
+        // 不认识的名字：tier None → 不放行（真正的 UnknownTool 由 build 报）
+        assert_eq!(tier("nope"), None);
+        assert!(!Mode::Full.allows_name("nope"));
+    }
+
+    /// D140：LANDCNOTE_MODE 的解析；空串 = 默认 write；拼错要报错不静默。
+    #[test]
+    fn mode_parse_and_default() {
+        assert_eq!(Mode::parse("").unwrap(), Mode::Write);
+        assert_eq!(Mode::parse("readonly").unwrap(), Mode::ReadOnly);
+        assert_eq!(Mode::parse("READ-ONLY").unwrap(), Mode::ReadOnly);
+        assert_eq!(Mode::parse("ro").unwrap(), Mode::ReadOnly);
+        assert_eq!(Mode::parse("full").unwrap(), Mode::Full);
+        assert_eq!(Mode::parse(" write ").unwrap(), Mode::Write);
+        let bad_mode = Mode::parse("readwrite");
+        assert!(bad_mode.is_err(), "不认的值要报错：{bad_mode:?}");
     }
 }

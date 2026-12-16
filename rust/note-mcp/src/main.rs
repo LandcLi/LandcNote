@@ -35,7 +35,16 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    eprintln!("note-mcp 就绪（{} 个 tool，{}）", tools::NAMES.len(), cfg.describe());
+    let allowed = tools::NAMES
+        .iter()
+        .filter(|n| cfg.mode.allows_name(n))
+        .count();
+    eprintln!(
+        "note-mcp 就绪（{}/{} 个 tool，{}）",
+        allowed,
+        tools::NAMES.len(),
+        cfg.describe()
+    );
 
     let stdin = io::stdin();
     let mut out = io::stdout();
@@ -90,16 +99,12 @@ fn dispatch(cfg: &cli::Config, id: Value, method: &str, params: &Value) -> Strin
                         "name": "landc-note",
                         "version": env!("CARGO_PKG_VERSION"),
                     },
-                    // 这两句是刻意的：模型最容易犯的错是把「删除」当普通整理动作，
-                    // 以及在不知道清单结构时盲目翻整个库。
-                    "instructions": "LandcNote 笔记库（笔记 + 任务清单）。\
-删除不可撤销，删除前先 note_read 确认内容。\
-任务按清单组织，不确定在哪个清单时先调 lists。"
+                    "instructions": instructions(cfg.mode),
                 }),
             )
         }
         "ping" => proto::ok(id, json!({})),
-        "tools/list" => proto::ok(id, tools::schemas()),
+        "tools/list" => proto::ok(id, tools::schemas(cfg.mode)),
         "tools/call" => call_tool(cfg, id, params),
         other => proto::err(
             id,
@@ -118,6 +123,19 @@ fn call_tool(cfg: &cli::Config, id: Value, params: &Value) -> String {
         Some(v) if v.is_object() => v.clone(),
         Some(_) => return proto::err(id, proto::INVALID_PARAMS, "arguments 必须是对象"),
     };
+
+    // 行为边界（D140）：不在当前模式的 tool 一律拒，**即便客户端直接硬调**。
+    // 理由要说清「是模式限制、怎么放宽」，否则模型会以为是工具坏了去改参数。
+    if !cfg.mode.allows_name(name) {
+        return proto::err(
+            id,
+            proto::TOOL_NOT_ALLOWED,
+            &format!(
+                "工具 {name} 不在当前模式（{}）的允许范围；要放开需由宿主把 LANDCNOTE_MODE 调到更宽档位（readonly < write < full）",
+                cfg.mode.label()
+            ),
+        );
+    }
 
     let inv = match tools::build(name, &args) {
         Ok(i) => i,
@@ -167,4 +185,18 @@ fn call_tool(cfg: &cli::Config, id: Value, params: &Value) -> String {
             "isError": run.code != 0,
         }),
     )
+}
+
+/// 告诉模型「你现在能做什么」（D140）。这是逐字按模式说的 ——
+/// 模型先读这里，再读 tools/list，两份得一致。
+fn instructions(mode: tools::Mode) -> &'static str {
+    match mode {
+        tools::Mode::ReadOnly => "LandcNote 笔记库（只读模式）：只能搜索/查看，\
+不能新建、勾任务或删除。任务按清单组织，不确定在哪个清单时先调 lists。",
+        tools::Mode::Write => "LandcNote 笔记库（读写模式，不含删除）：\
+可以搜索/查看/新建笔记/勾任务，但不能删除。任务按清单组织，不确定在哪个清单时先调 lists。",
+        tools::Mode::Full => "LandcNote 笔记库（笔记 + 任务清单，完整模式）。\
+删除不可撤销，删除前先 note_read 确认内容。\
+任务按清单组织，不确定在哪个清单时先调 lists。",
+    }
 }
