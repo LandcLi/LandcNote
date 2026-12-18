@@ -21,6 +21,16 @@
   "abi": 3,
   "autoLoad": true,
   "presentation": "app",
+  "hostedUi": [
+    {
+      "id": "settings",
+      "kind": "settings",
+      "placement": "top-right",
+      "showIn": [
+        "app"
+      ]
+    }
+  ],
   "window": {
     "width": 1280,
     "height": 820
