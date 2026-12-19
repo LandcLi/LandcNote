@@ -179,6 +179,7 @@
     addingTaskList: false,
     renamingTaskList: false,
     confirmTaskListRm: false,
+    addingTask: false,       // 待办模式「新建」的内联输入条（D154）
     docs: [],
     tasks: [],
     current: null,          // 打开的文档（含 content）
@@ -238,22 +239,21 @@
     var tabs = el('div', 'tabs');
     var bNotes = el('button', S.mode === 'notes' ? 'on' : '', '笔记');
     var bTasks = el('button', S.mode === 'tasks' ? 'on' : '', '待办');
-    bNotes.onclick = function () { S.mode = 'notes'; S.editing = false; paint(); };
-    bTasks.onclick = function () { S.mode = 'tasks'; S.editing = false; paint(); };
+    // D154 修：切标签原来走 S.mode = + paint()，但标签高亮与「新建」按钮是 buildShell
+    // 建的一次性节点 —— 高亮不变、新建仍执行 createNote（待办里点新建反而多出一篇笔记）。
+    // 这里让切换更新高亮并重画；新建按钮按当前 S.mode 分派。
+    S._tabNotes = bNotes;
+    S._tabTasks = bTasks;
+    bNotes.onclick = function () { switchMode('notes'); };
+    bTasks.onclick = function () { switchMode('tasks'); };
     tabs.appendChild(bNotes);
     tabs.appendChild(bTasks);
     bar.appendChild(tabs);
     bar.appendChild(el('div', 'grow'));
 
-    if (S.mode === 'notes') {
-      var bNew = el('button', 'primary', '新建');
-      bNew.onclick = createNote;
-      bar.appendChild(bNew);
-    } else {
-      var bNewTask = el('button', 'primary', '新建');
-      bNewTask.onclick = createTask;
-      bar.appendChild(bNewTask);
-    }
+    var bNew = el('button', 'primary', '新建');
+    bNew.onclick = function () { if (S.mode === 'tasks') createTask(); else createNote(); };
+    bar.appendChild(bNew);
     listPane.appendChild(bar);
 
     var searchBar = el('div', 'bar');
@@ -273,6 +273,12 @@
     var tlb = el('div', 'bar');
     tlb.id = 'tasklistbar';
     listPane.appendChild(tlb);
+    // 新建任务的内联输入条（D154）：不用 window.prompt（同一份界面还要给
+    // Flutter webview 用，那边的 prompt 直接回 null，点了新建没反应）。
+    var tab = el('div', 'bar');
+    tab.id = 'taskaddbar';
+    tab.style.display = 'none';
+    listPane.appendChild(tab);
 
     var list = el('div', 'list');
     list.id = 'list';
@@ -296,7 +302,7 @@
     var head = el('div', 'edit-head');
     // 窄容器里需要一个「返回列表」；宽容器里它也无害。
     var back = el('button', '', '←');
-    back.onclick = function () { S.editing = false; S.current = null; paint(); };
+    back.onclick = function () { flushSave(); S.editing = false; S.current = null; paint(); };
     head.appendChild(back);
 
     var title = document.createElement('input');
@@ -359,7 +365,41 @@
     paintTree();
     paintList();
     paintTaskListBar();
+    paintTaskAddBar();
     paintEditor();
+  }
+
+  /// 切到笔记 / 待办（D154）：更新标签高亮 + 重画列表区。
+  /// 不整页 render()：宽容器里右侧编辑区还开着当前笔记，重建会把未保存的 DOM 冲掉。
+  function switchMode(mode) {
+    if (S.mode === mode) return;
+    S.mode = mode;
+    S.editing = false;
+    S.addingTask = false;
+    S.addingTaskList = false;
+    S.renamingTaskList = false;
+    S.confirmTaskListRm = false;
+    if (S._tabNotes) S._tabNotes.className = mode === 'notes' ? 'on' : '';
+    if (S._tabTasks) S._tabTasks.className = mode === 'tasks' ? 'on' : '';
+    paint();
+  }
+
+  /// 待办的新建输入条：tasks 模式且点过「新建」才显示。
+  function paintTaskAddBar() {
+    var bar = root.querySelector('#taskaddbar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    if (S.mode !== 'tasks' || !S.addingTask) { bar.style.display = 'none'; return; }
+    bar.style.display = '';
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.placeholder = '任务标题（回车）';
+    inp.onkeydown = function (e) {
+      if (e.key === 'Enter') submitTask(inp.value);
+      if (e.key === 'Escape') { S.addingTask = false; paint(); }
+    };
+    bar.appendChild(inp);
+    setTimeout(function () { inp.focus(); }, 0);
   }
 
   function paintTree() {
@@ -544,6 +584,22 @@
     var wrap = el('div', 'tree-add');
     var nbSel = S.scope.notebookId;
     var fSel = S.scope.folderId;
+
+    // 新建中输入框（D154 修）：原来只有 S.adding = ... 和 submitAdd，没有这一支 ——
+    // 点「+ 笔记本 / + 文件夹」不会出现输入框，按钮等于没反应。与重命名同一套内联输入。
+    if (S.adding) {
+      var addInp = document.createElement('input');
+      addInp.type = 'text';
+      addInp.placeholder = (S.adding === 'notebook' ? '笔记本' : '文件夹') + '名字（回车）';
+      addInp.onkeydown = function (e) {
+        if (e.key === 'Enter') submitAdd(addInp.value);
+        if (e.key === 'Escape') { S.adding = null; S.treeError = ''; paintTree(); }
+      };
+      wrap.appendChild(addInp);
+      tree.appendChild(wrap);
+      setTimeout(function () { addInp.focus(); }, 0);
+      return;
+    }
 
     if (S.renaming) {
       var inp = document.createElement('input');
@@ -845,7 +901,9 @@
 
   function runSearch() {
     if (!S.query.trim()) {
-      return call('note.list').then(function (d) { S.docs = (d && d.items) || []; paintList(); });
+      // D154 修：清空搜索恢复「当前范围的列表」（loadList 用 listParams/收藏/最近），
+      // 原来固定 note.list 全部 —— 在看某文件夹时清掉搜索会突然变成全部笔记。
+      return loadList().then(function () { paintList(); });
     }
     return call('note.search', { query: S.query }).then(function (d) {
       // 搜索结果是 hits（id/title），复用列表结构
@@ -855,7 +913,8 @@
   }
 
   function openDoc(id) {
-    return call('note.get', { id: id }).then(function (doc) {
+    // D154：切换前把上一条还没落盘的编辑（autoSave 防抖窗口内）先写出去。
+    return flushSave().then(function () { return call('note.get', { id: id }); }).then(function (doc) {
       S.current = doc;
       S.editing = true;
       S.confirmingDelete = false;
@@ -870,20 +929,28 @@
   }
 
   function createTask() {
-    var t = window.prompt ? window.prompt('任务标题') : null;
-    if (t == null || !String(t).trim()) return;
-    var params = { title: String(t).trim() };
+    // D154：不用 window.prompt —— 内联输入条（同树的 + 笔记本 / + 文件夹）。
+    S.addingTask = true;
+    paint();
+  }
+
+  function submitTask(title) {
+    title = String(title == null ? '' : title).trim();
+    S.addingTask = false;
+    if (!title) { paint(); return; }
+    var params = { title: title };
     // 选了清单就加到那个清单（D138）；没选走默认（旧行为）
     if (S.taskListId) params.listId = S.taskListId;
     call('note.task.add', params)
       .then(function () { return S.taskListId ? call('note.tasks', { listId: S.taskListId }) : call('note.tasks'); })
-      .then(function (d) { S.tasks = (d && d.items) || []; paintList(); })
-      .catch(fail);
+      .then(function (d) { S.tasks = (d && d.items) || []; paint(); })
+      .catch(function (e) { S.addingTask = false; fail('新建任务失败：' + (e && e.message ? e.message : e)); });
   }
 
   function toggleTask(it, done) {
     call('note.task.toggle', { id: it.id, done: done })
-      .then(function () { return call('note.tasks'); })
+      // D154 修：原来固定拉全部任务 —— 选中某清单时一勾选，列表突然变成所有清单的。
+      .then(function () { return S.taskListId ? call('note.tasks', { listId: S.taskListId }) : call('note.tasks'); })
       .then(function (d) { S.tasks = (d && d.items) || []; paintList(); })
       .catch(fail);
   }
@@ -899,30 +966,48 @@
   }
 
   function save() {
-    if (!S.current) return;
-    var title = (root.querySelector('#title') || {}).value;
+    var doc = S.current;
+    if (!doc) return;
+    S.saveTimer = null;
+    var titleEl = root.querySelector('#title');
     var body = root.querySelector('#body');
-    var content = body ? body.innerHTML : '';
-    var patch = { id: S.current.id };
-    if (title != null && title !== S.current.title) patch.title = title;
-    if (content !== S.current.content) patch.content = content;
-    if (!patch.title && patch.content === undefined) return;
+    // D154：编辑器当前显示的不是这条（已切走 / 已重画）就不读 DOM，
+    // 否则会把新选中文档的 DOM 当成旧文档的内容写出去。
+    if (!body || body.dataset.docId !== doc.id) return;
+    var title = titleEl ? titleEl.value : null;
+    var content = body.innerHTML;
+    var patch = { id: doc.id };
+    if (title != null && title !== doc.title) patch.title = title;
+    if (content !== doc.content) patch.content = content;
+    if (patch.title === undefined && patch.content === undefined) return;
 
     return call('note.edit', patch).then(function (r) {
-      S.current.title = r.title != null ? r.title : S.current.title;
-      S.current.content = patch.content !== undefined ? patch.content : S.current.content;
-      S.current.updatedAt = r.updatedAt;
+      doc.title = r.title != null ? r.title : doc.title;
+      if (patch.content !== undefined) doc.content = patch.content;
+      doc.updatedAt = r.updatedAt;
+      if (S.current !== doc) return; // 已切到别的笔记：只更新它自己的状态
       // 列表标题跟着变，不必整表重拉
-      var row = S.docs.filter(function (d) { return d.id === S.current.id; })[0];
-      if (row && patch.title) { row.title = patch.title; paintList(); }
+      var row = S.docs.filter(function (d) { return d.id === doc.id; })[0];
+      if (row && patch.title != null) { row.title = patch.title; paintList(); }
     }).catch(function (e) {
       // 保存失败必须说出来：静默失败等于让用户以为写进去了。
       fail('保存失败：' + e.message);
     });
   }
 
+  /// 把还没到点的自动保存立刻写出去（D154：切笔记 / 点返回前调用）。
+  /// 原来防抖 550ms 内切走，save() 看到的已是新文档或 null，上一条的修改就丢了。
+  function flushSave() {
+    if (!S.saveTimer) return Promise.resolve();
+    clearTimeout(S.saveTimer);
+    S.saveTimer = null;
+    return Promise.resolve(save());
+  }
+
   function doDelete() {
     if (!S.current) return;
+    // 待保存的编辑不能再写回已删除的文档（note.edit 会 NOT_FOUND → 整页报错）。
+    if (S.saveTimer) { clearTimeout(S.saveTimer); S.saveTimer = null; }
     var id = S.current.id;
     return call('note.rm', { id: id }).then(function () {
       S.current = null; S.editing = false; S.confirmingDelete = false;
