@@ -98,6 +98,11 @@
   .app.editing .pane-edit { display: flex; }
   .app.editing .pane-list { display: none; }
   .edit-head { display: flex; gap: 6px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  /* D156：编辑头在窄列里（宿主嵌入 1024 宽窗口时编辑区仅约 330px）——
+     全局 input[type=text]{width:100%} 会把标题框撑满，把「移动 / 删除」压成竖排两字。
+     标题可收缩、按钮不折行，保持与独立应用同一形状。 */
+  .edit-head input[type="text"] { flex: 1 1 60px; min-width: 60px; width: auto; }
+  .edit-head button { flex: 0 0 auto; white-space: nowrap; }
   .edit-body { flex: 1; min-height: 0; padding: 10px 12px; overflow: auto; outline: none; }
   /* 空态提示由 JS 给（未选中 / 选中但空白 是两件事）
      —— 写死在 CSS 里会让「没选文档」也显示「空白笔记，直接写」。 */
@@ -113,7 +118,10 @@
      宽度和独立窗口一样够，按宽度判会把面板也切成三栏、每栏 100px 高。
      实测过：1280×280 在 min-width 判据下会渲染成 190/260/830 的三栏。 */
   @media (min-height: 420px) and (min-width: 760px) {
-    .app { grid-template-columns: 190px 260px 1fr; }
+    /* D156：第三列用 minmax(0, 1fr) —— 1fr 的自动最小宽度是 min-content，
+       宿主嵌入 784 宽时编辑头会把列撑到 370+，整格超出 iframe 被裁掉「删除」按钮。 */
+    .app { grid-template-columns: 190px 260px minmax(0, 1fr); }
+    .pane-edit { min-width: 0; }
     .tree { display: block; }
     .app.editing .pane-list { display: flex; }
     .pane-edit { display: flex; border-left: 1px solid var(--line); }
