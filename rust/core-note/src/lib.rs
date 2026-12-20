@@ -12,6 +12,7 @@
 //! ```
 
 pub mod error;
+pub mod links;
 pub mod merge;
 pub mod model;
 pub mod persist;
@@ -22,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use error::{CoreError, CoreResult};
+pub use links::{BacklinkInfo, LinkInfo, ParsedLink};
 pub use merge::{Conflict, ConflictKind, MergeReport, Side};
 pub use model::*;
 pub use store::{auto_title, now_ms, NoteStore};
@@ -639,6 +641,19 @@ impl NoteCore {
     /// 统计（同搜索，走 `ReadView::stats`）。
     pub(crate) fn stats(&self) -> CoreStats {
         self.store.stats(&self.path.display().to_string())
+    }
+
+    // ---------- 双链（D157） ----------
+    /// 出链解析；文档不存在 → None。
+    pub(crate) fn links_of(&self, id: &str) -> Option<Vec<LinkInfo>> {
+        let doc = self.store.document(id)?;
+        Some(links::links_of_doc(&doc, &self.store.documents))
+    }
+
+    /// 反向链接；文档不存在 → None。
+    pub(crate) fn backlinks_of(&self, id: &str) -> Option<Vec<BacklinkInfo>> {
+        let doc = self.store.document(id)?;
+        Some(links::backlinks_of_doc(&doc, &self.store.documents))
     }
 }
 

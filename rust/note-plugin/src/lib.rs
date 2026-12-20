@@ -322,6 +322,11 @@ mod tests {
             ("fs", "read") => std::fs::read_to_string(path_of(&pv))
                 .map(|t| serde_json::json!({ "text": t, "size": t.len() }))
                 .map_err(|e| e.to_string()),
+            // D148：core 的 host 模式写前要拿锁（fs.lock）/ 写完释放（fs.unlock）。
+            // fake_host_call 原来没有这两条，D148 之后这组 ABI 测试全挂在
+            // 「fake_host_call 未实现：("fs", "lock")」——补上同形应答。
+            ("fs", "lock") => Ok(serde_json::json!({ "locked": true })),
+            ("fs", "unlock") => Ok(serde_json::json!({ "unlocked": true })),
             ("fs", "write") => {
                 let path = path_of(&pv);
                 let text = pv.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();

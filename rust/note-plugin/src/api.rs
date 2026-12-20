@@ -96,6 +96,8 @@ impl NoteApi {
         "note.rm",
         "note.tasks",
         "note.search",
+        "note.links",
+        "note.backlinks",
         "note.task.add",
         "note.task.toggle",
         "note.notebooks",
@@ -243,6 +245,31 @@ impl NoteApi {
                     .map(|h| serde_json::json!({ "id": h.id, "title": h.title }))
                     .collect();
                 Ok(serde_json::json!({ "hits": hits }))
+            }
+            // 双链（D157）：出链解析（目标/别名/状态/唯一目标 id）。
+            // 规则（解析语法、同名不猜、id: 精确匹配）全在 core-note::links，不在插件层重写。
+            "note.links" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s,
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.links 需要 id")),
+                };
+                let view = core.read_as(&ctx);
+                match view.links(id) {
+                    Some(items) => Ok(serde_json::json!({ "items": items })),
+                    None => Err(ApiError::new("NOT_FOUND", format!("没有这条笔记：{id}"))),
+                }
+            }
+            // 反向链接（D157）：其它笔记中链接到这条的（排除自引用），按最近更新排。
+            "note.backlinks" => {
+                let id = match params.get("id").and_then(|v| v.as_str()) {
+                    Some(s) if !s.is_empty() => s,
+                    _ => return Err(ApiError::new("BAD_PARAMS", "note.backlinks 需要 id")),
+                };
+                let view = core.read_as(&ctx);
+                match view.backlinks(id) {
+                    Some(items) => Ok(serde_json::json!({ "items": items })),
+                    None => Err(ApiError::new("NOT_FOUND", format!("没有这条笔记：{id}"))),
+                }
             }
             // 写任务：同样的 `WriteView::create_task`，归属规则与 CLI 一致。
             // 新增待办（D138）：listId 可选 —— 不给用第一个清单（旧行为）。
@@ -830,7 +857,7 @@ mod tests {
         );
         assert_eq!(
             declared.len(),
-            29,
+            31,
             "数量变了就顺手改这条，别让它悄悄涨。\
              6 → 12 是 D124（界面回到 webui 后要能读正文/改/删/拿树/勾任务）；\
              12 → 13 是 D125（加 note.config，让设置真正生效）；\
@@ -843,7 +870,61 @@ mod tests {
              24 → 28 是 D138（加 tasklists / tasklist.add / .rename / .rm：\
              任务清单只有默认一本、所有待办挤在一起；note.move 加 notebookId）；\
              28 → 29 是 D139（加 note.notebook.options：设置页动态选项 optionsFrom 的数据源）；\
+             29 → 31 是 D157（加 note.links / note.backlinks：双链出链与反向链接）；\
              下次再涨也请写清是哪一轮、为什么。"
         );
+    }
+
+    /// D157：双链经模块 API 走通 —— 出链解析（标题 / id: / 悬空）+ 反链 + 错误码。
+    #[test]
+    fn links_and_backlinks_through_api() {
+        let dir = tmp("links");
+        let api = NoteApi::new(&dir);
+        let target = api
+            .call("note.add", &serde_json::json!({ "title": "目标笔记", "body": "正文" }))
+            .expect("add target");
+        let target_id = target["id"].as_str().unwrap().to_string();
+        let src = api
+            .call(
+                "note.add",
+                &serde_json::json!({
+                    "title": "引用来源",
+                    "body": format!("先看 [[目标笔记]]，再看 [[不存在]]，还有 [[id:{target_id}]]。")
+                }),
+            )
+            .expect("add src");
+        let src_id = src["id"].as_str().unwrap().to_string();
+
+        let links = api
+            .call("note.links", &serde_json::json!({ "id": src_id }))
+            .expect("links");
+        let items = links["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3, "三条去重出链：{links}");
+        assert_eq!(items[0]["target"], "目标笔记");
+        assert_eq!(items[0]["status"], "ok");
+        assert_eq!(items[0]["docId"], target_id);
+        assert_eq!(items[1]["target"], "不存在");
+        assert_eq!(items[1]["status"], "missing");
+        assert!(items[1]["docId"].is_null());
+        assert_eq!(items[2]["target"], format!("id:{target_id}"));
+        assert_eq!(items[2]["status"], "ok");
+        assert_eq!(items[2]["docId"], target_id);
+
+        let backs = api
+            .call("note.backlinks", &serde_json::json!({ "id": target_id }))
+            .expect("backlinks");
+        let items = backs["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "一条反链：{backs}");
+        assert_eq!(items[0]["id"], src_id);
+        assert_eq!(items[0]["title"], "引用来源");
+        assert!(items[0]["snippet"].as_str().unwrap().contains("[[目标笔记]]"));
+        assert!(items[0]["updatedAt"].as_i64().unwrap() > 0);
+
+        let bad = api.call("note.links", &serde_json::json!({})).unwrap_err();
+        assert_eq!(bad.code, "BAD_PARAMS");
+        let missing = api
+            .call("note.backlinks", &serde_json::json!({ "id": "doc_nope" }))
+            .unwrap_err();
+        assert_eq!(missing.code, "NOT_FOUND");
     }
 }

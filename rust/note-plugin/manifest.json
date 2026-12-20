@@ -175,6 +175,18 @@
       "returns": "{ hits: [{ id, title }] }"
     },
     {
+      "name": "note.links",
+      "description": "笔记正文里的双链（[[标题]] / [[标题|别名]] / [[id:文档id]]）及解析状态",
+      "params": "{ id }",
+      "returns": "{ items: [{ target, alias, status: 'ok'|'missing'|'ambiguous', docId? }] }"
+    },
+    {
+      "name": "note.backlinks",
+      "description": "反向链接：其它笔记中链接到这条的（排除自引用，按最近更新排）",
+      "params": "{ id }",
+      "returns": "{ items: [{ id, title, snippet, updatedAt }] }"
+    },
+    {
       "name": "note.notebook.add",
       "description": "新建笔记本",
       "params": "{ name, color? }",

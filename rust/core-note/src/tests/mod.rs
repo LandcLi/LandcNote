@@ -9,6 +9,7 @@
 
 mod concurrency;
 mod edge;
+mod links;
 mod merge;
 mod store;
 mod v1_upgrade;

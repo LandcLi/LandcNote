@@ -13,7 +13,7 @@
 //! 没有 `allows()` / `read_bounds()` / 撤销表 —— 也就没有「每命令重建」的要求。
 //! 读写视图的签名保留（`read_as(&ctx)` / `write_as(&ctx)`），只是 `ctx` 不再带能力。
 
-use crate::{CoreResult, CoreStats, Document, Folder, NoteCore, Notebook, SearchHit, Task, TaskList};
+use crate::{BacklinkInfo, CoreResult, CoreStats, Document, Folder, LinkInfo, NoteCore, Notebook, SearchHit, Task, TaskList};
 use crate::TaskPriority;
 
 /// 不带身份写进去的数据归谁（D054）。值与共享层一致（`u-1`）；D140 票清后本应用自持。
@@ -161,6 +161,16 @@ impl ReadView<'_> {
     /// 约束就等于空话（agent 能算出边界外还有多少条）。见 05 规则 1 的补充。
     pub fn stats(&self) -> CoreStats {
         self.core.stats()
+    }
+
+    /// 双链（D157）：这条笔记正文里的 `[[...]]` 出链及解析状态；文档不存在 → None。
+    pub fn links(&self, id: &str) -> Option<Vec<LinkInfo>> {
+        self.core.links_of(id)
+    }
+
+    /// 双链（D157）：其它笔记里链接到这条的反向链接；文档不存在 → None。
+    pub fn backlinks(&self, id: &str) -> Option<Vec<BacklinkInfo>> {
+        self.core.backlinks_of(id)
     }
 }
 
