@@ -10,6 +10,13 @@ description = "把 LandcNote 的领域逻辑做成 XiAnHost 插件（spike：先
 # 这样「插件侧」的断言不依赖宿主，也不会因为宿主没更新就红。
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# D160：默认以 #[export_name = "plugin_*"] 薄壳导出 C 符号给宿主 dlopen。
+# gen-embed.sh 静态链进应用时传 default-features = false 关掉它 ——
+# 否则「主插件 + 依赖插件」两个 crate 的同名导出符号会在链接期冲突。
+default = ["landc-c-export"]
+landc-c-export = []
+
 [dependencies]
 core-note.workspace = true
 serde_json = "1"

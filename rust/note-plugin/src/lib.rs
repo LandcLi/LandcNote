@@ -144,7 +144,6 @@ fn err(code: &str, message: impl AsRef<str>) -> String {
         .unwrap_or_else(|_| "{}".to_string())
 }
 
-#[no_mangle]
 pub extern "C" fn plugin_init_v3(
     ctx: *mut c_void,
     host_call: HostCallFn,
@@ -210,7 +209,6 @@ fn dispatch(method: &str, params: &str) -> String {
     }
 }
 
-#[no_mangle]
 pub extern "C" fn plugin_invoke(
     method: *const c_char,
     params: *const c_char,
@@ -231,13 +229,16 @@ pub extern "C" fn plugin_invoke(
     unsafe { write_out(out, out_len, &reply) }
 }
 
-#[no_mangle]
 pub extern "C" fn plugin_dispose() -> c_int {
     if let Ok(mut g) = CTX.lock() {
         *g = None;
     }
     0
 }
+
+// D160：dlopen 符号由 kit-plugin 的薄壳宏导出（默认开 `landc-c-export`）；
+// 静态链进应用时 gen-embed 关闭它，避免多插件同名导出符号冲突。
+kit_plugin::export_c_abi!();
 
 #[cfg(test)]
 mod tests {
