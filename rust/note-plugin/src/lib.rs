@@ -24,6 +24,7 @@
 
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_void};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 /// 模块导出面：给宿主以外的 Rust 程序 `use` 的 API（第三种产物的后半）。
@@ -134,6 +135,123 @@ impl core_note::HostIo for PluginHost {
 
 static CTX: Mutex<Option<PluginCtx>> = Mutex::new(None);
 
+// ---------- MCP：把 note 工具交给 landc.mcp-manager（D165） ----------
+
+/// Manager 的插件 id 与 note 端点 id。
+///
+/// 端点 = 客户端那边的一条 server 条目（隔离单元）；`/mcp/note` 只列 note 的工具。
+/// `plugin.call` 的目标必须在 manifest 的 `permissions.plugin` 里声明
+/// （`landc.mcp-manager`），否则宿主在闸门就拒掉。
+const MCP_MANAGER_ID: &str = "landc.mcp-manager";
+const MCP_ENDPOINT_ID: &str = "note";
+const MCP_ENDPOINT_TITLE: &str = "LandcNote";
+
+/// 本进程是否已成功向 manager 注册（成功后的快路径）。
+///
+/// 失败**不冒泡**：note 不靠 manager 才能用。manager 没安装/没加载/未授权时
+/// 注册只是「还没做」，下一次 `plugin_invoke` 会再试一次；每次 `plugin_init_v3`
+/// （重载）都会先清零。
+static MCP_REGISTERED: AtomicBool = AtomicBool::new(false);
+
+/// 从编译期嵌入的 `manifest.json` 的 `exports` 生成 MCP 工具定义。
+///
+/// 工具表**不另写一份**：exports 就是插件对外声明的方法表，抄一份迟早漂移。
+/// `inputSchema` 统一 `{"type":"object"}`（exports 的 `params` 是人读的自由文本，
+/// 不是 JSON Schema）；参数形状放进 description，客户端（LLM）看得见。
+fn mcp_tool_defs() -> Result<Vec<serde_json::Value>, String> {
+    let raw = include_str!("../manifest.json");
+    let m: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("内嵌 manifest 不是合法 JSON：{e}"))?;
+    let exports = m
+        .get("exports")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "内嵌 manifest 缺 exports".to_string())?;
+    let mut out = Vec::with_capacity(exports.len());
+    for e in exports {
+        let name = e
+            .get("name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "manifest.exports[*] 缺 name".to_string())?;
+        let desc = e.get("description").and_then(|v| v.as_str()).unwrap_or("");
+        let params = e.get("params").and_then(|v| v.as_str()).unwrap_or("");
+        let description = if params.is_empty() || params == "无" {
+            desc.to_string()
+        } else {
+            format!("{desc}（参数：{params}）")
+        };
+        out.push(serde_json::json!({
+            "name": name,
+            "description": description,
+            "inputSchema": { "type": "object" },
+        }));
+    }
+    Ok(out)
+}
+
+/// 经宿主的 `plugin.call` 向 `landc.mcp-manager` 注册端点与全部 note 工具。
+///
+/// `mcp.endpoint.create` 已存在时回 `created:false` 不算错；`mcp.tool.add` 同名是
+/// 替换 —— 所以重试/重载都是幂等的（registry 就是这么设计的）。
+fn register_mcp_tools(ph: &PluginHost) -> Result<usize, String> {
+    let call = |method: &str, params: serde_json::Value| {
+        <PluginHost as core_note::HostIo>::call(
+            ph,
+            "plugin",
+            "call",
+            &serde_json::json!({
+                "id": MCP_MANAGER_ID,
+                "method": method,
+                "params": params,
+            }),
+        )
+    };
+    call(
+        "mcp.endpoint.create",
+        serde_json::json!({ "id": MCP_ENDPOINT_ID, "title": MCP_ENDPOINT_TITLE }),
+    )?;
+    let tools = mcp_tool_defs()?;
+    for t in &tools {
+        let name = t["name"].as_str().unwrap_or("");
+        call(
+            "mcp.tool.add",
+            serde_json::json!({
+                "endpoint": MCP_ENDPOINT_ID,
+                "name": name,
+                "description": t["description"],
+                "inputSchema": t["inputSchema"],
+                "target": "landc.note",
+                "method": name,
+            }),
+        )?;
+    }
+    Ok(tools.len())
+}
+
+/// 注册未完成时才真正尝试；成功后走原子快路径。失败只写一行日志（不抛出）。
+fn maybe_register_mcp(ph: &PluginHost) {
+    static LOCK: Mutex<()> = Mutex::new(());
+    if MCP_REGISTERED.load(Ordering::SeqCst) {
+        return;
+    }
+    let _g = match LOCK.lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    if MCP_REGISTERED.load(Ordering::SeqCst) {
+        return;
+    }
+    match register_mcp_tools(ph) {
+        Ok(n) => {
+            MCP_REGISTERED.store(true, Ordering::SeqCst);
+            eprintln!("[note] 已向 {MCP_MANAGER_ID} 注册 MCP 端点 {MCP_ENDPOINT_ID}（{n} 个工具）");
+        }
+        Err(e) => {
+            // 不冒泡：manager 未安装/未加载/未授权时 note 仍要能用；下次调用或重载再试。
+            eprintln!("[note] MCP 工具注册未完成（{e}）；note 自身不受影响，后续会重试");
+        }
+    }
+}
+
 /// 用契约里的信封构造成功/失败 JSON —— 形状由 `kit-plugin` 定义，插件不再手拼。
 fn ok(data: serde_json::Value) -> String {
     serde_json::to_string(&InvokeEnvelope::ok(data)).unwrap_or_else(|_| "{}".to_string())
@@ -175,6 +293,13 @@ pub extern "C" fn plugin_init_v3(
             bridge: (ctx as usize, host_call),
         });
     }
+    // D165：加载即向 MCP 管理器注册（真宿主才调；stub / standalone 的 host_call 调不通）。
+    // 注册失败不改变 init 结果：note 不依赖 manager 才能用。
+    MCP_REGISTERED.store(false, Ordering::SeqCst);
+    let ph = PluginHost { ctx: ctx as usize, call: host_call };
+    if ph.probe() {
+        maybe_register_mcp(&ph);
+    }
     0
 }
 
@@ -199,6 +324,9 @@ fn dispatch(method: &str, params: &str) -> String {
     let api = NoteApi::with_config(&dir, config);
     let ph = PluginHost { ctx: bridge.0, call: bridge.1 };
     let api = if ph.probe() {
+        // 上次注册失败（manager 晚于 note 加载/晚授权）时在这里补一次；
+        // 已成功时只是一条原子读。
+        maybe_register_mcp(&ph);
         api.with_host(std::sync::Arc::new(ph))
     } else {
         api
@@ -274,6 +402,17 @@ mod tests {
     /// 测试用 mini 宿主的数据目录（fake_host_call 从它取路径）。
     static HOST_DIR: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
+    /// 记录 fake 宿主收到的 `plugin.call`（manager 注册请求，含 id/method/params）。
+    static MCP_CALLS: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
+    /// 模拟「manager 尚不可用」（未加载/未授权）：plugin.call 返回错误。
+    static MCP_FAIL: AtomicBool = AtomicBool::new(false);
+
+    fn manifest_export_count() -> usize {
+        let m: serde_json::Value =
+            serde_json::from_str(include_str!("../manifest.json")).expect("manifest");
+        m["exports"].as_array().expect("exports").len()
+    }
+
     /// 以宿主的方式初始化：`data_dir` 一定是个存在的目录。
     fn init(dir: &std::path::Path) {
         *HOST_DIR.lock().unwrap() = Some(dir.to_path_buf());
@@ -328,6 +467,19 @@ mod tests {
             // 「fake_host_call 未实现：("fs", "lock")」——补上同形应答。
             ("fs", "lock") => Ok(serde_json::json!({ "locked": true })),
             ("fs", "unlock") => Ok(serde_json::json!({ "unlocked": true })),
+            ("plugin", "call") => {
+                if MCP_FAIL.load(Ordering::SeqCst) {
+                    Err("TARGET_NOT_LOADED: 目标插件 landc.mcp-manager 未加载".to_string())
+                } else {
+                    let method = pv.get("method").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    MCP_CALLS.lock().unwrap().push(serde_json::json!({
+                        "id": pv.get("id").cloned().unwrap_or(serde_json::Value::Null),
+                        "method": method,
+                        "params": pv.get("params").cloned().unwrap_or(serde_json::Value::Null),
+                    }));
+                    Ok(serde_json::json!({ "registered": true }))
+                }
+            }
             ("fs", "write") => {
                 let path = path_of(&pv);
                 let text = pv.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -504,6 +656,81 @@ mod tests {
         let r = invoke("note.add", r#"{"body":"只有正文"}"#);
         assert_eq!(r["ok"], false);
         assert_eq!(r["error"]["code"], "BAD_PARAMS");
+        plugin_dispose();
+    }
+
+    /// D165：加载即向 `landc.mcp-manager` 注册端点 `note` 与**全部** manifest 工具。
+    ///
+    /// 判据：调用序列 = 1 次 `mcp.endpoint.create` + 每个 export 恰好 1 次
+    /// `mcp.tool.add`（同序、target=landc.note、method==工具名、带 description/schema）。
+    /// 只验「调用数 > 0」的话，漏注册一半工具也能过。
+    #[test]
+    fn init_registers_all_manifest_tools_to_mcp_manager() {
+        let _guard = serial();
+        let dir = tmp("mcp_register");
+        MCP_FAIL.store(false, Ordering::SeqCst);
+        MCP_CALLS.lock().unwrap().clear();
+        init(&dir);
+
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../manifest.json")).expect("manifest");
+        let exports: Vec<String> = manifest["exports"]
+            .as_array()
+            .expect("exports")
+            .iter()
+            .map(|e| e["name"].as_str().unwrap_or("").to_string())
+            .collect();
+
+        let calls = MCP_CALLS.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1 + exports.len(), "create + 每个 export 一个 tool.add：{}", calls.len());
+        assert_eq!(calls[0]["id"], "landc.mcp-manager");
+        assert_eq!(calls[0]["method"], "mcp.endpoint.create");
+        assert_eq!(calls[0]["params"]["id"], "note");
+
+        let mut registered = Vec::new();
+        for c in &calls[1..] {
+            assert_eq!(c["id"], "landc.mcp-manager");
+            assert_eq!(c["method"], "mcp.tool.add", "顺序错/少了 create？{c}");
+            let p = &c["params"];
+            assert_eq!(p["endpoint"], "note");
+            assert_eq!(p["target"], "landc.note", "转发目标必须是 note 自己");
+            let name = p["name"].as_str().unwrap_or("");
+            assert_eq!(p["method"], name, "method 必须与工具名一致：{c}");
+            assert!(!p["description"].as_str().unwrap_or("").is_empty(), "工具要有描述：{c}");
+            assert_eq!(p["inputSchema"]["type"], "object");
+            registered.push(name.to_string());
+        }
+        assert_eq!(registered, exports, "注册的工具必须与 manifest exports 一一对应且同序");
+        plugin_dispose();
+    }
+
+    /// D165：manager 尚不可用（未加载/未授权）时，注册失败**不得**拖垮 note；
+    /// manager 后来可用时，下一次 `plugin_invoke` 补注册，成功之后不再重复发。
+    #[test]
+    fn registration_failure_does_not_break_note_and_retries_later() {
+        let _guard = serial();
+        let dir = tmp("mcp_retry");
+        MCP_FAIL.store(true, Ordering::SeqCst);
+        MCP_CALLS.lock().unwrap().clear();
+        init(&dir); // init 必须仍然成功（rc=0），只是没注册上
+
+        // note 自身照常工作：写一条、读数量
+        let w = invoke("note.add", r#"{"title":"没 manager 也能写"}"#);
+        assert_eq!(w["ok"], true, "manager 不可用不应影响 note：{w}");
+        let c = invoke("note.count", "null");
+        assert_eq!(c["data"]["documents"], 1);
+        assert_eq!(MCP_CALLS.lock().unwrap().len(), 0, "失败的注册不算成功的调用记录");
+
+        // manager 后来可用 → 下一次调用补注册，且只补一次
+        MCP_FAIL.store(false, Ordering::SeqCst);
+        let c = invoke("note.count", "null");
+        assert_eq!(c["ok"], true);
+        let n = MCP_CALLS.lock().unwrap().len();
+        assert_eq!(n, 1 + manifest_export_count(), "应补发 create + 全部 tool.add：{n}");
+
+        invoke("note.count", "null");
+        invoke("note.list", "null");
+        assert_eq!(MCP_CALLS.lock().unwrap().len(), n, "注册成功后不该每次调用都重发");
         plugin_dispose();
     }
 

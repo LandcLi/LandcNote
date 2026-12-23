@@ -41,6 +41,9 @@
     ],
     "fs": [
       "own_data_dir"
+    ],
+    "plugin": [
+      "landc.mcp-manager"
     ]
   },
   "settings": [
