@@ -146,12 +146,21 @@ const MCP_MANAGER_ID: &str = "landc.mcp-manager";
 const MCP_ENDPOINT_ID: &str = "note";
 const MCP_ENDPOINT_TITLE: &str = "LandcNote";
 
-/// 本进程是否已成功向 manager 注册（成功后的快路径）。
+/// 本进程是否已成功向 manager 注册（成功后的快路径/状态标记）。
+///
+/// **不是**「不用再问 manager」的凭据（D167）：manager 的端点表只在内存里，
+/// manager 单独被重载（详情页关→开、覆盖安装）时这张表会清空，而本进程这个标记
+/// 仍是 true。所以每次 `plugin_invoke` 都先用幂等的 `mcp.endpoint.create` 探一次：
+/// `created:false` = 端点还在（快路径，只多一次本地调用）；`created:true` = 首次
+/// 或 manager 重载后重建，此时把全部工具重挂一遍。
 ///
 /// 失败**不冒泡**：note 不靠 manager 才能用。manager 没安装/没加载/未授权时
 /// 注册只是「还没做」，下一次 `plugin_invoke` 会再试一次；每次 `plugin_init_v3`
 /// （重载）都会先清零。
 static MCP_REGISTERED: AtomicBool = AtomicBool::new(false);
+
+/// 失败日志只打一次，避免 manager 不在时每次 note 调用都刷一行（D167）。
+static MCP_WARNED: AtomicBool = AtomicBool::new(false);
 
 /// 从编译期嵌入的 `manifest.json` 的 `exports` 生成 MCP 工具定义。
 ///
@@ -188,31 +197,31 @@ fn mcp_tool_defs() -> Result<Vec<serde_json::Value>, String> {
     Ok(out)
 }
 
-/// 经宿主的 `plugin.call` 向 `landc.mcp-manager` 注册端点与全部 note 工具。
-///
-/// `mcp.endpoint.create` 已存在时回 `created:false` 不算错；`mcp.tool.add` 同名是
-/// 替换 —— 所以重试/重载都是幂等的（registry 就是这么设计的）。
-fn register_mcp_tools(ph: &PluginHost) -> Result<usize, String> {
-    let call = |method: &str, params: serde_json::Value| {
-        <PluginHost as core_note::HostIo>::call(
-            ph,
-            "plugin",
-            "call",
-            &serde_json::json!({
-                "id": MCP_MANAGER_ID,
-                "method": method,
-                "params": params,
-            }),
-        )
-    };
-    call(
-        "mcp.endpoint.create",
-        serde_json::json!({ "id": MCP_ENDPOINT_ID, "title": MCP_ENDPOINT_TITLE }),
-    )?;
+/// 经宿主的 `plugin.call` 调 `landc.mcp-manager` 的一个方法。
+fn call_manager(
+    ph: &PluginHost,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    <PluginHost as core_note::HostIo>::call(
+        ph,
+        "plugin",
+        "call",
+        &serde_json::json!({
+            "id": MCP_MANAGER_ID,
+            "method": method,
+            "params": params,
+        }),
+    )
+}
+
+/// 把全部 note 工具挂到已建好的端点（`mcp.tool.add` 同名是替换，重试幂等）。
+fn add_all_tools(ph: &PluginHost) -> Result<usize, String> {
     let tools = mcp_tool_defs()?;
     for t in &tools {
         let name = t["name"].as_str().unwrap_or("");
-        call(
+        call_manager(
+            ph,
             "mcp.tool.add",
             serde_json::json!({
                 "endpoint": MCP_ENDPOINT_ID,
@@ -227,27 +236,75 @@ fn register_mcp_tools(ph: &PluginHost) -> Result<usize, String> {
     Ok(tools.len())
 }
 
-/// 注册未完成时才真正尝试；成功后走原子快路径。失败只写一行日志（不抛出）。
+/// 每次 invoke 调一次：先幂等探 manager 的注册表，丢了就重挂全部工具（D167）。
 fn maybe_register_mcp(ph: &PluginHost) {
     static LOCK: Mutex<()> = Mutex::new(());
-    if MCP_REGISTERED.load(Ordering::SeqCst) {
-        return;
-    }
     let _g = match LOCK.lock() {
         Ok(g) => g,
         Err(p) => p.into_inner(),
     };
-    if MCP_REGISTERED.load(Ordering::SeqCst) {
-        return;
-    }
-    match register_mcp_tools(ph) {
-        Ok(n) => {
-            MCP_REGISTERED.store(true, Ordering::SeqCst);
-            eprintln!("[note] 已向 {MCP_MANAGER_ID} 注册 MCP 端点 {MCP_ENDPOINT_ID}（{n} 个工具）");
+    match call_manager(
+        ph,
+        "mcp.endpoint.create",
+        serde_json::json!({ "id": MCP_ENDPOINT_ID, "title": MCP_ENDPOINT_TITLE }),
+    ) {
+        Ok(v) => {
+            let created = match v.get("created").and_then(|x| x.as_bool()) {
+                Some(b) => b,
+                None => {
+                    MCP_REGISTERED.store(false, Ordering::SeqCst);
+                    if !MCP_WARNED.swap(true, Ordering::SeqCst) {
+                        eprintln!(
+                            "[note] manager 的 mcp.endpoint.create 回复缺 created（布尔）；注册状态未知，后续重试"
+                        );
+                    }
+                    return;
+                }
+            };
+            MCP_WARNED.store(false, Ordering::SeqCst);
+            if !created {
+                // 端点还在：manager 的注册表没丢，不需要重发 31 次 tool.add。
+                MCP_REGISTERED.store(true, Ordering::SeqCst);
+                return;
+            }
+            // 首次注册，或 manager 重载后注册表被清空 → 把全部工具挂上。
+            let was_registered = MCP_REGISTERED.swap(true, Ordering::SeqCst);
+            match add_all_tools(ph) {
+                Ok(n) => {
+                    if was_registered {
+                        eprintln!(
+                            "[note] manager 注册表已重置，已重新向 {MCP_MANAGER_ID} 注册 MCP 端点 {MCP_ENDPOINT_ID}（{n} 个工具）"
+                        );
+                    } else {
+                        eprintln!(
+                            "[note] 已向 {MCP_MANAGER_ID} 注册 MCP 端点 {MCP_ENDPOINT_ID}（{n} 个工具）"
+                        );
+                    }
+                }
+                Err(e) => {
+                    MCP_REGISTERED.store(false, Ordering::SeqCst);
+                    if !MCP_WARNED.swap(true, Ordering::SeqCst) {
+                        eprintln!(
+                            "[note] MCP 工具注册未完成（{e}）；note 自身不受影响，后续会重试"
+                        );
+                    }
+                }
+            }
         }
         Err(e) => {
+            let was = MCP_REGISTERED.swap(false, Ordering::SeqCst);
             // 不冒泡：manager 未安装/未加载/未授权时 note 仍要能用；下次调用或重载再试。
-            eprintln!("[note] MCP 工具注册未完成（{e}）；note 自身不受影响，后续会重试");
+            if was || !MCP_WARNED.swap(true, Ordering::SeqCst) {
+                if was {
+                    eprintln!(
+                        "[note] MCP 注册已失效（{e}）；note 自身不受影响，manager 恢复后会重新注册"
+                    );
+                } else {
+                    eprintln!(
+                        "[note] MCP 工具注册未完成（{e}）；note 自身不受影响，后续会重试"
+                    );
+                }
+            }
         }
     }
 }
@@ -296,6 +353,7 @@ pub extern "C" fn plugin_init_v3(
     // D165：加载即向 MCP 管理器注册（真宿主才调；stub / standalone 的 host_call 调不通）。
     // 注册失败不改变 init 结果：note 不依赖 manager 才能用。
     MCP_REGISTERED.store(false, Ordering::SeqCst);
+    MCP_WARNED.store(false, Ordering::SeqCst);
     let ph = PluginHost { ctx: ctx as usize, call: host_call };
     if ph.probe() {
         maybe_register_mcp(&ph);
@@ -324,8 +382,8 @@ fn dispatch(method: &str, params: &str) -> String {
     let api = NoteApi::with_config(&dir, config);
     let ph = PluginHost { ctx: bridge.0, call: bridge.1 };
     let api = if ph.probe() {
-        // 上次注册失败（manager 晚于 note 加载/晚授权）时在这里补一次；
-        // 已成功时只是一条原子读。
+        // D167：每次调用都幂等探一次 manager 的注册表 —— 端点还在只多一次本地调用，
+        // manager 被单独重载过则在这里把 31 个工具重挂回去。
         maybe_register_mcp(&ph);
         api.with_host(std::sync::Arc::new(ph))
     } else {
@@ -406,6 +464,8 @@ mod tests {
     static MCP_CALLS: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
     /// 模拟「manager 尚不可用」（未加载/未授权）：plugin.call 返回错误。
     static MCP_FAIL: AtomicBool = AtomicBool::new(false);
+    /// 模拟 manager 注册表里 `note` 端点是否存在（manager 重载 = 置回 false）。
+    static MCP_ENDPOINT_EXISTS: AtomicBool = AtomicBool::new(false);
 
     fn manifest_export_count() -> usize {
         let m: serde_json::Value =
@@ -472,12 +532,29 @@ mod tests {
                     Err("TARGET_NOT_LOADED: 目标插件 landc.mcp-manager 未加载".to_string())
                 } else {
                     let method = pv.get("method").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let params = pv.get("params").cloned().unwrap_or(serde_json::Value::Null);
+                    let id = pv.get("id").cloned().unwrap_or(serde_json::Value::Null);
                     MCP_CALLS.lock().unwrap().push(serde_json::json!({
-                        "id": pv.get("id").cloned().unwrap_or(serde_json::Value::Null),
+                        "id": id,
                         "method": method,
-                        "params": pv.get("params").cloned().unwrap_or(serde_json::Value::Null),
+                        "params": params,
                     }));
-                    Ok(serde_json::json!({ "registered": true }))
+                    match method.as_str() {
+                        "mcp.endpoint.create" => {
+                            let created = !MCP_ENDPOINT_EXISTS.swap(true, Ordering::SeqCst);
+                            Ok(serde_json::json!({
+                                "id": params.get("id").cloned().unwrap_or(serde_json::Value::Null),
+                                "title": params.get("title").cloned().unwrap_or(serde_json::Value::Null),
+                                "created": created,
+                            }))
+                        }
+                        "mcp.tool.add" => Ok(serde_json::json!({
+                            "endpoint": params.get("endpoint").cloned().unwrap_or(serde_json::Value::Null),
+                            "name": params.get("name").cloned().unwrap_or(serde_json::Value::Null),
+                            "replaced": false,
+                        })),
+                        _ => Ok(serde_json::json!({ "registered": true })),
+                    }
                 }
             }
             ("fs", "write") => {
@@ -669,6 +746,7 @@ mod tests {
         let _guard = serial();
         let dir = tmp("mcp_register");
         MCP_FAIL.store(false, Ordering::SeqCst);
+        MCP_ENDPOINT_EXISTS.store(false, Ordering::SeqCst);
         MCP_CALLS.lock().unwrap().clear();
         init(&dir);
 
@@ -711,6 +789,7 @@ mod tests {
         let _guard = serial();
         let dir = tmp("mcp_retry");
         MCP_FAIL.store(true, Ordering::SeqCst);
+        MCP_ENDPOINT_EXISTS.store(false, Ordering::SeqCst);
         MCP_CALLS.lock().unwrap().clear();
         init(&dir); // init 必须仍然成功（rc=0），只是没注册上
 
@@ -721,16 +800,70 @@ mod tests {
         assert_eq!(c["data"]["documents"], 1);
         assert_eq!(MCP_CALLS.lock().unwrap().len(), 0, "失败的注册不算成功的调用记录");
 
-        // manager 后来可用 → 下一次调用补注册，且只补一次
+        // manager 后来可用 → 下一次调用补注册
         MCP_FAIL.store(false, Ordering::SeqCst);
         let c = invoke("note.count", "null");
         assert_eq!(c["ok"], true);
         let n = MCP_CALLS.lock().unwrap().len();
         assert_eq!(n, 1 + manifest_export_count(), "应补发 create + 全部 tool.add：{n}");
 
+        // D167：之后每次调用只做一次幂等探活（endpoint.create），不再重发 tool.add
         invoke("note.count", "null");
         invoke("note.list", "null");
-        assert_eq!(MCP_CALLS.lock().unwrap().len(), n, "注册成功后不该每次调用都重发");
+        let calls = MCP_CALLS.lock().unwrap().clone();
+        assert_eq!(calls.len(), n + 2, "每次调用一次探活：{}", calls.len());
+        for c in &calls[n..] {
+            assert_eq!(c["method"], "mcp.endpoint.create", "成功后不该再重发 tool.add：{c}");
+            assert_eq!(c["params"]["id"], "note");
+        }
+        let tool_adds = calls.iter().filter(|c| c["method"] == "mcp.tool.add").count();
+        assert_eq!(tool_adds, manifest_export_count(), "tool.add 只在补注册时发一遍");
+        plugin_dispose();
+    }
+
+    /// D167：manager 在同一宿主进程里被重载（端点表清空）而 note 未重载时，
+    /// note 的下一次调用必须发现 `created:true` 并把全部工具重挂回去 ——
+    /// 只靠本地 `MCP_REGISTERED=true` 判断会永远不重挂（D165 推翻条件 3）。
+    #[test]
+    fn manager_reload_losing_endpoint_is_re_registered_on_next_invoke() {
+        let _guard = serial();
+        let dir = tmp("mcp_reload");
+        MCP_FAIL.store(false, Ordering::SeqCst);
+        MCP_ENDPOINT_EXISTS.store(false, Ordering::SeqCst);
+        MCP_CALLS.lock().unwrap().clear();
+        init(&dir);
+        let n = manifest_export_count();
+        assert_eq!(
+            MCP_CALLS.lock().unwrap().len(),
+            1 + n,
+            "init 应发 create + 全部 tool.add"
+        );
+
+        // 模拟 manager 单独重载：注册表清空，note 进程状态不变（MCP_REGISTERED 仍是 true）
+        MCP_ENDPOINT_EXISTS.store(false, Ordering::SeqCst);
+        MCP_CALLS.lock().unwrap().clear();
+        let c = invoke("note.count", "null");
+        assert_eq!(c["ok"], true, "重挂不应影响 note 自身：{c}");
+        let calls = MCP_CALLS.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1 + n, "下一次调用应重挂全部工具：{}", calls.len());
+        assert_eq!(calls[0]["method"], "mcp.endpoint.create");
+        for c in &calls[1..] {
+            assert_eq!(c["method"], "mcp.tool.add", "{c}");
+            assert_eq!(c["params"]["endpoint"], "note");
+            assert_eq!(c["params"]["target"], "landc.note");
+        }
+        assert_eq!(
+            calls[1..].iter().map(|c| c["params"]["name"].clone()).collect::<Vec<_>>().len(),
+            n,
+            "工具数必须与 manifest exports 一致"
+        );
+
+        // 重挂成功后回到快路径：只探活一次、不再发 tool.add
+        MCP_CALLS.lock().unwrap().clear();
+        invoke("note.count", "null");
+        let calls = MCP_CALLS.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1, "已重挂后只应有一次探活：{calls:?}");
+        assert_eq!(calls[0]["method"], "mcp.endpoint.create");
         plugin_dispose();
     }
 
