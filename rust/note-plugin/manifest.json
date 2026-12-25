@@ -36,9 +36,6 @@
     "height": 820
   },
   "permissions": {
-    "ui": [
-      "panel"
-    ],
     "fs": [
       "own_data_dir"
     ],
@@ -86,16 +83,6 @@
       "description": "新笔记放进哪个笔记本（必须选一个；没设=第一个）",
       "type": "select",
       "optionsFrom": "note.notebook.options"
-    }
-  ],
-  "panels": [
-    {
-      "id": "notes",
-      "title": "笔记",
-      "icon": "$(book)",
-      "entry": "webui/index.html",
-      "defaultHeight": 240,
-      "defaultVisible": true
     }
   ],
   "exports": [
